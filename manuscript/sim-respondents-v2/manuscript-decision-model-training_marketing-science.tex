@@ -1,0 +1,2276 @@
+% Options for packages loaded elsewhere
+% Options for packages loaded elsewhere
+\PassOptionsToPackage{unicode}{hyperref}
+\PassOptionsToPackage{hyphens}{url}
+\PassOptionsToPackage{dvipsnames,svgnames,x11names}{xcolor}
+%
+\documentclass[
+  11pt,
+  letterpaper,
+]{article}
+\usepackage{xcolor}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\setcounter{secnumdepth}{5}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  % \usepackage[utf8]{inputenc}
+  \usepackage{textcomp} % provide euro and other symbols
+\else % if luatex or xetex
+  \usepackage{unicode-math} % this also loads fontspec
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+\fi
+\usepackage{lmodern}
+\ifPDFTeX\else
+  % xetex/luatex font selection
+\fi
+% Use upquote if available, for straight quotes in verbatim environments
+\IfFileExists{upquote.sty}{\usepackage{upquote}}{}
+\IfFileExists{microtype.sty}{% use microtype if available
+  \usepackage[]{microtype}
+  \UseMicrotypeSet[protrusion]{basicmath} % disable protrusion for tt fonts
+}{}
+\makeatletter
+\@ifundefined{KOMAClassName}{% if non-KOMA class
+  \IfFileExists{parskip.sty}{%
+    \usepackage{parskip}
+  }{% else
+    \setlength{\parindent}{0pt}
+    \setlength{\parskip}{6pt plus 2pt minus 1pt}}
+}{% if KOMA class
+  \KOMAoptions{parskip=half}}
+\makeatother
+% Make \paragraph and \subparagraph free-standing
+\makeatletter
+\ifx\paragraph\undefined\else
+  \let\oldparagraph\paragraph
+  \renewcommand{\paragraph}{
+    \@ifstar
+      \xxxParagraphStar
+      \xxxParagraphNoStar
+  }
+  \newcommand{\xxxParagraphStar}[1]{\oldparagraph*{#1}\mbox{}}
+  \newcommand{\xxxParagraphNoStar}[1]{\oldparagraph{#1}\mbox{}}
+\fi
+\ifx\subparagraph\undefined\else
+  \let\oldsubparagraph\subparagraph
+  \renewcommand{\subparagraph}{
+    \@ifstar
+      \xxxSubParagraphStar
+      \xxxSubParagraphNoStar
+  }
+  \newcommand{\xxxSubParagraphStar}[1]{\oldsubparagraph*{#1}\mbox{}}
+  \newcommand{\xxxSubParagraphNoStar}[1]{\oldsubparagraph{#1}\mbox{}}
+\fi
+\makeatother
+
+
+\usepackage{longtable,booktabs,array}
+\newcounter{none} % for unnumbered tables
+\usepackage{calc} % for calculating minipage widths
+% Correct order of tables after \paragraph or \subparagraph
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd\longtable{\par}{\if@noskipsec\mbox{}\fi\par}{}{}
+\makeatother
+% Allow footnotes in longtable head/foot
+\IfFileExists{footnotehyper.sty}{\usepackage{footnotehyper}}{\usepackage{footnote}}
+\makesavenoteenv{longtable}
+\usepackage{graphicx}
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{% scales image to fit in text height/width
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi% select the smaller of both
+  \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
+  \else\usebox{\pandoc@box}%
+  \fi%
+}
+% Set default figure placement to htbp
+\def\fps@figure{htbp}
+\makeatother
+
+
+% definitions for citeproc citations
+\NewDocumentCommand\citeproctext{}{}
+\NewDocumentCommand\citeproc{mm}{%
+  \begingroup\def\citeproctext{#2}\cite{#1}\endgroup}
+\makeatletter
+ % allow citations to break across lines
+ \let\@cite@ofmt\@firstofone
+ % avoid brackets around text for \cite:
+ \def\@biblabel#1{}
+ \def\@cite#1#2{{#1\if@tempswa , #2\fi}}
+\makeatother
+\newlength{\cslhangindent}
+\setlength{\cslhangindent}{1.5em}
+\newlength{\csllabelwidth}
+\setlength{\csllabelwidth}{3em}
+\newenvironment{CSLReferences}[2] % #1 hanging-indent, #2 entry-spacing
+ {\begin{list}{}{%
+  \setlength{\itemindent}{0pt}
+  \setlength{\leftmargin}{0pt}
+  \setlength{\parsep}{0pt}
+  % turn on hanging indent if param 1 is 1
+  \ifodd #1
+   \setlength{\leftmargin}{\cslhangindent}
+   \setlength{\itemindent}{-1\cslhangindent}
+  \fi
+  % set entry spacing
+  \setlength{\itemsep}{#2\baselineskip}}}
+ {\end{list}}
+\usepackage{calc}
+\newcommand{\CSLBlock}[1]{\hfill\break\parbox[t]{\linewidth}{\strut\ignorespaces#1\strut}}
+\newcommand{\CSLLeftMargin}[1]{\parbox[t]{\csllabelwidth}{\strut#1\strut}}
+\newcommand{\CSLRightInline}[1]{\parbox[t]{\linewidth - \csllabelwidth}{\strut#1\strut}}
+\newcommand{\CSLIndent}[1]{\hspace{\cslhangindent}#1}
+
+
+
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+
+
+
+ 
+
+
+\DeclareUnicodeCharacter{2212}{\ensuremath{-}}
+\DeclareUnicodeCharacter{2013}{--}
+\DeclareUnicodeCharacter{2014}{---}
+\DeclareUnicodeCharacter{2009}{\,}
+\DeclareUnicodeCharacter{00A0}{~}
+\DeclareUnicodeCharacter{00D7}{\ensuremath{\times}}
+\DeclareUnicodeCharacter{2264}{\ensuremath{\leq}}
+\DeclareUnicodeCharacter{2265}{\ensuremath{\geq}}
+\DeclareUnicodeCharacter{2260}{\ensuremath{\neq}}
+\DeclareUnicodeCharacter{2248}{\ensuremath{\approx}}
+\DeclareUnicodeCharacter{03B1}{\ensuremath{\alpha}}
+\DeclareUnicodeCharacter{03B2}{\ensuremath{\beta}}
+\DeclareUnicodeCharacter{03C3}{\ensuremath{\sigma}}
+\DeclareUnicodeCharacter{03C7}{\ensuremath{\chi}}
+\DeclareUnicodeCharacter{2032}{\ensuremath{'}}
+\DeclareUnicodeCharacter{2713}{\checkmark}
+
+\usepackage{caption}
+\captionsetup{labelsep=period}
+
+\usepackage{multirow}
+% \setcitestyle{round}
+
+% \AtBeginEnvironment{table}{\footnotesize}
+\AtBeginEnvironment{apptbl}{\footnotesize}
+% Table font size: \footnotesize by default; table-size.lua emits \nexttablesize{\scriptsize}
+% before a table whose div has size="scriptsize", which applies to that table only
+\makeatletter
+\newcommand\table@defaultsize{\footnotesize}
+\let\table@size\table@defaultsize
+\newcommand\nexttablesize[1]{\gdef\table@size{#1}}
+\AtBeginEnvironment{longtable}{\table@size\global\let\table@size\table@defaultsize}
+\makeatother
+
+% Figure notes: note-in-float.lua wraps a figure's Note in \floatnote{...}, which
+% prints it after the caption (the float package always sets the caption last)
+\makeatletter
+\let\floatnote@text\@empty
+\newcommand\floatnote[1]{\gdef\floatnote@text{#1}}
+\newcommand\fs@plainnote{\fs@plain
+  \def\@fs@post{\ifx\floatnote@text\@empty\else
+    \vspace\abovecaptionskip\noindent\floatnote@text\par
+    \global\let\floatnote@text\@empty\fi}}
+\makeatother
+
+% Pin appendix floats in place so they stay next to their Note paragraphs
+% (deferred inside \AtBeginDocument because Quarto's \newfloat comes after this file)
+\AtBeginDocument{%
+  \floatstyle{plainnote}\restylefloat{appfig}%
+  \floatplacement{appfig}{H}\floatplacement{apptbl}{H}}
+
+% Caption label for appendix tables typeset as breakable longtables (breakable-apptbl.lua);
+% position=top restores the skip between the caption and the table's top rule
+\AtBeginDocument{\providecommand*\apptblname{Table W}}
+\captionsetup[apptbl]{position=top}
+
+% ACL-style title block: bold title; one column per author (bold name, regular
+% affiliation, small monospace email)
+\makeatletter
+\renewcommand\@maketitle{%
+  \newpage\null\vskip 0.5em
+  \begin{center}
+    {\Large\bfseries \@title\par}
+    \vskip 1.5em
+    {\normalsize \@author\par}
+  \end{center}
+  \par\vskip 1em}
+\newcommand\aclauthor[3]{% name, affiliation lines, email
+  \begin{tabular}[t]{@{}c@{}}
+    \textbf{#1}\\[1pt]
+    #2\\[1pt]
+    {\small\texttt{#3}}
+  \end{tabular}}
+\makeatother
+
+% Hardcoded PDF authors. Runs at \begin{document}, so it overrides the plain
+% \author{} Quarto generates from the YAML (the YAML authors still set PDF metadata).
+\AtBeginDocument{%
+  \author{%
+    \aclauthor{Davood Wadi}
+      {Desautels Faculty of Management\\ McGill University\\ Montreal, Quebec, Canada}
+      {davood.wadi@hec.ca}%
+    \hspace{3em}%
+    \aclauthor{Yu Ma}
+      {Desautels Faculty of Management\\ McGill University\\ Montreal, Quebec, Canada}
+      {yu.ma@mcgill.ca}%
+  }%
+}
+\makeatletter
+\@ifpackageloaded{float}{}{\usepackage{float}}
+\floatstyle{plain}
+\@ifundefined{c@chapter}{\newfloat{apptbl}{h}{loapptbl}}{\newfloat{apptbl}{h}{loapptbl}[chapter]}
+\floatname{apptbl}{Table W}
+\floatstyle{plaintop}
+\restylefloat{apptbl}
+\newcommand*\quartoapptblref[1]{Table \hyperref[#1]{W\ref{#1}}}
+\@ifpackageloaded{caption}{}{\usepackage{caption}}
+\DeclareCaptionLabelFormat{quartoapptblreflabelformat}{#1#2}
+\captionsetup[apptbl]{labelformat=quartoapptblreflabelformat}
+\newcommand*\listofapptbls{\listof{apptbl}{List of Table Ws}}
+\makeatother
+\makeatletter
+\@ifpackageloaded{float}{}{\usepackage{float}}
+\floatstyle{plain}
+\@ifundefined{c@chapter}{\newfloat{appfig}{h}{loappfig}}{\newfloat{appfig}{h}{loappfig}[chapter]}
+\floatname{appfig}{Figure W}
+\newcommand*\quartoappfigref[1]{Figure \hyperref[#1]{W\ref{#1}}}
+\@ifpackageloaded{caption}{}{\usepackage{caption}}
+\DeclareCaptionLabelFormat{quartoappfigreflabelformat}{#1#2}
+\captionsetup[appfig]{labelformat=quartoappfigreflabelformat}
+\newcommand*\listofappfigs{\listof{appfig}{List of Figure Ws}}
+\makeatother
+\makeatletter
+\@ifpackageloaded{float}{}{\usepackage{float}}
+\floatstyle{plain}
+\@ifundefined{c@chapter}{\newfloat{appenv}{h}{loapp}}{\newfloat{appenv}{h}{loapp}[chapter]}
+\floatname{appenv}{Web Appendix}
+\floatstyle{plaintop}
+\restylefloat{appenv}
+\newcommand*\quartoappref[1]{Web \hyperref[#1]{Appendix\ref{#1}}}
+\@ifpackageloaded{caption}{}{\usepackage{caption}}
+\DeclareCaptionLabelFormat{quartoappreflabelformat}{#1#2}
+\captionsetup[appenv]{labelformat=quartoappreflabelformat}
+\newcommand*\listofappenvs{\listof{appenv}{List of Web Appendixs}}
+\makeatother
+\makeatletter
+\@ifpackageloaded{caption}{}{\usepackage{caption}}
+\AtBeginDocument{%
+\ifdefined\contentsname
+  \renewcommand*\contentsname{Table of contents}
+\else
+  \newcommand\contentsname{Table of contents}
+\fi
+\ifdefined\listfigurename
+  \renewcommand*\listfigurename{List of Figures}
+\else
+  \newcommand\listfigurename{List of Figures}
+\fi
+\ifdefined\listtablename
+  \renewcommand*\listtablename{List of Tables}
+\else
+  \newcommand\listtablename{List of Tables}
+\fi
+\ifdefined\figurename
+  \renewcommand*\figurename{Figure}
+\else
+  \newcommand\figurename{Figure}
+\fi
+\ifdefined\tablename
+  \renewcommand*\tablename{Table}
+\else
+  \newcommand\tablename{Table}
+\fi
+}
+\@ifpackageloaded{float}{}{\usepackage{float}}
+\floatstyle{ruled}
+\@ifundefined{c@chapter}{\newfloat{codelisting}{h}{lop}}{\newfloat{codelisting}{h}{lop}[chapter]}
+\floatname{codelisting}{Listing}
+\newcommand*\listoflistings{\listof{codelisting}{List of Listings}}
+\makeatother
+\makeatletter
+\makeatother
+\makeatletter
+\@ifpackageloaded{caption}{}{\usepackage{caption}}
+\@ifpackageloaded{subcaption}{}{\usepackage{subcaption}}
+\makeatother
+\usepackage{bookmark}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
+\urlstyle{same}
+% fallback for those not using the hyperref driver hyperxmp:
+\makeatletter
+\@ifundefined{xmpquote}{\newcommand{\xmpquote}[1]{#1}}{}
+\makeatother
+\hypersetup{
+  pdftitle={Training decision models for simulating human respondents},
+  pdfauthor={Davood Wadi; Yu Ma},
+  colorlinks=true,
+  linkcolor={blue},
+  filecolor={Maroon},
+  citecolor={Blue},
+  urlcolor={Blue},
+  pdfcreator={LaTeX via pandoc}}
+
+
+\title{Training decision models for simulating human respondents}
+\author{Davood Wadi \and Yu Ma}
+\date{}
+\begin{document}
+\maketitle
+
+
+\textbf{Abstract.}\\
+Researchers increasingly use large language models (LLMs) as synthetic
+respondents in market research, conjoint analysis, and randomized
+experiments. However, synthetic choice data from off-the-shelf
+generative LLMs bias downstream econometric inference. We investigate
+decision models (System One architectures) for silicon sampling. Using
+choice training, we update KEV model weights on historical
+respondent-level choice microdata by conditional maximum likelihood,
+before inference and without target-study data. Across three model
+scales, training on two discrete choice experiments lowers
+treatment-effect error by 22\% to 89\% on four held-out studies from new
+domains (vaccines, nutrition labels, consumer rights, and AI) and new
+response formats. A small choice-trained model outperforms a much larger
+off-the-shelf model on three of the four studies. Although training on
+single studies lowers cross-entropy, it can exacerbate treatment-effect
+error. Choice training thus complements post-inference calibration by
+providing a stronger starting point for estimating human preferences.
+
+\textbf{Keywords.} decision models, large language models, synthetic
+respondents, econometric inference, marketing research
+
+\section{Introduction}\label{sec-intro}
+
+Using foundation models as synthetic respondents has attracted growing
+interest in marketing and behavioral research. In marketing, a primary
+goal is downstream econometric inference, such as estimating attribute
+slopes in conjoint analysis or recovering causal treatment effects in
+randomized experiments. Most studies on synthetic respondents generate
+synthetic choice data with off-the-shelf generative large language
+models (LLMs), yet substituting these outputs for human responses
+severely biases downstream analyses (Goli and Singh 2024, Leng et al.
+2026, Wang et al. 2026). A likely source of this bias is how LLMs are
+trained. During training, LLMs are rewarded for producing a single
+correct answer on single-label objective benchmarks (e.g., mathematics,
+factual questions) and for complying with safety rules. In these tasks,
+any probability placed on other answers is considered error to be
+minimized. In contrast, simulating human choices requires a probability
+distribution over all plausible responses, because respondents with the
+same observed characteristics can differ in their preferences.
+Therefore, off-the-shelf LLMs tend to collapse their response
+distribution onto a single answer and, because of their safety training,
+sometimes refuse to answer.
+
+Moreover, generative LLMs are slow and expensive because generating text
+tokens requires costly Monte Carlo sampling to approximate choice
+probabilities. To avoid these costs, we study decision models. Decision
+models replace a language model's text-generation head with a pointer
+head that scores candidate options directly (Deußer et al. 2026, Geuter
+et al. 2026, Palmer 2026). Unlike LLMs that produce a probability
+distributions over all tokens in the vocabulary, decision models produce
+a probability distributions over only the valid options in a task. These
+probabilities eliminate Monte Carlo sampling cost and yield exact
+expected OLS treatment effects. Despite this architectural advantage,
+off-the-shelf decision models still incur high treatment-effect error.
+Because they are trained on similar single-label objective benchmarks,
+they treat disagreement among respondents with the same persona as
+classification error (Gao et al. 2026).
+
+In this research, we train decision models by updating their weights on
+historical human choice microdata. We call this procedure choice
+training. Specifically, we minimize respondent-level cross-entropy (CE),
+which is equivalent to conditional maximum likelihood estimation. Unlike
+post-inference calibration methods that keep model weights fixed and
+require human data from the target study (Leng et al. 2026, Wang et al.
+2026), choice training occurs before inference and uses no target-study
+human data. We therefore ask whether choice training on a small set of
+historical datasets can reduce error on held-out test datasets that
+never enter training.
+
+We evaluate choice training across three open-weight decision-model
+scales (0.8B, 4B, and 9B parameters; Palmer 2026). We train on two
+historical choice datasets and select the best checkpoint on a separate
+validation dataset. We use four held-out test datasets: a
+nutrition-labeling trial (Grummon et al. 2025), a vaccine conjoint
+(Kreps et al. 2020), a consumer-rights conjoint (Kantorowicz-Reznichenko
+et al. 2026), and a rating conjoint on AI and offshoring (Magistro et
+al. 2026). Compared to off-the-shelf decision models, we find that
+choice training on two studies lowers both \(\mathrm{MSE}_\beta\) (by
+22\% to 89\%) and \(CE\) (by 10\% to 51\%) on every held-out test
+dataset and model scale. These gains extend to unseen studies with
+attributes and response formats absent from training. We also find that
+a small choice-trained model can outperform a much larger off-the-shelf
+model on three of the four test datasets.
+
+Our research makes the following contributions to synthetic respondents
+in marketing and behavioral research. First, we show that choice
+training lowers treatment-effect error on unseen studies without any
+target-study human data, complementing existing post-inference
+calibration methods (Hullman et al. 2026). Second, we show that training
+decision models on just two studies with binary choices transfers to new
+domains (vaccines, nutrition labels, consumer rights, AI, and
+offshoring) and new response formats (three-option choices and
+five-point ratings). Unlike prior research, where training on human
+choices failed to generalize to new domains (Brand et al. 2023) or even
+within the same study (Wang et al. 2025, Wang et al. 2026), our training
+regime transfers to unseen studies. Third, we show that training models
+to minimize cross-entropy loss does not guarantee improvements in
+treatment effect recovery. Models trained on only one of our training
+studies did lower the CE loss on every test dataset, yet sometimes led
+to worse treatment-effect error. On the other hand, training on both
+studies mitigated these failures. This finding motivates novel training
+objectives that target treatment effects directly.
+
+\section{Literature review}\label{sec-lit}
+
+Early work on synthetic respondents prompted off-the-shelf generative
+LLMs with demographic profiles to simulate human responses in political,
+economic, and marketing surveys (Argyle et al. 2023, Horton et al. 2023,
+Santurkar et al. 2023, Goli and Singh 2024). Although these models can
+capture average preference directions, systematic discrepancies from
+human populations severely bias downstream econometric estimates
+(Santurkar et al. 2023, Wadi and Fredette 2025, Leng et al. 2026, Wang
+et al. 2026). Common distortions include mode collapse (i.e., producing
+nearly the same answer every time a question is asked) and prompt
+sensitivity. Recent marketing research addresses these biases while
+keeping model weights fixed, relying on human data from the target study
+or target individuals. These methods include post-inference econometric
+debiasing (Wang et al. 2026), optimal post-inference reweighting across
+prompts and checkpoints (Leng et al. 2026), and individual digital twins
+conditioned on hundreds of responses per person (Toubia et al. 2025).
+Post-inference calibration uses a sample of human responses from the
+same study to correct model outputs. Therefore, the final estimates
+remain statistically valid even when the model itself is biased.
+However, how much these methods gain over human data alone depends on
+how closely the underlying model approximates the target human
+population (Hullman et al. 2026).
+
+A growing literature instead updates LLM weights directly on human
+microdata, either from the target study itself, from a different study
+in the same product category, or from many unrelated studies. Training
+LLMs on a small sample (e.g., 50 tasks) from the same study cannot
+remove the bias in regression parameters (Wang et al. 2025, Ye et al.
+2025, Wang et al. 2026) and still requires human data for the same
+study. Moreover, research has shown that WTP estimates from a separate
+study can transfer to a new study within the same product category, but
+fail to generalize to new product categories (Brand et al. 2023).
+Outside marketing, large-scale behavioral training improves out-of-study
+prediction across cognitive psychology (10 million choices across 160
+experiments; {Binz et al.} 2025), social-science experiments (2.9
+million responses across 210 studies; Kolluri et al. 2025), and
+public-opinion surveys (Suh et al. 2025, Ku et al. 2026, Huang et al.
+2026). Yet these cross-study efforts rely on large multi-hundred-study
+corpora and autoregressive text generation. Moreover, they evaluate
+predictive log-likelihood, marginal distributions, or cell-level
+distributional distance rather than econometric treatment-effect
+recovery.
+
+A third stream of research tackles the sampling variance of repeated
+text generation by using choice probabilities in a single forward pass.
+Early studies extract next-token probabilities over option symbols
+(e.g., A, B, and C) from LLMs, yet those probabilities remain sensitive
+to vocabulary and token-frequency priors ({Kadavath et al.} 2022, Wadi
+et al. 2026). Dedicated decision models address this sensitivity by
+scoring candidate options outside the vocabulary head (Palmer 2026, Wadi
+and Ma 2026). However, because this architecture is new, it remains open
+whether pre-inference choice training can adapt decision models for
+unseen-study econometric inference without using target-study human
+data. In the following section, we formalize our training and evaluation
+methodology for these models.
+
+\section{Methodology}\label{sec-methodology}
+
+\begin{figure}
+
+\centering{
+
+\includegraphics[width=0.9\linewidth,height=\textheight,keepaspectratio]{diagrams-tikz/fig_pipeline_v8.png}
+
+}
+
+\caption{\label{fig-pipeline}Choice training and unseen-study evaluation
+of decision models}
+
+\end{figure}%
+
+\textbf{Decision model parameterization.} Consider a choice study
+composed of discrete-choice tasks indexed by \(t\)
+(Figure~\ref{fig-pipeline}, panel a). Each task pairs observed
+respondent covariates \(\mathbf{s}_t\) (e.g., sex, age, education,
+income, political affiliation, and race), which vary by dataset, with a
+task context \(c_t\) specifying the instructions and \(K_t \ge 2\)
+discrete options. Let \(y_{t,k} \in \{0, 1\}\) indicate whether the
+human respondent selects option \(k \in \{1, \dots, K_t\}\) on task
+\(t\), with \(\sum_{k=1}^{K_t} y_{t,k} = 1\).
+
+Unlike LLMs that generate tokens autoregressively, a decision model
+replaces the vocabulary head of a pretrained language model with a
+pointer head that scores all \(K_t\) options in one forward pass
+(Figure~\ref{fig-pipeline}, panel b). For each option \(k\), the model
+computes a real-valued score \(z_{t,k}(\theta)\) from
+\((\mathbf{s}_t, c_t)\). \(\theta\) consists of trainable low-rank
+adaptation (LoRA) weights (Hu et al. 2021) on the backbone and the
+pointer-head parameters. Applying a softmax transformation with unit
+temperature produces the conditional choice probabilities:
+\begin{equation}\protect\phantomsection\label{eq-model-pmf}{
+p_{t,k}(\theta) = P\big(y_{t,k} = 1 \mid \mathbf{s}_t, c_t; \theta\big) = \frac{\exp\!\big(z_{t,k}(\theta)\big)}{\sum_{m=1}^{K_t} \exp\!\big(z_{t,m}(\theta)\big)}.
+}\end{equation} Formally, Equation~\ref{eq-model-pmf} has the
+multinomial logit form, with \(z_{t,k}(\theta)\) entering in place of
+systematic utility. Because Equation~\ref{eq-model-pmf} normalizes
+directly over \(\{1, \dots, K_t\}\) without text decoding, out-of-set
+outputs have zero probability by construction.
+
+\textbf{Choice training.} Off-the-shelf decision models are trained on
+deterministic tasks with single-label answers. Therefore, the true
+conditional distribution of labels places all probability mass on one
+option. Minimizing cross-entropy on such data pushes predicted
+probabilities \(p_{t,k}(\theta)\) toward zero and one. In contrast, in
+human choice studies, respondents with identical observed covariates,
+\(\mathbf{s}_t\), still differ in unobserved preferences. Therefore, the
+true conditional choice distribution
+\(\mathbf{q}_t = (q_{t,1}, \dots, q_{t,K_t})\), with
+\(q_{t,k} = P(y_{t,k} = 1 \mid \mathbf{s}_t, c_t)\), spreads probability
+mass across options rather than collapsing onto a single mode.
+
+Choice training updates \(\theta\) before inference on historical
+respondent-level choice microdata (Figure~\ref{fig-pipeline}, panel c).
+Starting from the off-the-shelf model checkpoint, we treat each task as
+an independent observation given the respondent's covariates (i.e., a
+pooled likelihood), although each respondent may complete several tasks.
+We minimize empirical cross-entropy over mini-batches \(S\) of
+historical tasks:
+\begin{equation}\protect\phantomsection\label{eq-resp-ce}{
+\mathcal{L}_{\mathrm{CE}}(\theta; S) = -\frac{1}{|S|} \sum_{t \in S} \sum_{k=1}^{K_t} y_{t,k} \log p_{t,k}(\theta).
+}\end{equation} Minimizing Equation~\ref{eq-resp-ce} is equivalent to
+pooled conditional maximum likelihood estimation of
+Equation~\ref{eq-model-pmf}. This objective is respondent-level because
+each term uses an individual respondent's observed choice vector
+\(\mathbf{y}_t = (y_{t,1}, \dots, y_{t,K_t})\). Taking expectations over
+\(\mathbf{y}_t \sim \mathbf{q}_t\) conditional on
+\((\mathbf{s}_t, c_t)\) decomposes the expected task loss as
+
+\begin{equation}\protect\phantomsection\label{eq-ce-kl}{
+\begin{aligned}
+\mathbb{E}_{\mathbf{y}_t \sim \mathbf{q}_t}\!\left[-\sum_{k=1}^{K_t} y_{t,k} \log p_{t,k}(\theta)\right]
+&= -\sum_{k=1}^{K_t} q_{t,k} \log p_{t,k}(\theta) \\
+&= H(\mathbf{q}_t) + D_{\mathrm{KL}}\!\big(\mathbf{q}_t \,\|\, \mathbf{p}_t(\theta)\big),
+\end{aligned}
+}\end{equation}
+
+where
+\(\mathbf{p}_t(\theta) = (p_{t,1}(\theta), \dots, p_{t,K_t}(\theta))\)
+is the predicted choice distribution from Equation~\ref{eq-model-pmf},
+\(H(\mathbf{q}_t) = -\sum_{k=1}^{K_t} q_{t,k} \log q_{t,k}\) is the
+Shannon entropy of human choices, and
+\(D_{\mathrm{KL}}(\mathbf{q}_t \,\|\, \mathbf{p}_t(\theta)) = \sum_{k=1}^{K_t} q_{t,k} \log\big(q_{t,k} / p_{t,k}(\theta)\big)\)
+is the Kullback-Leibler (KL) divergence. Because \(H(\mathbf{q}_t)\)
+does not depend on \(\theta\) and
+\(D_{\mathrm{KL}}(\mathbf{q}_t \,\|\, \mathbf{p}_t(\theta)) \ge 0\) with
+equality if and only if \(\mathbf{p}_t(\theta) = \mathbf{q}_t\),
+cross-entropy is a strictly proper scoring rule (i.e., its expected
+value is minimized only by the true choice distribution).
+
+Equation~\ref{eq-ce-kl} resolves an apparent tension in our objective
+function. Choice training minimizes the same cross-entropy loss on the
+same one-hot label format as training regimes that have a single correct
+answer. What separates the two is the distribution of \(\mathbf{q}_t\).
+On objective tasks, \(\mathbf{q}_t\) places all probability mass on the
+correct option (\(H(\mathbf{q}_t) = 0\)), so minimizing the KL term
+pushes \(\mathbf{p}_t(\theta)\) toward zero and one. On human choice
+data, if respondents with identical \((\mathbf{s}_t, c_t)\) choose
+differently, \(\mathbf{q}_t\) becomes interior
+(\(H(\mathbf{q}_t) > 0\)). Thus, the same loss function drives
+\(\mathbf{p}_t(\theta)\) toward interior probabilities rather than the
+most common option. Each one-hot choice is a single draw from
+\(\mathbf{q}_t\), hence training requires no aggregate choice shares.
+This property is essential in randomized designs with sparse respondent
+covariates and task attributes, where each unique combination
+\((\mathbf{s}_t, c_t)\) is typically observed only once and, thus,
+empirical choice shares cannot be estimated cell by cell. In such cases,
+the model recovers \(\mathbf{q}_t\) by sharing parameters across
+respondents and tasks with similar covariates and attributes. Because
+this argument holds in expectation, a sufficiently flexible model could
+still memorize individual choices. Therefore, choice training should
+still select the best checkpoint on held-out validation data.
+Importantly, no target-study data enters Equation~\ref{eq-resp-ce}, so
+downstream econometric evaluation measures genuine generalizability to
+unseen studies.
+
+\textbf{Econometric evaluation.} On a held-out evaluation dataset, we
+hold \(\theta\) fixed and evaluate treatment-effect recovery using
+ordinary least squares (OLS) regressions defined by the dataset's
+experimental design (Figure~\ref{fig-pipeline}, panel d). Applying the
+same linear specification symmetrically to both human responses and
+model-implied expected outcomes places the human benchmark and synthetic
+choice data on a common estimator. Consider each regression
+\(g \in \{1, \dots, G\}\) in the dataset, with full-column-rank design
+matrix \(\mathbf{X}^{(g)}\) and human outcome vector
+\(\mathbf{o}^{(g)}\). The matrix \(\mathbf{X}^{(g)}\) contains an
+intercept and \(d_g\) treatment or attribute indicators from the
+experiment design. Across our evaluation designs, each entry of the
+regression outcome \(\mathbf{o}^{(g)}\) is a linear function of the
+choice indicators \(y_{t,k}\). It is either a binary indicator
+\(y_{t,k}\) for choosing a given profile or target option (zero across
+profiles when the outside option is chosen) or the numeric rating
+\(\sum_{k=1}^{K_t} k\,y_{t,k}\) on an ordinal scale. By linearity of
+expectation, replacing each realized indicator \(y_{t,k}\) with its
+predicted probability \(p_{t,k}(\theta)\) from
+Equation~\ref{eq-model-pmf} yields the exact expected outcome vector
+\(\bar{\mathbf{o}}^{(g)}(\theta)\) that would result from averaging over
+synthetic choices drawn from \(\mathbf{p}_t(\theta)\).
+
+Applying the OLS operator
+\(\mathbf{A}^{(g)} = (\mathbf{X}^{(g)\top}\mathbf{X}^{(g)})^{-1}\mathbf{X}^{(g)\top}\)
+to the human and model-predicted outcome vectors defines the intercepts
+and slopes:
+
+\begin{equation}\protect\phantomsection\label{eq-pop-ols}{
+\begin{pmatrix}
+\hat{\alpha}^{(g)} \\
+\hat{\boldsymbol{\beta}}^{(g)}
+\end{pmatrix}
+= \mathbf{A}^{(g)}\mathbf{o}^{(g)},
+\qquad
+\begin{pmatrix}
+\bar{\alpha}^{(g)}(\theta) \\
+\bar{\boldsymbol{\beta}}^{(g)}(\theta)
+\end{pmatrix}
+= \mathbf{A}^{(g)}\bar{\mathbf{o}}^{(g)}(\theta),
+}\end{equation}
+
+where \(\hat{\alpha}^{(g)}\) and \(\bar{\alpha}^{(g)}(\theta)\) are the
+intercepts, \(\hat{\boldsymbol{\beta}}^{(g)}\) is the full-sample human
+slope benchmark, and \(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\) is the
+vector of \(d_g\) synthetic treatment or attribute slopes. Because
+\(\mathbf{X}^{(g)}\) is fixed and OLS is linear in the outcome vector,
+\(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\) equals the exact expectation
+of the OLS slope estimator over synthetic choices drawn from
+\(p_{t,k}(\theta)\), with zero Monte Carlo variance.\footnote{Note that
+  Equation~\ref{eq-pop-ols} evaluates point estimates rather than OLS
+  standard errors, because replacing random choices with expected
+  outcomes removes choice-level variance.}
+
+Because all \(G\) regressions within a dataset share identical outcome
+units, we measure aggregate slope recovery across all
+\(d = \sum_{g=1}^G d_g\) slopes via mean squared error (Wang et al.
+2026):
+
+\begin{equation}\protect\phantomsection\label{eq-eval-mse}{
+\mathrm{MSE}_{\beta}(\theta) = \frac{1}{d} \sum_{g=1}^G \left\lVert \bar{\boldsymbol{\beta}}^{(g)}(\theta) - \hat{\boldsymbol{\beta}}^{(g)} \right\rVert_2^2.
+}\end{equation}
+
+Alongside Equation~\ref{eq-eval-mse}, we evaluate
+Equation~\ref{eq-resp-ce} across all tasks in each dataset to report
+held-out cross-entropy in nats (Table~\ref{tbl-results-mse}). Whereas
+Equation~\ref{eq-eval-mse} measures aggregate slope recovery,
+cross-entropy captures how accurately \(\mathbf{p}_t(\theta)\) predicts
+conditional choice distributions given \((\mathbf{s}_t, c_t)\)
+(Equation~\ref{eq-ce-kl}).
+
+\section{Experimental setup}\label{sec-setup}
+
+\subsection{Datasets}\label{datasets}
+
+For choice training, we use seven datasets from distinct product and
+policy domains (Table~\ref{tbl-datasets}). Two datasets provide the
+respondent-level training microdata: a paired electricity-plan conjoint
+(\texttt{Electricity}; Wu 2025) and a discrete-choice experiment on
+drone versus ground delivery across four vendor contexts
+(\texttt{Drones}; Berke et al. 2023). Both training datasets vary price
+(monthly bill or delivery fee) alongside non-price attributes. A
+separate airline conjoint (\texttt{Flights}; Goldfarb et al. 2026)
+dataset serves as our validation set, which we use to tune
+hyper-parameters and select the best checkpoint (lowest
+\(\mathrm{MSE}_\beta\)). Finally, we use four held-out test datasets to
+evaluate generalizability to new studies, domains, and choice format.
+
+Two test datasets include prices on products with price ranges absent
+from training (\texttt{Consumer\ rights} and
+\texttt{AI\ \&\ offshoring}), whereas the other two share no attributes
+with the training datasets (\texttt{Food\ labels} and
+\texttt{Vaccines}). Response formats in the test sets are also different
+from the binary choices used in training (Table~\ref{tbl-datasets}). The
+test datasets have a three-option conjoint with an outside option
+(\texttt{Vaccines}), a three-option identification task
+(\texttt{Food\ labels}), and a five-point ordinal rating
+(\texttt{AI\ \&\ offshoring}). Across all seven datasets, each choice
+task conditions on the respondent's observed covariates \(\mathbf{s}_t\)
+in a standardized text format (Figure~\ref{fig-pipeline}, panel a).
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.2489}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.2405}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.2511}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0464}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0759}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0865}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0506}}@{}}
+\caption{Summary of training, validation, and held-out test
+datasets}\label{tbl-datasets}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Dataset
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Price attributes
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Non-price attributes
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(K\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(N\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Tasks
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(d\)
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Dataset
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Price attributes
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Non-price attributes
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(K\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(N\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Tasks
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(d\)
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\emph{Training} & & & & & & \\
+Electricity (Wu 2025) & Monthly bill (\$105 to \$125) & Renewable share
+(10\% to 100\%), local renewables & 2 & 1,861 & 18,591 & 8 \\
+Drones (Berke et al. 2023) & Delivery fee (\$0 to \$10) & Wait time,
+drone privacy & 2 & 3,625 & 36,297 & 28 \\
+\emph{Validation} & & & & & & \\
+Flights (Goldfarb et al. 2026) & Ticket price (\$250 to \$325) &
+Sustainable aviation fuel, airline, baggage, legroom, seat & 2 & 1,000 &
+5,000 & 12 \\
+\emph{Test} & & & & & & \\
+Consumer rights (Kantorowicz-Reznichenko et al. 2026) & Laptop (\$500 to
+\$2,000) and laundry (\$400 to \$1,400) price & Brand, specs, warranty,
+privacy, liability, conflict resolution & 2 & 2,242 & 26,823 & 38 \\
+AI \& offshoring (Magistro et al. 2026) & Smartphone price (\$300 to
+\$600) & Customer service, factory, and data science jobs & 5 & 5,525 &
+21,005 & 32 \\
+Food labels (Grummon et al. 2025) & None & Front-of-package warning
+labels (6 arms) & 3 & 5,633 & 33,798 & 5 \\
+Vaccines (Kreps et al. 2020) & None & Efficacy, duration, side effects,
+FDA, origin, endorsements & 3 & 1,971 & 9,855 & 11 \\
+\end{longtable}
+
+\emph{Note.} Shorthand labels in the Dataset column are used throughout
+the paper. \(K\) is the number of response options per choice task.
+\(N\) is the number of respondents. \(d\) reports the total number of
+non-reference treatment or attribute slopes across each dataset's
+experimental design (Section~\ref{sec-methodology}). Specifically,
+\texttt{Consumer\ rights} spans two product conjoints of 19 slopes each
+(38 total), and \texttt{AI\ \&\ offshoring} spans four country-by-arm
+regressions of 8 slopes each (32 total) on a five-point support scale (1
+to 5).
+
+\subsection{Choice-training regimes and
+protocol}\label{choice-training-regimes-and-protocol}
+
+At each model scale, we use a \(2 \times 2\) design crossing the
+inclusion of \texttt{Electricity} (excluded vs.~included) with the
+inclusion of \texttt{Drones} (excluded vs.~included) studies. This forms
+four choice-training regimes: \texttt{Off-the-shelf} (neither dataset),
+\texttt{Electricity} (18,591 tasks), \texttt{Drones} (36,297 tasks), and
+\texttt{Drones\ +\ Electricity} (54,888 tasks). \texttt{Off-the-shelf}
+evaluates the unmodified decision model without choice training. This
+design tests whether single-dataset training transfers to unseen
+datasets and whether pooling both choice datasets improves the model
+beyond each individual dataset.
+
+We evaluate the \texttt{KEV-0.8B}, \texttt{KEV-4B}, and \texttt{KEV-9B}
+open-weight decision models (Palmer 2026), each loaded in
+\texttt{bfloat16} precision with unit temperature. Choice training
+updates LoRA adapters (rank \(r = 64\), scaling
+\(\alpha_{\mathrm{LoRA}} = 128\), dropout \(0.05\)) across all linear
+backbone projections jointly with the trainable pointer head via
+Equation~\ref{eq-resp-ce}. Every trained run uses AdamW with a
+\(5 \times 10^{-6}\) peak learning rate, a OneCycle schedule (\(10\%\)
+warmup and cosine decay), weight decay \(0.01\), and gradient-norm
+clipping at \(1.0\), for \(3\) epochs with mini-batch size \(|S| = 40\)
+and random seed \(42\). Within each epoch, tasks are shuffled by dataset
+(and by vendor context in \texttt{Drones}), partitioned into
+single-dataset mini-batches, and interleaved randomly.
+
+The Web Appendix details the choice-training hyperparameters
+(\quartoapptblref{apptbl-hyperparameters}), training curves
+(\quartoappfigref{appfig-training-curves}), and attribute-level tables
+and diagnostics (\quartoappfigref{appfig-flights-slopes};
+\quartoapptblref{apptbl-vaccines-slopes} through
+\quartoapptblref{apptbl-magistro-subsets}).
+
+\section{Results}\label{sec-results}
+
+\subsection{Unseen-study transfer across domains and model
+scales}\label{unseen-study-transfer-across-domains-and-model-scales}
+
+Relative to the off-the-shelf checkpoints, pooled choice training
+(\texttt{Drones\ +\ Electricity}) lowers both \(\mathrm{MSE}_\beta\) and
+CE in all 12 held-out test cells, reducing \(\mathrm{MSE}_\beta\) by
+22\% to 89\% (Table~\ref{tbl-results-mse}). Notably, these gains extend
+both to datasets that share no attributes with the training studies
+(\texttt{Food\ labels} and \texttt{Vaccines}) and to response formats
+absent from training (Figure~\ref{fig-results-overall}).\footnote{In the
+  table, the larger raw \(\mathrm{MSE}_\beta\) values on
+  \texttt{AI\ \&\ offshoring} reflect its 1 to 5 ordinal scale rather
+  than a binary indicator.} In particular, although the training data
+contain only binary choices, pooled models still transfer to
+three-option choices and five-point ordinal ratings.
+
+\begin{figure}
+
+\centering{
+
+\includegraphics[width=1\linewidth,height=\textheight,keepaspectratio]{manuscript-training-assets/fig-results-overall.png}
+
+}
+
+\caption{\label{fig-results-overall}Population OLS treatment-effect
+error across datasets and choice-training regimes}
+
+\end{figure}%
+
+Training on a single dataset, however, transfers to unseen studies less
+reliably. Training on \texttt{Electricity} alone and \texttt{Drones}
+alone each reduces \(\mathrm{MSE}_\beta\) on three test datasets, yet
+raises \(\mathrm{MSE}_\beta\) above off-the-shelf levels in four of six
+cells in \texttt{AI\ \&\ offshoring} (Figure~\ref{fig-results-overall}).
+\texttt{AI\ \&\ offshoring} is the test dataset that has a five-point
+rating scale for its outcome variable. These failures arise even though
+single-dataset training lowers CE in all 24 held-out test cells. A
+closer approximation of individual choices (i.e., lower CE) therefore
+does not guarantee more accurate treatment effects. Pooling both
+training datasets eliminates these failures, making unseen-study
+transfer more robust than training on either dataset alone.
+
+Choice training also reduces error more reliably than scaling model
+parameters. Scaling off-the-shelf decision models fails to improve
+treatment-effect recovery consistently. Interestingly, choice-trained
+\texttt{KEV-0.8B} outperforms off-the-shelf \texttt{KEV-9B} on three of
+the four test datasets, despite having an order of magnitude fewer
+parameters.
+
+\nexttablesize{\scriptsize}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.1547}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.0868}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.0755}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.0868}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.0755}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.0868}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.0755}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.0868}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.0755}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.0868}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.0755}}@{}}
+
+\caption{\label{tbl-results-mse}OLS treatment-effect error and empirical
+cross-entropy across datasets and choice-training regimes}
+
+\tabularnewline
+
+\toprule\noalign{}
+\multirow{2}{=}{\begin{minipage}[b]{\linewidth}\raggedright
+Regime
+\end{minipage}} &
+\multicolumn{2}{>{\centering\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.1623} + 2\tabcolsep}}{%
+\begin{minipage}[b]{\linewidth}\centering
+Flights
+\end{minipage}} &
+\multicolumn{2}{>{\centering\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.1623} + 2\tabcolsep}}{%
+\begin{minipage}[b]{\linewidth}\centering
+Consumer rights
+\end{minipage}} &
+\multicolumn{2}{>{\centering\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.1623} + 2\tabcolsep}}{%
+\begin{minipage}[b]{\linewidth}\centering
+AI \& offshoring
+\end{minipage}} &
+\multicolumn{2}{>{\centering\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.1623} + 2\tabcolsep}}{%
+\begin{minipage}[b]{\linewidth}\centering
+Food labels
+\end{minipage}} &
+\multicolumn{2}{>{\centering\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.1623} + 2\tabcolsep}@{}}{%
+\begin{minipage}[b]{\linewidth}\centering
+Vaccines
+\end{minipage}} \\
+& \begin{minipage}[b]{\linewidth}\raggedleft
+\(\mathrm{MSE}_\beta\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+CE
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(\mathrm{MSE}_\beta\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+CE
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(\mathrm{MSE}_\beta\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+CE
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(\mathrm{MSE}_\beta\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+CE
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(\mathrm{MSE}_\beta\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+CE
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\multicolumn{11}{@{}>{\centering\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.9660} + 20\tabcolsep}@{}}{%
+\emph{KEV-0.8B}} \\
+Off-the-shelf & 0.569 & 1.086 & 0.471 & 1.418 & 0.168 & 2.283 & 0.118 &
+1.059 & 0.660 & 1.185 \\
+Electricity & \textbf{0.248} & 0.693 & 0.272 & 0.821 & 0.134 & 1.689 &
+0.047 & 0.915 & 0.288 & 1.082 \\
+Drones & 0.267 & 0.709 & 0.299 & 0.806 & 0.162 & 1.630 & 0.052 & 0.953 &
+0.369 & 1.105 \\
+Drones + Electricity & 0.335 & \textbf{0.647} & \textbf{0.133} &
+\textbf{0.695} & \textbf{0.105} & \textbf{1.558} & \textbf{0.044} &
+\textbf{0.879} & \textbf{0.199} & \textbf{1.067} \\
+\multicolumn{11}{@{}>{\centering\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.9660} + 20\tabcolsep}@{}}{%
+\emph{KEV-4B}} \\
+Off-the-shelf & 0.072 & 0.811 & 0.121 & 0.779 & 0.067 & 2.434 & 0.052 &
+1.100 & 0.120 & 1.525 \\
+Electricity & 0.032 & 0.625 & 0.048 & 0.650 & 0.065 & 1.886 &
+\textbf{0.027} & 0.887 & 0.062 & 1.120 \\
+Drones & 0.022 & 0.623 & \textbf{0.035} & 0.663 & \textbf{0.049} & 1.797
+& 0.044 & 0.959 & 0.050 & 1.195 \\
+Drones + Electricity & \textbf{0.015} & \textbf{0.588} & 0.040 &
+\textbf{0.629} & 0.052 & \textbf{1.636} & 0.030 & \textbf{0.854} &
+\textbf{0.030} & \textbf{1.046} \\
+\multicolumn{11}{@{}>{\centering\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.9660} + 20\tabcolsep}@{}}{%
+\emph{KEV-9B}} \\
+Off-the-shelf & 0.073 & 0.833 & 0.056 & 0.804 & 0.084 & 2.437 & 0.043 &
+1.238 & 0.066 & 1.422 \\
+Electricity & 0.038 & 0.647 & 0.043 & 0.694 & 0.063 & 1.873 & 0.043 &
+0.972 & 0.035 & 1.203 \\
+Drones & 0.035 & 0.646 & 0.043 & 0.674 & 0.064 & 2.000 & \textbf{0.003}
+& 0.963 & 0.062 & 1.165 \\
+Drones + Electricity & \textbf{0.018} & \textbf{0.604} & \textbf{0.039}
+& \textbf{0.665} & \textbf{0.044} & \textbf{1.658} & 0.016 &
+\textbf{0.808} & \textbf{0.031} & \textbf{1.100} \\
+
+\end{longtable}
+
+\emph{Note.} \(\mathrm{MSE}_\beta\) reports population OLS
+treatment-effect error \(\times 10^3\) (Equation~\ref{eq-eval-mse}). CE
+reports mean empirical cross-entropy (negative log-likelihood per choice
+task, in nats; Equation~\ref{eq-resp-ce}). Lower is better for both
+metrics. Bold marks the lowest value per model, dataset, and metric.
+
+\subsection{Attribute-level transfer across shared and unseen
+attributes}\label{attribute-level-transfer-across-shared-and-unseen-attributes}
+
+Because both training datasets include price, aggregate gains for the
+\texttt{Consumer\ rights} and \texttt{AI\ \&\ offshoring} datasets could
+indicate that the models have learned only price-related information.
+However, attribute-level estimates rule out this explanation. On
+\texttt{Consumer\ rights}, pooled choice training lowers
+\(\mathrm{MSE}_\beta\) across the 34 non-price slopes by 23\% to 41\% at
+every model scale (Figure~\ref{fig-results-laptops-slopes} and
+\quartoapptblref{apptbl-consumer-rights-slopes}). Similarly, it reduces
+error across the 24 non-price job slopes on \texttt{AI\ \&\ offshoring},
+by 33\% to 34\% at every scale
+(\quartoapptblref{apptbl-ai-offshoring-slopes}). Because
+\texttt{Food\ labels} and \texttt{Vaccines} share no attributes with
+training, their gains likewise cannot stem from price information
+learned during training.
+
+Despite these improvements, pooled choice training narrows but does not
+close the gap to human estimates. Some of the largest human effects
+remain attenuated or over-estimated at every model scale
+(Figure~\ref{fig-results-laptops-slopes} and
+Figure~\ref{fig-results-vaccines-slopes}). Full attribute-level
+estimates for the remaining datasets appear in the Web Appendix
+(\quartoapptblref{apptbl-food-slopes},
+\quartoapptblref{apptbl-magistro-subsets},
+\quartoappfigref{appfig-flights-slopes}, and
+\quartoapptblref{apptbl-flights-slopes}).
+
+\begin{figure}
+
+\centering{
+
+\includegraphics[width=1\linewidth,height=\textheight,keepaspectratio]{manuscript-training-assets/fig-results-laptops-slopes.png}
+
+}
+
+\caption{\label{fig-results-laptops-slopes}Consumer rights (laptops) OLS
+treatment effects by attribute for off-the-shelf and pooled
+choice-trained models}
+
+\end{figure}%
+
+\begin{figure}
+
+\centering{
+
+\includegraphics[width=1\linewidth,height=\textheight,keepaspectratio]{manuscript-training-assets/fig-results-vaccines-slopes.png}
+
+}
+
+\caption{\label{fig-results-vaccines-slopes}Vaccines OLS treatment
+effects by attribute for off-the-shelf and pooled choice-trained models}
+
+\end{figure}%
+
+\section{Conclusion}\label{sec-conclusion}
+
+Off-the-shelf foundation models, whether generative LLMs or decision
+models, struggle to recover human treatment effects in unseen choice
+studies. Neither larger parameter counts nor higher reasoning effort
+reliably mitigates regression estimates. In this research, we show that
+pre-inference choice training of compact open-weight decision models
+provides consistent improvements. Training on only two historical choice
+studies lowers both OLS treatment-effect error and cross-entropy across
+every held-out test dataset and model scale. These gains extend to
+unseen attributes and new response formats without any target-study
+human data calibration.
+
+Our results show how choice training fits alongside existing approaches
+for using AI models as synthetic respondents. Unlike post-inference
+calibration methods that require human data from the target study (Leng
+et al. 2026, Wang et al. 2026), choice training relies strictly on
+historical datasets and can serve as a stronger starting point before
+any statistical calibration (Hullman et al. 2026). It also generalizes
+beyond the domain of the training datasets and transfers across new
+domains and response formats. Finally, whereas large-scale behavioral
+models depend on hundreds of studies and autoregressive text generation
+({Binz et al.} 2025, Kolluri et al. 2025), our approach achieves
+unseen-study transfer from two datasets using a compact model
+architecture.
+
+For marketing researchers, these findings carry the following practical
+implications. Before any human data is collected, choice-trained
+decision models offer a stronger starting point that can support
+exploratory pre-testing and experimental design while potentially
+reducing the residual bias left for post-inference calibration. In
+addition, pooling various training datasets yields more dependable
+transfer than single-dataset training. Also, choice training reduces
+error more consistently than scaling model parameters. Because decision
+models also return exact choice probabilities without Monte Carlo
+sampling cost, these gains require far less compute than generative
+LLMs.
+
+Our results also expose a limitation of training on cross-entropy alone.
+Single-dataset training lowers cross-entropy on every held-out test
+cell, yet, for some test datasets, it raises treatment-effect error.
+Lower cross-entropy therefore does not guarantee more accurate
+experimental slope estimation. One plausible reason is that
+cross-entropy weights every choice task equally without directly
+penalizing bias in treatment-versus-control contrasts. Because decision
+models yield exact, differentiable expected OLS slopes
+(Equation~\ref{eq-pop-ols}), future research can train jointly on
+respondent-level cross-entropy and a direct treatment-effect loss.
+
+Moreover, because pooled training combines two datasets and more choice
+tasks than either single-dataset run, matched-volume ablations are
+needed to separate dataset diversity from data volume. Similarly,
+choice-training generative LLMs and comparing with decision models would
+isolate architectural advantages of decision models from training-data
+gains. On the estimation side, choice-trained models still attenuate or
+overshoot some of the largest human effects at every scale. Extending
+choice training to ordinal scales, non-US samples, and richer respondent
+covariates therefore offers a natural next step toward generating more
+general synthetic respondents.
+
+\section*{Declarations}\label{declarations}
+\addcontentsline{toc}{section}{Declarations}
+
+\subsection*{Funding and competing
+interests}\label{funding-and-competing-interests}
+\addcontentsline{toc}{subsection}{Funding and competing interests}
+
+All authors certify that they have no affiliations with or involvement
+in any organization or entity with any financial interest or
+non-financial interest in the subject matter or materials discussed in
+this manuscript. The authors have no funding to report.
+
+\section*{References}\label{references}
+\addcontentsline{toc}{section}{References}
+
+\protect\phantomsection\label{refs}
+\begin{CSLReferences}{1}{0}
+\bibitem[\citeproctext]{ref-argyle2023out}
+Argyle LP, Busby EC, Fulda N, Gubler JR, Rytting C, Wingate D (2023) Out
+of one, many: Using language models to simulate human samples.
+\emph{Political Analysis} 31(3):337--351.
+
+\bibitem[\citeproctext]{ref-berke2023drone}
+Berke A, Ding G, Chin C, Gopalakrishnan K, Larson K, Balakrishnan H, Li
+MZ (2023) Drone delivery and the value of customer privacy: A discrete
+choice experiment with US consumers. \emph{Transportation Research Part
+C: Emerging Technologies} 157:104391.
+
+\bibitem[\citeproctext]{ref-binz2025foundation}
+{Binz M, Akata E, Bethge M, Brändle F, Callaway F, Coda-Forno J, Dayan
+P, et al.} (2025) A foundation model to predict and capture human
+cognition. \emph{Nature} 644(8078):1002--1009.
+
+\bibitem[\citeproctext]{ref-brand2023using}
+Brand J, Israeli A, Ngwe D (2023) \emph{Using {LLMs} for market
+research}. Working Paper 23-062 (Harvard Business School).
+
+\bibitem[\citeproctext]{ref-deusser2026evaluatingbenchmarkingmodeljev}
+Deußer T, Sparrenberg L, Sifa R (2026)
+\href{https://arxiv.org/abs/2609.37647}{Evaluating and benchmarking the
+system one model {Jev}}. \emph{arXiv preprint arXiv:2609.37647}.
+
+\bibitem[\citeproctext]{ref-gao2026choicesfewerdecisionsordinalscale}
+Gao T, Li J, Li Z, Chang Y, Wu Y (2026)
+\href{https://arxiv.org/abs/2609.38827}{More choices, fewer decisions:
+Ordinal-scale bias in {JEV}-like direct-decision models}. \emph{arXiv
+preprint arXiv:2609.38827}.
+
+\bibitem[\citeproctext]{ref-geuter2026releasinginnerjevsimple}
+Geuter J, Cheng A, Alvarez-Melis D (2026)
+\href{https://arxiv.org/abs/2610.17205}{Releasing the inner {Jev}: A
+simple recipe for open decision models}. \emph{arXiv preprint
+arXiv:2610.17205}.
+
+\bibitem[\citeproctext]{ref-goldfarb2026comfort}
+Goldfarb JL, Bhujle TR, Tester JW, Kriner DL (2026) Comfort or climate?
+Consumer trade-offs between sustainable aviation fuel and flight
+amenities. \emph{Journal of Cleaner Production} 577:149406.
+
+\bibitem[\citeproctext]{ref-goli2024frontiers}
+Goli A, Singh A (2024) Frontiers: Can large language models capture
+human preferences? \emph{Marketing Science} 43(4):709--722.
+
+\bibitem[\citeproctext]{ref-grummon2025nutrition}
+Grummon AH, O'Sullivan K, Petimar J, Lee CJY, Zeitlin AB, Cleveland LP,
+Collis C, et al. (2025) Nutrition info and other front-of-package labels
+and simulated food and beverage purchases: A randomized clinical trial.
+\emph{JAMA Network Open} 8(10):e2537389.
+\url{https://doi.org/10.1001/jamanetworkopen.2025.37389}.
+
+\bibitem[\citeproctext]{ref-horton2023large}
+Horton JJ, Filippas A, Manning BS (2023) \emph{Large language models as
+simulated economic agents: What can we learn from {Homo Silicus}?}
+Working Paper 31122 (National Bureau of Economic Research).
+
+\bibitem[\citeproctext]{ref-hu2021lora}
+Hu EJ, Shen Y, Wallis P, Allen-Zhu Z, Li Y, Wang S, Wang L, Chen W
+(2021) Lora: Low-rank adaptation of large language models. \emph{arXiv
+preprint arXiv:2106.09685}.
+
+\bibitem[\citeproctext]{ref-huang-etal-2026-distribution}
+Huang J, Li M, Shao S (2026)
+\href{https://doi.org/10.18653/v1/2026.findings-acl.457}{Distribution
+shift alignment helps {LLM}s simulate survey response distributions}.
+\emph{Findings of the {A}ssociation for {C}omputational {L}inguistics:
+{ACL} 2026}, 9395--9409.
+
+\bibitem[\citeproctext]{ref-hullman2026human}
+Hullman J, Broska D, Sun H, Shaw A (2026) This human study did not
+involve human subjects: Validating LLM simulations as behavioral
+evidence. \emph{arXiv preprint arXiv:2602.15785}.
+
+\bibitem[\citeproctext]{ref-kadavath2022language}
+{Kadavath S, Conerly T, Askell A, Henighan T, Drain D, Perez E, Schiefer
+N, et al.} (2022) Language models (mostly) know what they know.
+\emph{arXiv preprint arXiv:2207.05221}.
+
+\bibitem[\citeproctext]{ref-kantorowicz2026consumers}
+Kantorowicz-Reznichenko E, Van Heusden A, Kantorowicz J (2026)
+Consumers' rights in the shadow of the brand: A conjoint experiment on
+the valuation and trade-offs of contractual rights. \emph{Journal of Law
+\& Empirical Analysis} 3(1):105--126.
+
+\bibitem[\citeproctext]{ref-kolluri2025finetuning}
+Kolluri A, Wu S, Park JS, Bernstein MS (2025) Finetuning llms for human
+behavior prediction in social science experiments. \emph{Proceedings of
+the 2025 conference on empirical methods in natural language
+processing}, 30084--30099.
+
+\bibitem[\citeproctext]{ref-kreps2020factors}
+Kreps S, Prasad S, Brownstein JS, Hswen Y, Garibaldi BT, Zhang B, Kriner
+DL (2020) Factors associated with {US} adults' likelihood of accepting
+COVID-19 vaccination. \emph{JAMA Network Open} 3(10):e2025594.
+
+\bibitem[\citeproctext]{ref-ku2026siliconsamplingcrosssurveytransfer}
+Ku CT, Hsu C, Huang PC, Liu FC, Cheng IL, Kang Y (2026)
+\href{https://arxiv.org/abs/2607.03091}{Silicon sampling via
+cross-survey transfer}. \emph{arXiv preprint arXiv:2607.03091}.
+
+\bibitem[\citeproctext]{ref-leng2026reducing}
+Leng Y, Sang Y, Agarwal A (2026) Reducing disparity between {LLM}s and
+humans: Optimal {LLM} sample calibration. \emph{Marketing Science}.
+\url{https://doi.org/10.1287/mksc.2024.0983}.
+
+\bibitem[\citeproctext]{ref-magistro2026attitudes}
+Magistro B, Borwein S, Alvarez RM, Bonikowski B, Loewen PJ (2026)
+Attitudes toward artificial intelligence (AI) and globalization: Common
+microfoundations and political implications. \emph{American Journal of
+Political Science} 70(1):348--365.
+
+\bibitem[\citeproctext]{ref-palmer2026kev}
+Palmer J (2026) Kev: Small {Jev}-like decision models.
+\url{https://github.com/jaredpalmer/kev}.
+
+\bibitem[\citeproctext]{ref-pmlr-v202-santurkar23a}
+Santurkar S, Durmus E, Ladhak F, Lee C, Liang P, Hashimoto T (2023)
+\href{https://proceedings.mlr.press/v202/santurkar23a.html}{Whose
+opinions do language models reflect?} \emph{Proceedings of the 40th
+{International Conference on Machine Learning}}, 29971--30004.
+
+\bibitem[\citeproctext]{ref-suh-etal-2025-language}
+Suh J, Jahanparast E, Moon S, Kang M, Chang S (2025)
+\href{https://doi.org/10.18653/v1/2025.acl-long.1028}{Language model
+fine-tuning on scaled survey data for predicting distributions of public
+opinions}. \emph{Proceedings of the 63rd annual meeting of the
+{A}ssociation for {C}omputational {L}inguistics (volume 1: Long
+papers)}, 21147--21170.
+
+\bibitem[\citeproctext]{ref-toubia2025database}
+Toubia O, Gui GZ, Peng T, Merlau DJ, Li A, Chen H (2025) Database
+report: {Twin-2K-500}: A data set for building digital twins of over
+2,000 people based on their answers to over 500 questions.
+\emph{Marketing Science} 44(6):1446--1455.
+
+\bibitem[\citeproctext]{ref-wadi2025monte}
+Wadi D, Fredette M (2025) A {Monte-Carlo} sampling framework for
+reliable evaluation of large language models using behavioral analysis.
+\emph{Findings of the {Association for Computational Linguistics}:
+{EMNLP} 2025}, 9414--9432.
+
+\bibitem[\citeproctext]{ref-wadi2026every}
+Wadi D, Ghodrat M, Philp M (2026) Every token counts: Exact
+{Likert}-scale distributions for measuring LLM attitudes and biases.
+\emph{arXiv preprint arXiv:2608.10503}.
+
+\bibitem[\citeproctext]{ref-wadi2026whom}
+Wadi D, Ma Y (2026) Whom do AI agents serve? Role-induced sponsorship
+bias in decision models and generative LLMs. \emph{arXiv preprint
+arXiv:2609.17989}.
+
+\bibitem[\citeproctext]{ref-wang2026large}
+Wang M, Zhang DJ, Zhang H (2026) Large language models for market
+research: A data-augmentation approach. \emph{Marketing Science}
+45(4):728--751. \url{https://doi.org/10.1287/mksc.2025.0009}.
+
+\bibitem[\citeproctext]{ref-wang2025can}
+Wang S, Hunt K, Tang S, Joseph K (2025) Can finetuing LLMs on small
+human samples increase heterogeneity, alignment, and belief-action
+coherence? \emph{arXiv preprint arXiv:2511.21218}.
+
+\bibitem[\citeproctext]{ref-wu2025partisan}
+Wu VY (2025) Partisan energy preferences in the united states:
+Republicans prioritize price, democrats also consider renewables.
+\emph{Energy Research \& Social Science} 123:103997.
+
+\bibitem[\citeproctext]{ref-ye2025fine}
+Ye Z, Zhao J, Wang L (2025) Fine-tune, then rectify. \emph{arXiv
+e-prints}:arXiv--2511.
+
+\end{CSLReferences}
+
+\newpage{}
+
+\section*{Web Appendix}\label{web-appendix}
+\addcontentsline{toc}{section}{Web Appendix}
+
+\subsection*{Token serialization, query-key readout, and covariate
+mappings}\label{token-serialization-query-key-readout-and-covariate-mappings}
+\addcontentsline{toc}{subsection}{Token serialization, query-key
+readout, and covariate mappings}
+
+\textbf{Serialization.} For each respondent, the covariates
+\(\mathbf{s}_t\) are rendered as a state block of ``Label: Value'' lines
+(\quartoapptblref{apptbl-covariates}), opened by a state marker. Each
+task context \(c_t\) then appears as a branch that begins with a
+question marker and the task instructions, places each of the \(K_t\)
+options between an option-start and an option-end marker, and ends with
+a decision marker (\quartoappfigref{appfig-input-vaccines}). The five
+markers reuse reserved tokens from the backbone vocabulary, so the
+serialization introduces no new embeddings. Because every task branch
+attends to the same shared state block, several tasks for one respondent
+can be scored against a single encoded state.
+
+\textbf{Query-key readout.} Let \(\mathbf{h}_t^{\mathrm{dec}}\) be the
+final-layer hidden state at the decision marker of task \(t\), and
+\(\mathbf{h}_{t,k}\) the hidden state at the option-end marker of option
+\(k\). The pointer head projects both into a \(d_p\)-dimensional space,
+
+\begin{equation}\protect\phantomsection\label{eq-pointer-readout}{
+\mathbf{a}_t = \mathbf{W}_Q \mathbf{h}_t^{\mathrm{dec}} + \mathbf{c}_Q, \qquad
+\mathbf{b}_{t,k} = \mathbf{W}_K \mathbf{h}_{t,k} + \mathbf{c}_K, \qquad
+z_{t,k}(\theta) = \frac{\mathbf{b}_{t,k}^{\top} \mathbf{a}_t}{\sqrt{d_p}},
+}\end{equation}
+
+with \(d_p = 256\), and Equation~\ref{eq-model-pmf} turns the scores
+into choice probabilities. Because the same projections score each
+option-end marker separately and Equation~\ref{eq-model-pmf} normalizes
+over the listed options, the head handles any number of options \(K_t\).
+
+\nexttablesize{\footnotesize}
+{\def\LTcaptype{apptbl}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1925}}
+  >{\centering\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1159}}
+  >{\centering\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0911}}
+  >{\centering\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0890}}
+  >{\centering\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1491}}
+  >{\centering\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1491}}
+  >{\centering\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1097}}
+  >{\centering\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1035}}@{}}
+\caption{{\label{apptbl-covariates}}Respondent covariates in the
+decision model input by dataset}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Covariate
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Electricity
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Drones
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Flights
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Consumer rights
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+AI \& offshoring
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Food labels
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Vaccines
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Covariate
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Electricity
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Drones
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Flights
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Consumer rights
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+AI \& offshoring
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Food labels
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Vaccines
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Sex & ✓ & ✓ & ✓ & ✓ & ✓ & ✓ & ✓ \\
+Age & ✓ & ✓ & ✓ & ✓ & ✓ & ✓ & ✓ \\
+Education & ✓ & & ✓ & ✓ & ✓ & ✓ & ✓ \\
+Income & ✓ & ✓ & ✓ & ✓ & ✓ & ✓ & ✓ \\
+Race & ✓ & ✓ & ✓ & & & ✓ & ✓ \\
+Hispanic or Latino & ✓ & & & & & ✓ & \\
+Region & ✓ & ✓ & ✓ & & ✓ & & ✓ \\
+Place of living & & ✓ & ✓ & & & & \\
+Religion & & & ✓ & & & & ✓ \\
+Political party & ✓ & & ✓ & & ✓ & & ✓ \\
+Political ideology & ✓ & & ✓ & & & & ✓ \\
+Political self-label & ✓ & & & & & & \\
+Voted in last election & & & ✓ & & & & \\
+Marital status & ✓ & & & & & & \\
+Main activity & ✓ & & & & & & \\
+Sexual orientation & ✓ & & & & & & \\
+Military service & ✓ & & & & & & \\
+Residence type & ✓ & ✓ & & & & & \\
+Owns residence & ✓ & & & & & & \\
+Rents residence & ✓ & & & & & & \\
+Electric heating & ✓ & & & & & & \\
+Household size & & & & & & ✓ & \\
+Children in household & & & & & & ✓ & \\
+SNAP recipient & & & & & & ✓ & \\
+WIC recipient & & & & & & ✓ & \\
+Nutrition Facts label use & & & & & & ✓ & \\
+Online grocery share & & & & & & ✓ & \\
+Nutrition literacy score & & & & & & ✓ & \\
+\textbf{Total} & \textbf{18} & \textbf{7} & \textbf{11} & \textbf{4} &
+\textbf{6} & \textbf{13} & \textbf{9} \\
+\end{longtable}
+}
+
+\emph{Note.} Each covariate enters the input as one ``Label: Value''
+line (\quartoappfigref{appfig-input-vaccines}); covariates a respondent
+did not report are omitted. Country is not included.
+
+\begin{appfig}
+
+\centering{
+
+\includegraphics[width=1\linewidth,height=\textheight,keepaspectratio]{diagrams-tikz/fig_input_vaccines.png}
+
+}
+
+\caption{\label{appfig-input-vaccines}Full decision model input for one
+unseen-study task (Vaccines)}
+
+\end{appfig}%
+
+\subsection*{Choice-training
+hyperparameters}\label{choice-training-hyperparameters}
+\addcontentsline{toc}{subsection}{Choice-training hyperparameters}
+
+\nexttablesize{\footnotesize}
+{\def\LTcaptype{apptbl}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 2\tabcolsep) * \real{0.2979}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 2\tabcolsep) * \real{0.7021}}@{}}
+\caption{{\label{apptbl-hyperparameters}}Choice-training
+hyperparameters shared by all trained runs}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Setting
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Value
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Setting
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Value
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Base decision models & KEV-0.8B (\texttt{bf75a6a}), KEV-4B
+(\texttt{6cfce5c}), KEV-9B (\texttt{db029f0}) \\
+Weights precision & bfloat16 \\
+Pointer-head dimension & 256 (trained in full) \\
+LoRA rank \(r\) & 64 \\
+LoRA scaling \(\alpha_{\mathrm{LoRA}}\) & 128 \\
+LoRA dropout & 0.05 \\
+LoRA target modules & All attention, MLP, and Gated DeltaNet
+projections \\
+Optimizer & AdamW (\(\beta_1 = 0.9\), \(\beta_2 = 0.999\),
+\(\epsilon = 10^{-8}\)) \\
+Peak learning rate & \(5 \times 10^{-6}\) \\
+Learning-rate schedule & OneCycle: 10\% warmup, cosine annealing, start
+= peak / 25, end = start / \(10^{4}\) \\
+Weight decay & 0.01 \\
+Gradient-norm clipping & 1.0 \\
+Epochs & 3 \\
+Mini-batch size \(\lvert S \rvert\) & 40 tasks from a single dataset \\
+Random seed & 42 \\
+Checkpoint selection & Lowest Flights \(\mathrm{MSE}_\beta\), evaluated
+every 32 steps \\
+Hardware & One NVIDIA H100 (80 GB) per run \\
+Steps, Electricity & 465 per epoch (1,395 total) \\
+Selected step, Electricity & 640 / 416 / 928 \\
+Steps, Drones & 910 per epoch (2,730 total) \\
+Selected step, Drones & 1,152 / 544 / 256 \\
+Steps, Drones + Electricity & 1,375 per epoch (4,125 total) \\
+Selected step, Drones + Electricity & 1,600 / 1,472 / 1,600 \\
+\end{longtable}
+}
+
+\emph{Note.} Settings are identical across the three model scales and
+three choice-training regimes. Revision hashes uniquely identify the
+base checkpoints of Palmer (2026). Steps count single-dataset
+mini-batches. Selected steps report the checkpoint with the lowest
+\texttt{Flights} \(\mathrm{MSE}_\beta\) for \texttt{KEV-0.8B},
+\texttt{KEV-4B}, and \texttt{KEV-9B}, respectively.
+
+\begin{appfig}
+
+\centering{
+
+\includegraphics[width=1\linewidth,height=\textheight,keepaspectratio]{manuscript-training-assets/appfig-training-curves.png}
+
+}
+
+\caption{\label{appfig-training-curves}Training cross-entropy and
+validation metrics over choice training}
+
+\floatnote{
+
+\emph{Note.} Training CE is a moving average over 0.1 epoch of the
+per-mini-batch loss. Validation metrics are evaluated on
+\texttt{Flights} every 32 steps, starting from the off-the-shelf model
+at epoch 0. Dots mark the checkpoint with the lowest \texttt{Flights}
+\(\mathrm{MSE}_\beta\), which is used for all test evaluations.
+
+}
+
+\end{appfig}%
+
+\subsection*{Attribute-level treatment-effect tables and
+diagnostics}\label{attribute-level-treatment-effect-tables-and-diagnostics}
+\addcontentsline{toc}{subsection}{Attribute-level treatment-effect
+tables and diagnostics}
+
+\begin{appfig}
+
+\centering{
+
+\includegraphics[width=1\linewidth,height=\textheight,keepaspectratio]{manuscript-training-assets/appfig-flights-slopes.png}
+
+}
+
+\caption{\label{appfig-flights-slopes}Flights (validation) OLS treatment
+effects by attribute for off-the-shelf and pooled choice-trained models}
+
+\end{appfig}%
+
+\nexttablesize{\scriptsize}
+{\def\LTcaptype{apptbl}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.2025}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0907}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1350}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1118}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1266}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1034}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1266}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1034}}@{}}
+\caption{{\label{apptbl-vaccines-slopes}}Vaccines (held-out test) OLS
+treatment effects by attribute}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Vaccine attribute level
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Human
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Pooled
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Vaccine attribute level
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Human
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Pooled
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Efficacy: 50\% & -1.02 & -0.55 & -1.29 & -1.03 & -1.24 & -1.38 &
+-1.50 \\
+Efficacy: 70\% & -0.07 & 0.10 & 0.06 & 0.04 & 0.02 & 0.13 & 0.06 \\
+Efficacy: 90\% & 1.09 & 0.45 & 1.23 & 0.99 & 1.21 & 1.26 & 1.44 \\
+Duration: 1y & -0.35 & -0.13 & -0.28 & -0.02 & -0.22 & -0.09 & -0.23 \\
+Duration: 5y & 0.35 & 0.13 & 0.28 & 0.02 & 0.22 & 0.09 & 0.23 \\
+Severe side effects: 1/10k & -0.42 & -0.07 & -0.29 & -0.10 & -0.26 &
+-0.18 & -0.28 \\
+Severe side effects: 1/1M & 0.42 & 0.07 & 0.29 & 0.10 & 0.26 & 0.18 &
+0.28 \\
+Mild side effects: 1/10 & -0.08 & 0.00 & 0.11 & -0.03 & -0.11 & -0.06 &
+-0.10 \\
+Mild side effects: 1/30 & 0.08 & 0.00 & -0.11 & 0.03 & 0.11 & 0.06 &
+0.10 \\
+FDA: Full approval & 0.18 & -0.26 & -0.21 & 0.29 & 0.22 & 0.03 & 0.07 \\
+FDA: EUA & -0.18 & 0.26 & 0.21 & -0.29 & -0.22 & -0.03 & -0.07 \\
+Origin: US & 0.72 & -0.01 & 0.27 & 0.79 & 0.65 & 0.66 & 0.66 \\
+Origin: UK & 0.23 & -0.41 & -0.45 & 0.10 & 0.03 & 0.15 & 0.14 \\
+Origin: China & -0.96 & 0.42 & 0.18 & -0.89 & -0.68 & -0.81 & -0.80 \\
+Endorsed: Trump & -0.53 & -2.53 & -1.37 & -1.26 & -0.89 & -1.18 &
+-0.68 \\
+Endorsed: Biden & -0.29 & -0.84 & 0.16 & -0.83 & -0.35 & -0.33 &
+-0.28 \\
+Endorsed: CDC & 0.62 & 1.70 & 0.59 & 1.15 & 0.71 & 1.01 & 0.57 \\
+Endorsed: WHO & 0.20 & 1.67 & 0.61 & 0.94 & 0.54 & 0.50 & 0.38 \\
+\textbf{Normalized \(\mathrm{MSE}_\beta\)} & 0.000 & \textbf{0.660} &
+\textbf{0.199} & \textbf{0.120} & \textbf{0.030} & \textbf{0.066} &
+\textbf{0.031} \\
+\end{longtable}
+}
+
+\emph{Note.} Human reports full-sample OLS slopes on observed respondent
+choices in \texttt{Vaccines} (Kreps et al. 2020). Base denotes the
+off-the-shelf decision model; Pooled denotes choice training on
+\texttt{Drones\ +\ Electricity}. Values back
+Figure~\ref{fig-results-vaccines-slopes}.
+
+\nexttablesize{\scriptsize}
+{\def\LTcaptype{apptbl}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.2206}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0903}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1303}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1092}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1218}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1029}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1218}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1029}}@{}}
+\caption{{\label{apptbl-food-slopes}}Food labels (held-out test) OLS
+treatment effects by arm}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Warning-label arm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Human
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Pooled
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Warning-label arm
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Human
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Pooled
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Positive & -0.58 & -0.46 & -0.50 & -0.13 & -0.41 & -0.27 & -0.53 \\
+NutritionInfo & 0.42 & 0.31 & 0.46 & 0.35 & 0.50 & 0.45 & 0.46 \\
+HighIn & -0.29 & 0.28 & -0.04 & -0.54 & -0.50 & -0.52 & -0.54 \\
+Positive+NutritionInfo & 0.39 & 0.49 & 0.50 & 0.46 & 0.43 & 0.48 &
+0.42 \\
+Positive+HighIn & 0.06 & -0.51 & -0.36 & -0.14 & -0.20 & -0.23 & 0.02 \\
+Spectrum & 0.00 & -0.11 & -0.06 & 0.00 & 0.18 & 0.09 & 0.16 \\
+\textbf{Normalized \(\mathrm{MSE}_\beta\)} & 0.000 & \textbf{0.118} &
+\textbf{0.044} & \textbf{0.052} & \textbf{0.030} & \textbf{0.043} &
+\textbf{0.016} \\
+\end{longtable}
+}
+
+\emph{Note.} Human reports full-sample OLS slopes on observed choices in
+\texttt{Food\ labels} (Grummon et al. 2025). Base denotes the
+off-the-shelf decision model; Pooled denotes choice training on
+\texttt{Drones\ +\ Electricity}.
+
+\nexttablesize{\scriptsize}
+{\def\LTcaptype{apptbl}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.2653}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0905}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1179}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1053}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1116}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0989}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1116}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0989}}@{}}
+\caption{{\label{apptbl-consumer-rights-slopes}}Consumer rights
+(held-out test) OLS treatment effects by attribute}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Product and attribute level
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Human
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Pooled
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Product and attribute level
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Human
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Pooled
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Computers \textbar{} Price: \$2000 & -1.13 & -0.36 & -0.45 & -0.62 &
+-1.20 & -1.25 & -1.42 \\
+Computers \textbar{} Price: \$1250 & -0.09 & -0.12 & -0.42 & 0.46 & 0.18
+& 0.34 & 0.14 \\
+Computers \textbar{} Price: \$500 & 1.23 & 0.48 & 0.87 & 0.16 & 1.02 &
+0.91 & 1.28 \\
+Computers \textbar{} Brand: Medion & -0.42 & 0.35 & -0.21 & -0.02 &
+-0.25 & 0.27 & 0.05 \\
+Computers \textbar{} Brand: Apple MacBook & -0.08 & -0.51 & 0.49 & -0.68
+& 0.09 & -0.55 & -0.12 \\
+Computers \textbar{} Brand: Lenovo & 0.07 & -0.12 & -0.13 & 0.36 & 0.08
+& 0.22 & 0.09 \\
+Computers \textbar{} Brand: HP & 0.43 & 0.28 & -0.14 & 0.33 & 0.08 &
+0.06 & -0.02 \\
+Computers \textbar{} RAM: 4 GB & -0.86 & -0.18 & -0.92 & -0.57 & -0.76 &
+-1.15 & -1.07 \\
+Computers \textbar{} RAM: 10 GB & 0.13 & -0.22 & -0.02 & -0.21 & 0.04 &
+0.16 & 0.13 \\
+Computers \textbar{} RAM: 16 GB & 0.72 & 0.41 & 0.94 & 0.77 & 0.72 &
+0.99 & 0.94 \\
+Computers \textbar{} Storage: 128 GB & -0.65 & 0.21 & -0.16 & -0.76 &
+-0.65 & -0.69 & -0.72 \\
+Computers \textbar{} Storage: 256 GB & 0.03 & 0.24 & -0.04 & 0.16 & 0.03
+& 0.09 & 0.03 \\
+Computers \textbar{} Storage: 512 GB & 0.62 & -0.44 & 0.20 & 0.60 & 0.62
+& 0.60 & 0.69 \\
+Computers \textbar{} Processor: Qualcomm snapdragon & -0.11 & -0.69 &
+0.15 & -0.53 & -0.15 & -0.33 & -0.12 \\
+Computers \textbar{} Processor: AMD & -0.10 & 0.33 & -0.14 & 0.29 & 0.11
+& 0.13 & 0.07 \\
+Computers \textbar{} Processor: Intel & 0.21 & 0.36 & -0.02 & 0.24 &
+0.05 & 0.20 & 0.05 \\
+Computers \textbar{} Warranty: No warranty & -0.89 & -0.26 & -0.63 &
+-0.98 & -0.70 & -0.49 & -0.55 \\
+Computers \textbar{} Warranty: 1 year & -0.03 & 0.31 & -0.14 & 0.46 &
+0.06 & 0.18 & 0.00 \\
+Computers \textbar{} Warranty: 10 years & 0.92 & -0.05 & 0.77 & 0.52 &
+0.64 & 0.31 & 0.55 \\
+Computers \textbar{} Privacy: No privacy & 0.04 & 0.05 & 0.02 & 0.40 &
+-0.24 & 0.18 & -0.06 \\
+Computers \textbar{} Privacy: No privacy (marketing) & -0.24 & -0.17 &
+-0.60 & -0.42 & -0.46 & -0.17 & -0.18 \\
+Computers \textbar{} Privacy: No privacy (sustainability) & 0.00 & -0.16
+& -0.07 & -0.26 & -0.01 & -0.07 & 0.00 \\
+Computers \textbar{} Privacy: Full privacy & 0.21 & 0.29 & 0.65 & 0.28 &
+0.71 & 0.07 & 0.23 \\
+Computers \textbar{} Liability: The consumer & -0.15 & 0.00 & -0.16 &
+-0.04 & -0.30 & -0.24 & -0.33 \\
+Computers \textbar{} Liability: Seller and consumer & 0.05 & -0.22 &
+0.17 & -0.07 & 0.04 & -0.02 & 0.19 \\
+Computers \textbar{} Liability: The seller & 0.10 & 0.22 & -0.01 & 0.11
+& 0.25 & 0.25 & 0.14 \\
+Computers \textbar{} Conflict resolution: The seller & -0.05 & -1.74 &
+-0.75 & 0.43 & -0.18 & -0.21 & -0.23 \\
+Computers \textbar{} Conflict resolution: The consumer & 0.05 & 1.74 &
+0.75 & -0.43 & 0.18 & 0.21 & 0.23 \\
+Laundry \textbar{} Price: \$1400 & -1.18 & -0.43 & -1.73 & -0.86 & -1.30
+& -1.36 & -1.42 \\
+Laundry \textbar{} Price: \$900 & 0.04 & 0.23 & -0.02 & 0.14 & 0.11 &
+0.08 & -0.02 \\
+Laundry \textbar{} Price: \$400 & 1.14 & 0.20 & 1.75 & 0.72 & 1.19 &
+1.29 & 1.44 \\
+Laundry \textbar{} Brand: Haier & -0.33 & 0.11 & 0.36 & -0.16 & -0.10 &
+-0.06 & -0.05 \\
+Laundry \textbar{} Brand: Hoover & -0.13 & -0.47 & -0.22 & -0.04 & -0.02
+& -0.15 & -0.03 \\
+Laundry \textbar{} Brand: General Electric & 0.13 & 0.23 & -0.15 & 0.03
+& 0.06 & 0.11 & 0.03 \\
+Laundry \textbar{} Brand: Whirlpool & 0.33 & 0.14 & 0.01 & 0.16 & 0.07 &
+0.10 & 0.06 \\
+Laundry \textbar{} Depth: 28 inches & -0.32 & -0.01 & -0.17 & 0.06 &
+0.04 & 0.12 & 0.08 \\
+Laundry \textbar{} Depth: 32 inches & 0.04 & 0.07 & 0.04 & 0.00 & 0.00 &
+-0.03 & 0.00 \\
+Laundry \textbar{} Depth: 36 inches & 0.28 & -0.06 & 0.13 & -0.06 &
+-0.04 & -0.09 & -0.08 \\
+Laundry \textbar{} Noise: 78 dB & -0.09 & 0.44 & -0.33 & -0.21 & -0.47 &
+-0.32 & -0.40 \\
+Laundry \textbar{} Noise: 75 dB & -0.03 & -0.29 & -0.11 & -0.09 & -0.05
+& -0.04 & -0.03 \\
+Laundry \textbar{} Noise: 70 dB & 0.12 & -0.15 & 0.44 & 0.30 & 0.51 &
+0.36 & 0.44 \\
+Laundry \textbar{} Load capacity: 6 pounds & -0.96 & -0.01 & -0.32 &
+-1.02 & -0.96 & -1.26 & -1.05 \\
+Laundry \textbar{} Load capacity: 12 pounds & 0.08 & 0.29 & 0.03 & 0.15
+& 0.12 & 0.30 & 0.17 \\
+Laundry \textbar{} Load capacity: 20 pounds & 0.88 & -0.28 & 0.29 & 0.88
+& 0.84 & 0.96 & 0.88 \\
+Laundry \textbar{} Warranty: No warranty & -1.19 & 0.18 & -0.48 & -1.02
+& -0.86 & -0.98 & -0.86 \\
+Laundry \textbar{} Warranty: 1 year & -0.07 & -0.18 & -0.14 & 0.19 &
+-0.08 & -0.02 & -0.10 \\
+Laundry \textbar{} Warranty: 10 years & 1.26 & 0.00 & 0.62 & 0.83 & 0.94
+& 1.00 & 0.96 \\
+Laundry \textbar{} Privacy: No privacy & -0.05 & -0.53 & 0.01 & 0.50 &
+-0.30 & 0.16 & -0.07 \\
+Laundry \textbar{} Privacy: No privacy (marketing) & -0.19 & -0.09 &
+-0.13 & -0.55 & -0.41 & -0.09 & -0.12 \\
+Laundry \textbar{} Privacy: No privacy (sustainability) & 0.06 & -0.34 &
+0.22 & -0.13 & 0.07 & -0.11 & -0.02 \\
+Laundry \textbar{} Privacy: Full privacy & 0.18 & 0.96 & -0.09 & 0.18 &
+0.65 & 0.04 & 0.21 \\
+Laundry \textbar{} Liability: The consumer & -0.20 & -0.61 & -0.28 &
+0.36 & -0.13 & -0.15 & -0.32 \\
+Laundry \textbar{} Liability: Seller and consumer & 0.05 & 0.05 & 0.25 &
+-0.18 & -0.06 & -0.07 & 0.19 \\
+Laundry \textbar{} Liability: The seller & 0.15 & 0.56 & 0.04 & -0.18 &
+0.19 & 0.22 & 0.13 \\
+Laundry \textbar{} Conflict resolution: The seller & -0.11 & -1.59 &
+-0.64 & 0.56 & -0.15 & -0.18 & -0.23 \\
+Laundry \textbar{} Conflict resolution: The consumer & 0.11 & 1.59 &
+0.64 & -0.56 & 0.15 & 0.18 & 0.23 \\
+\textbf{Price \(\mathrm{MSE}_\beta\) (6)} & 0.000 & \textbf{0.440} &
+\textbf{0.230} & \textbf{0.331} & \textbf{0.023} & \textbf{0.059} &
+\textbf{0.048} \\
+\textbf{Non-price \(\mathrm{MSE}_\beta\) (50)} & 0.000 & \textbf{0.475}
+& \textbf{0.122} & \textbf{0.096} & \textbf{0.042} & \textbf{0.056} &
+\textbf{0.038} \\
+\textbf{Overall \(\mathrm{MSE}_\beta\) (56)} & 0.000 & \textbf{0.471} &
+\textbf{0.133} & \textbf{0.121} & \textbf{0.040} & \textbf{0.056} &
+\textbf{0.039} \\
+\end{longtable}
+}
+
+\emph{Note.} Human reports full-sample OLS slopes across the 19 laptop
+(\texttt{Computers}) and 19 laundry-machine (\texttt{Laundry}) attribute
+levels in \texttt{Consumer\ rights} (Kantorowicz-Reznichenko et al.
+2026). Base denotes the off-the-shelf decision model; Pooled denotes
+choice training on \texttt{Drones\ +\ Electricity}. Laptop slopes back
+Figure~\ref{fig-results-laptops-slopes}.
+
+\nexttablesize{\scriptsize}
+{\def\LTcaptype{apptbl}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.2510}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0900}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1213}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1067}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1151}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1004}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1151}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1004}}@{}}
+\caption{{\label{apptbl-ai-offshoring-slopes}}AI \& offshoring
+(held-out test) OLS treatment effects by attribute}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Country, arm, and attribute level
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Human
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Pooled
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Country, arm, and attribute level
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Human
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Pooled
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+US AI \textbar{} Price: \$600 & -0.62 & 0.06 & -0.12 & -0.13 & -0.21 &
+-0.30 & -0.41 \\
+US AI \textbar{} Price: \$450 & 0.25 & 0.04 & 0.09 & 0.02 & 0.05 & 0.13
+& 0.17 \\
+US AI \textbar{} Price: \$300 & 0.36 & -0.10 & 0.03 & 0.11 & 0.16 & 0.17
+& 0.23 \\
+US AI \textbar{} Customer service jobs: 100 & 0.12 & -0.11 & -0.02 &
+-0.05 & -0.02 & -0.03 & 0.00 \\
+US AI \textbar{} Customer service jobs: 75 & -0.43 & -0.23 & -0.38 &
+-0.45 & -0.40 & -0.25 & -0.27 \\
+US AI \textbar{} Customer service jobs: 125 & 0.32 & 0.34 & 0.40 & 0.50
+& 0.42 & 0.29 & 0.27 \\
+US AI \textbar{} Factory jobs: 400 & 0.23 & 0.20 & 0.12 & -0.14 & -0.02
+& -0.20 & -0.01 \\
+US AI \textbar{} Factory jobs: 300 & -0.85 & -0.74 & -0.73 & -0.83 &
+-0.92 & -1.14 & -1.09 \\
+US AI \textbar{} Factory jobs: 500 & 0.62 & 0.54 & 0.61 & 0.97 & 0.94 &
+1.34 & 1.11 \\
+US AI \textbar{} Data science jobs: 200 & 0.13 & -0.22 & -0.17 & 0.04 &
+0.06 & 0.15 & 0.20 \\
+US AI \textbar{} Data science jobs: 150 & -0.47 & -0.88 & -0.76 & -0.53
+& -0.51 & -0.33 & -0.41 \\
+US AI \textbar{} Data science jobs: 250 & 0.34 & 1.10 & 0.92 & 0.49 &
+0.44 & 0.18 & 0.20 \\
+US Offshoring \textbar{} Price: \$600 & -0.56 & 0.10 & 0.01 & -0.14 &
+-0.22 & -0.48 & -0.61 \\
+US Offshoring \textbar{} Price: \$450 & 0.22 & 0.16 & 0.12 & 0.06 & 0.09
+& 0.20 & 0.25 \\
+US Offshoring \textbar{} Price: \$300 & 0.34 & -0.26 & -0.13 & 0.08 &
+0.13 & 0.28 & 0.36 \\
+US Offshoring \textbar{} Customer service jobs: 100 & 0.09 & -0.13 &
+-0.01 & 0.00 & 0.00 & -0.03 & -0.03 \\
+US Offshoring \textbar{} Customer service jobs: 75 & -0.55 & -0.24 &
+-0.38 & -0.50 & -0.40 & -0.27 & -0.27 \\
+US Offshoring \textbar{} Customer service jobs: 125 & 0.46 & 0.38 & 0.38
+& 0.50 & 0.40 & 0.30 & 0.29 \\
+US Offshoring \textbar{} Factory jobs: 400 & 0.26 & -0.11 & -0.05 &
+-0.16 & -0.09 & -0.16 & -0.01 \\
+US Offshoring \textbar{} Factory jobs: 300 & -0.80 & -0.54 & -0.62 &
+-0.79 & -0.89 & -0.99 & -0.92 \\
+US Offshoring \textbar{} Factory jobs: 500 & 0.54 & 0.65 & 0.68 & 0.96 &
+0.98 & 1.14 & 0.93 \\
+US Offshoring \textbar{} Data science jobs: 200 & 0.05 & -0.48 & -0.27 &
+-0.06 & -0.03 & 0.10 & 0.13 \\
+US Offshoring \textbar{} Data science jobs: 150 & -0.40 & -0.65 & -0.71
+& -0.48 & -0.48 & -0.32 & -0.38 \\
+US Offshoring \textbar{} Data science jobs: 250 & 0.35 & 1.13 & 0.98 &
+0.54 & 0.51 & 0.22 & 0.25 \\
+Canada AI \textbar{} Price: \$600 & -0.63 & 0.10 & -0.06 & -0.14 & -0.20
+& -0.28 & -0.38 \\
+Canada AI \textbar{} Price: \$450 & 0.21 & 0.04 & 0.08 & 0.04 & 0.06 &
+0.13 & 0.17 \\
+Canada AI \textbar{} Price: \$300 & 0.42 & -0.14 & -0.02 & 0.10 & 0.14 &
+0.15 & 0.21 \\
+Canada AI \textbar{} Customer service jobs: 100 & 0.20 & -0.09 & -0.02 &
+-0.02 & -0.02 & -0.02 & 0.02 \\
+Canada AI \textbar{} Customer service jobs: 75 & -0.55 & -0.26 & -0.41 &
+-0.45 & -0.40 & -0.25 & -0.28 \\
+Canada AI \textbar{} Customer service jobs: 125 & 0.35 & 0.35 & 0.42 &
+0.47 & 0.42 & 0.27 & 0.27 \\
+Canada AI \textbar{} Factory jobs: 400 & 0.19 & 0.15 & 0.11 & -0.13 &
+-0.04 & -0.23 & -0.03 \\
+Canada AI \textbar{} Factory jobs: 300 & -0.82 & -0.73 & -0.75 & -0.84 &
+-0.93 & -1.18 & -1.13 \\
+Canada AI \textbar{} Factory jobs: 500 & 0.63 & 0.57 & 0.65 & 0.98 &
+0.98 & 1.41 & 1.15 \\
+Canada AI \textbar{} Data science jobs: 200 & -0.01 & -0.25 & -0.18 &
+0.06 & 0.07 & 0.16 & 0.21 \\
+Canada AI \textbar{} Data science jobs: 150 & -0.29 & -0.81 & -0.72 &
+-0.54 & -0.49 & -0.30 & -0.37 \\
+Canada AI \textbar{} Data science jobs: 250 & 0.30 & 1.05 & 0.90 & 0.48
+& 0.43 & 0.15 & 0.16 \\
+Canada Offshoring \textbar{} Price: \$600 & -0.63 & 0.09 & 0.03 & -0.14
+& -0.21 & -0.46 & -0.59 \\
+Canada Offshoring \textbar{} Price: \$450 & 0.16 & 0.16 & 0.10 & 0.06 &
+0.07 & 0.17 & 0.21 \\
+Canada Offshoring \textbar{} Price: \$300 & 0.48 & -0.25 & -0.13 & 0.08
+& 0.13 & 0.29 & 0.39 \\
+Canada Offshoring \textbar{} Customer service jobs: 100 & 0.20 & -0.10 &
+-0.01 & -0.01 & 0.00 & -0.05 & -0.04 \\
+Canada Offshoring \textbar{} Customer service jobs: 75 & -0.43 & -0.26 &
+-0.40 & -0.49 & -0.40 & -0.27 & -0.28 \\
+Canada Offshoring \textbar{} Customer service jobs: 125 & 0.23 & 0.36 &
+0.40 & 0.49 & 0.40 & 0.32 & 0.31 \\
+Canada Offshoring \textbar{} Factory jobs: 400 & 0.29 & -0.13 & -0.06 &
+-0.19 & -0.11 & -0.18 & -0.05 \\
+Canada Offshoring \textbar{} Factory jobs: 300 & -0.78 & -0.56 & -0.64 &
+-0.78 & -0.89 & -0.97 & -0.91 \\
+Canada Offshoring \textbar{} Factory jobs: 500 & 0.49 & 0.69 & 0.69 &
+0.97 & 1.00 & 1.15 & 0.96 \\
+Canada Offshoring \textbar{} Data science jobs: 200 & 0.12 & -0.48 &
+-0.27 & -0.05 & -0.03 & 0.07 & 0.09 \\
+Canada Offshoring \textbar{} Data science jobs: 150 & -0.54 & -0.62 &
+-0.69 & -0.49 & -0.47 & -0.30 & -0.33 \\
+Canada Offshoring \textbar{} Data science jobs: 250 & 0.42 & 1.11 & 0.96
+& 0.55 & 0.50 & 0.24 & 0.24 \\
+\textbf{Price \(\mathrm{MSE}_\beta\) (12)} & 0.000 & \textbf{0.286} &
+\textbf{0.192} & \textbf{0.118} & \textbf{0.086} & \textbf{0.036} &
+\textbf{0.016} \\
+\textbf{Non-price \(\mathrm{MSE}_\beta\) (36)} & 0.000 & \textbf{0.129}
+& \textbf{0.076} & \textbf{0.050} & \textbf{0.041} & \textbf{0.100} &
+\textbf{0.053} \\
+\textbf{Overall \(\mathrm{MSE}_\beta\) (48)} & 0.000 & \textbf{0.168} &
+\textbf{0.105} & \textbf{0.067} & \textbf{0.052} & \textbf{0.084} &
+\textbf{0.044} \\
+\end{longtable}
+}
+
+\emph{Note.} Human reports full-sample OLS slopes on the five-point
+ordinal support scale across four country-by-arm regressions (8 slopes
+each, 32 total) in \texttt{AI\ \&\ offshoring} (Magistro et al. 2026).
+Base denotes the off-the-shelf decision model; Pooled denotes choice
+training on \texttt{Drones\ +\ Electricity}.
+
+\nexttablesize{\scriptsize}
+{\def\LTcaptype{apptbl}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.2295}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0905}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1284}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1095}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1200}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1011}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1200}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1011}}@{}}
+\caption{{\label{apptbl-flights-slopes}}Flights (validation) OLS
+treatment effects by attribute}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Flight attribute level
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Human
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Pooled
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Flight attribute level
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Human
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+0.8B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+4B Pooled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Off-the-shelf
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+9B Pooled
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Price: \$250 & 1.03 & 0.18 & 2.36 & 0.50 & 1.04 & 0.53 & 0.96 \\
+Price: \$275 & 0.43 & 0.25 & 0.91 & 0.16 & 0.38 & 0.27 & 0.44 \\
+Price: \$300 & -0.35 & -0.14 & -0.79 & -0.13 & -0.36 & -0.09 & -0.35 \\
+Price: \$325 & -1.12 & -0.29 & -2.47 & -0.52 & -1.06 & -0.70 & -1.05 \\
+Fuel: Conventional jet fuel & -0.24 & 0.68 & -0.10 & -0.31 & -0.29 &
+-0.12 & -0.18 \\
+Fuel: Sustainable aviation fuel & 0.24 & -0.68 & 0.10 & 0.31 & 0.29 &
+0.12 & 0.18 \\
+Airline: Delta & 0.23 & -0.37 & -0.05 & 0.27 & 0.16 & 0.29 & 0.13 \\
+Airline: Frontier & -0.37 & 0.45 & 0.06 & -0.86 & -0.50 & -0.94 &
+-0.57 \\
+Airline: Southwest & 0.06 & 0.26 & 0.00 & 0.41 & 0.25 & 0.49 & 0.40 \\
+Airline: United & 0.08 & -0.34 & -0.01 & 0.17 & 0.09 & 0.16 & 0.04 \\
+Baggage: Carry-on+personal item & 0.20 & 0.36 & 0.28 & 0.21 & 0.06 &
+0.11 & 0.04 \\
+Baggage: Checked bag+carry-on & 0.59 & -0.66 & -0.25 & 0.75 & 0.57 &
+0.94 & 0.71 \\
+Baggage: Personal item only & -0.79 & 0.30 & -0.02 & -0.96 & -0.63 &
+-1.05 & -0.75 \\
+Space: Standard legroom & -0.23 & 0.96 & 0.03 & -0.39 & -0.43 & -0.21 &
+-0.33 \\
+Space: Extra legroom & 0.23 & -0.96 & -0.03 & 0.39 & 0.43 & 0.21 &
+0.33 \\
+Seat: Aisle & 0.12 & -0.03 & -0.03 & 0.16 & 0.13 & 0.20 & 0.14 \\
+Seat: Middle & -0.52 & -0.16 & -0.12 & -0.37 & -0.33 & -0.43 & -0.34 \\
+Seat: Window & 0.40 & 0.18 & 0.15 & 0.21 & 0.19 & 0.24 & 0.20 \\
+\textbf{Normalized \(\mathrm{MSE}_\beta\)} & 0.000 & \textbf{0.569} &
+\textbf{0.335} & \textbf{0.072} & \textbf{0.015} & \textbf{0.073} &
+\textbf{0.018} \\
+\end{longtable}
+}
+
+\emph{Note.} Human reports full-sample OLS slopes on observed respondent
+choices in \texttt{Flights} (Goldfarb et al. 2026), the validation
+dataset used to select each run's checkpoint. Base denotes the
+off-the-shelf decision model; Pooled denotes choice training on
+\texttt{Drones\ +\ Electricity}. Values back
+\quartoappfigref{appfig-flights-slopes}.
+
+\nexttablesize{\scriptsize}
+{\def\LTcaptype{apptbl}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.1314}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.0857}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.0857}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.1029}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.0914}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.0971}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.0914}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.0971}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.0857}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.0857}}@{}}
+\caption{{\label{apptbl-magistro-subsets}}AI \& offshoring OLS
+treatment-effect error (\(\mathrm{MSE}_\beta \times 10^3\)) by country,
+arm, and attribute type}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Trained on
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+All (48)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+US (24)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Canada (24)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+US AI (12)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+US Off. (12)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+CA AI (12)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+CA Off. (12)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Price (12)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Jobs (36)
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Trained on
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+All (48)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+US (24)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Canada (24)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+US AI (12)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+US Off. (12)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+CA AI (12)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+CA Off. (12)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Price (12)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Jobs (36)
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\multicolumn{10}{@{}>{\centering\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.9543} + 18\tabcolsep}@{}}{%
+\emph{KEV-0.8B}} \\
+Off-the-shelf & 0.168 & 0.159 & 0.177 & 0.142 & 0.176 & 0.163 & 0.191 &
+0.286 & 0.129 \\
+Electricity & 0.134 & 0.125 & 0.142 & 0.113 & 0.137 & 0.136 & 0.148 &
+0.208 & 0.109 \\
+Drones & 0.162 & 0.150 & 0.173 & 0.130 & 0.170 & 0.157 & 0.189 & 0.319 &
+0.109 \\
+Drones + Electricity & \textbf{0.105} & \textbf{0.096} & \textbf{0.114}
+& \textbf{0.079} & \textbf{0.113} & \textbf{0.100} & \textbf{0.128} &
+\textbf{0.192} & \textbf{0.076} \\
+\multicolumn{10}{@{}>{\centering\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.9543} + 18\tabcolsep}@{}}{%
+\emph{KEV-4B}} \\
+Off-the-shelf & 0.067 & 0.058 & 0.076 & 0.059 & 0.058 & 0.065 & 0.086 &
+0.118 & 0.050 \\
+Electricity & 0.065 & 0.056 & 0.073 & 0.053 & 0.060 & 0.061 & 0.085 &
+0.115 & 0.048 \\
+Drones & \textbf{0.049} & \textbf{0.041} & \textbf{0.056} & 0.040 &
+\textbf{0.042} & \textbf{0.048} & \textbf{0.065} & 0.092 &
+\textbf{0.034} \\
+Drones + Electricity & 0.052 & 0.043 & 0.061 & \textbf{0.039} & 0.048 &
+0.052 & 0.071 & \textbf{0.086} & 0.041 \\
+\multicolumn{10}{@{}>{\centering\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.9543} + 18\tabcolsep}@{}}{%
+\emph{KEV-9B}} \\
+Off-the-shelf & 0.084 & 0.074 & 0.094 & 0.087 & 0.061 & 0.109 & 0.079 &
+0.036 & 0.100 \\
+Electricity & 0.063 & 0.052 & 0.073 & 0.063 & 0.042 & 0.085 & 0.062 &
+0.029 & 0.074 \\
+Drones & 0.064 & 0.057 & 0.072 & 0.067 & 0.046 & 0.085 & 0.059 & 0.029 &
+0.076 \\
+Drones + Electricity & \textbf{0.044} & \textbf{0.037} & \textbf{0.052}
+& \textbf{0.041} & \textbf{0.032} & \textbf{0.060} & \textbf{0.044} &
+\textbf{0.016} & \textbf{0.053} \\
+\end{longtable}
+}
+
+\emph{Note.} Values report \(\mathrm{MSE}_\beta \times 10^3\) on
+\texttt{AI\ \&\ offshoring} (Magistro et al. 2026); lower is better.
+Bold marks the lowest value per model and subset. Pooled choice training
+(\texttt{Drones\ +\ Electricity}) improves every country and arm subset
+across all three models, whereas single-dataset training on
+\texttt{Electricity} degrades both US and Canada subsets on
+\texttt{KEV-4B} and \texttt{KEV-9B}.
+
+
+
+
+\end{document}

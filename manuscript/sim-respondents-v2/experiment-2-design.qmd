@@ -1,0 +1,213 @@
+---
+title: "Experiment 2 design: Reducing human sample size through target-study choice training"
+author:
+    - name: Davood Wadi
+      email: davood.wadi@hec.ca
+      affiliations:
+        - ref: mcgill
+    - name: Yu Ma
+      email: yu.ma@mcgill.ca
+      affiliations:
+        - ref: mcgill
+affiliations:
+      - id: mcgill
+        name: McGill University
+        department: Desautels Faculty of Management
+        city: Montreal
+        region: Quebec
+        country: Canada
+format:
+  docx:
+    reference-doc: quarto-files/ms_template.docx
+    number-sections: true
+    toc: false
+  pdf:
+    documentclass: article
+    fontsize: 11pt
+    pdf-engine: pdflatex
+    number-sections: true
+    toc: false
+    keep-tex: true
+    geometry:
+      - margin=1in
+    papersize: letter
+    template-partials:
+      - quarto-files/fonts.latex
+      - quarto-files/title.latex
+    include-in-header:
+      - file: quarto-files/preamble.tex
+csl: quarto-files/informs.csl
+filters:
+  - at: pre-quarto
+    path: quarto-files/apa-table.lua
+  - at: pre-quarto
+    path: quarto-files/appendix-refs.lua
+  - at: pre-quarto
+    path: quarto-files/table-size.lua
+  - at: post-render
+    path: quarto-files/breakable-apptbl.lua
+  - at: post-render
+    path: quarto-files/note-in-float.lua
+  - at: post-quarto
+    path: quarto-files/anonymize-docx.lua
+
+crossref:
+  custom:
+    - kind: float
+      key: apptbl
+      reference-prefix: Table W
+      caption-prefix: Table W
+      caption-location: top
+      latex-env: apptbl
+      space-before-numbering: false
+    - kind: float
+      key: appfig
+      reference-prefix: Figure W
+      caption-prefix: Figure W
+      caption-location: bottom
+      latex-env: appfig
+      space-before-numbering: false
+    - kind: float
+      key: app
+      reference-prefix: Web Appendix
+      caption-prefix: Web Appendix
+      caption-location: top
+      latex-env: appenv
+      space-before-numbering: false
+
+bibliography:
+  - refs/myrefs.bib
+  - refs/custom.bib
+  - refs/custom_2.bib
+  - refs/others.bib
+  - refs/acl-refs.bib
+  - refs/marketing.bib
+  - refs/ai-marketing.bib
+  - refs/silicon-sampling.bib
+---
+
+# Overview {#sec-exp2-overview}
+
+Experiment 1 establishes out-of-sample generalization in an unseen-study setting where zero target-study human data enter training.
+Experiment 2 turns from scientific proof of generalization to practical managerial deployment.
+Suppose a market researcher is launching a new choice study with a planned sample size of $N$ human respondents and wants to use decision-model choice training to replace most of the human recruitment.
+Instead of recruiting all $N$ participants, the researcher recruits an initial sample of $n$ human participants from the target study, trains an off-the-shelf decision model on those $n$ participants, uses the trained model to simulate choices for the remaining $N - n$ participants, and combines the $n$ real participants with the $N - n$ synthetic respondents in the final ordinary least squares (OLS) analysis.
+We ask how small $n$ can be while keeping OLS treatment-effect error close to collecting the full $N$-respondent human sample, and how much human recruitment this workflow saves relative to estimating OLS on the $n$ human participants alone [@wang2026large].
+
+To mirror real research practice without sacrificing any of the $n$ target-study participants for model selection, Experiment 2 pairs a new target study with an existing prior study from the same domain.
+Specifically, we train off-the-shelf decision models on an initial sample of $n$ respondents from the 2021 COVID-19 vaccine choice study [`Vaccines 2021`\; @kreps2021public], while using the earlier 2020 COVID-19 vaccine choice study [`Vaccines 2020`\; @kreps2020factors] strictly as the external validation dataset for checkpoint selection.
+This chronological workflow reflects a practitioner who already holds data from a prior wave and wants to reduce human data collection in a follow-up study that introduces new attributes and a new choice format.
+
+# Methodology {#sec-exp2-methodology}
+
+**Sequential recruitment and participant replacement.**
+Consider a target choice study with a full sample of $N$ human respondents, where respondent $i \in \{1, \dots, N\}$ completes $T_i$ discrete-choice tasks and $\tilde{\boldsymbol{\beta}}_{\mathrm{full}}$ denotes the full-sample human benchmark estimated across all $N$ respondents.
+For each random seed $r \in \{1, \dots, R\}$, we draw a nested sequence of initial human samples $S_{n_1}^{(r)} \subset S_{n_2}^{(r)} \subset \dots \subset S_{n_{\max}}^{(r)} \subset \{1, \dots, N\}$ directly from the full respondent pool, where $|S_n^{(r)}| = n$.
+Nesting samples within each seed mirrors sequentially recruiting additional human participants while keeping Monte Carlo variation tightly coupled across adjacent values of $n$.
+The remaining $N - n$ respondents, denoted $U_n^{(r)} = \{1, \dots, N\} \setminus S_n^{(r)}$, represent the additional human participants that the researcher seeks to replace with the trained decision model.
+At $n = 0$, the researcher recruits no target-study humans ($S_0^{(r)} = \emptyset$) and replaces all $N$ participants with the unmodified off-the-shelf decision model.
+
+**Target-study choice training from off-the-shelf models.**
+At each initial sample size $n > 0$ and seed $r$, we initialize parameters $\theta$ from an off-the-shelf decision model checkpoint [@palmer2026kev] rather than from Experiment 1's previously trained checkpoints.
+Starting from off-the-shelf checkpoints isolates the practical return of target-study choice training for a researcher who does not begin with a pretrained historical choice-training corpus.
+Following the same conditional maximum likelihood formulation as Experiment 1 [@mcfadden1972conditional; @train2009discrete], we update trainable low-rank adaptation (LoRA) weights [@hu2021lora] on the backbone jointly with the pointer head by minimizing respondent-level cross-entropy over the choice tasks $\mathcal{T}(S_n^{(r)})$ belonging to the $n$ recruited respondents:
+$$
+\mathcal{L}_{\mathrm{CE}}(\theta; S_n^{(r)}) = -\frac{1}{|\mathcal{T}(S_n^{(r)})|} \sum_{t \in \mathcal{T}(S_n^{(r)})} \sum_{k=1}^{K_t} y_{t,k} \log p_{t,k}(\theta).
+$$ {#eq-exp2-ce}
+
+Because small initial samples ($n = 5$ to $50$) cannot spare an internal holdout split without starving training, checkpoint selection uses an external prior-wave validation dataset (`Vaccines 2020`).
+During each training run, we periodically evaluate normalized treatment-effect error on `Vaccines 2020` and select the checkpoint $\hat{\theta}_{n}^{(r)}$ that minimizes validation error.
+No human choice label from the $N - n$ unrecruited respondents $U_n^{(r)}$ ever enters training, hyperparameter tuning, or checkpoint selection.
+
+**Normalized part-worth estimation and replacement analysis.**
+On a dataset with $G$ OLS regressions, each regression $g \in \{1, \dots, G\}$ estimates raw attribute slopes on $A_g$ discrete attributes, where attribute $a$ has $L_a$ levels (one omitted reference level fixed at $0$ and $L_a - 1$ estimated non-reference slopes).
+Because choice-probability slopes are identified only up to an attribute-specific additive constant and a common positive scale factor across attributes, raw OLS slopes confound preference structure with overall response dispersion.
+Following standard conjoint normalization, we restore each attribute's omitted reference level at $0$, zero-center the $L_a$ part-worths within each attribute, and rescale all attributes in regression $g$ jointly so that the average attribute range equals $1$:
+$$
+\tilde{u}_{a,\ell} = \frac{u_{a,\ell} - \bar{u}_a}{\frac{1}{A_g} \sum_{a'=1}^{A_g} \left(\max_{\ell'} u_{a',\ell'} - \min_{\ell'} u_{a',\ell'}\right)},
+\qquad
+\bar{u}_a = \frac{1}{L_a} \sum_{\ell=1}^{L_a} u_{a,\ell}.
+$$ {#eq-exp2-norm}
+This normalization maps raw OLS slopes to $P = \sum_{g=1}^G \sum_{a=1}^{A_g} L_a$ normalized part-worths whose within-attribute sums equal zero and whose average attribute range equals $1$.
+
+In the practical replacement workflow, the researcher retains the observed human responses $y_{t,k}$ for the $n$ recruited participants $S_n^{(r)}$ and uses the trained decision model $\hat{\theta}_n^{(r)}$ to predict expected choice outcomes $p_{t,k}(\hat{\theta}_n^{(r)})$ for every task belonging to the remaining $N - n$ unrecruited participants $U_n^{(r)}$.
+Retaining the $n$ real participants alongside the $N - n$ synthetic replacements mirrors standard data-augmentation practice in marketing research [@wang2026large], where human data used for training or adjustment are combined with synthetic data in the final estimation rather than discarded.
+Applying OLS to this combined $N$-respondent dataset and normalizing via @eq-exp2-norm yields the replacement estimator $\tilde{\boldsymbol{\beta}}_{\mathrm{rep}}(S_n^{(r)})$.
+We measure its error relative to the full-sample human benchmark $\tilde{\boldsymbol{\beta}}_{\mathrm{full}}$ via normalized mean squared error:
+$$
+\mathrm{MSE}_{\beta}(\tilde{\boldsymbol{\beta}}) = \frac{1}{P} \left\lVert \tilde{\boldsymbol{\beta}} - \tilde{\boldsymbol{\beta}}_{\mathrm{full}} \right\rVert_2^2.
+$$ {#eq-exp2-mse}
+
+**Human-only OLS baseline, fairness, and sample-size savings.**
+Because the researcher has already collected $n$ real participants, a natural baseline is to stop at $n$ and estimate OLS directly on those $n$ human participants alone, yielding $\tilde{\boldsymbol{\beta}}_{\mathrm{human}}(S_n^{(r)})$.
+Comparing $\tilde{\boldsymbol{\beta}}_{\mathrm{rep}}(S_n^{(r)})$ and $\tilde{\boldsymbol{\beta}}_{\mathrm{human}}(S_n^{(r)})$ against the full-sample human benchmark $\tilde{\boldsymbol{\beta}}_{\mathrm{full}}$ is mathematically fair because both estimators incorporate the same $n$ recruited participants.
+Under randomized conjoint assignment where the full-sample estimate decomposes approximately as $\hat{\boldsymbol{\beta}}_{\mathrm{full}} \approx w \hat{\boldsymbol{\beta}}_{S_n} + (1 - w)\hat{\boldsymbol{\beta}}_{U_n}$ with $w = n/N$, both discrepancies share the identical $(1 - n/N)$ scaling factor relative to the unrecruited human sample $U_n$: $\hat{\boldsymbol{\beta}}_{\mathrm{human}} - \hat{\boldsymbol{\beta}}_{\mathrm{full}} \approx (1 - n/N)(\hat{\boldsymbol{\beta}}_{S_n} - \hat{\boldsymbol{\beta}}_{U_n})$ and $\hat{\boldsymbol{\beta}}_{\mathrm{rep}} - \hat{\boldsymbol{\beta}}_{\mathrm{full}} \approx (1 - n/N)(\hat{\boldsymbol{\beta}}_{\mathrm{model}, U_n} - \hat{\boldsymbol{\beta}}_{U_n})$.
+To isolate standalone model quality on the unrecruited respondents independently of the $(1 - n/N)$ share, we also compute the pure synthetic estimator $\tilde{\boldsymbol{\beta}}_{\mathrm{model}}(S_n^{(r)})$ estimated solely from model predictions on $U_n^{(r)}$ and evaluated against the human estimates on $U_n^{(r)}$.
+
+Comparing the mean replacement error curve $\overline{\mathrm{MSE}}_{\beta}^{\mathrm{rep}}(n)$ against the human-only OLS curve $\overline{\mathrm{MSE}}_{\beta}^{\mathrm{human}}(m)$ yields two managerial quantities.
+First, the effective human sample size $n_{\mathrm{eff}}(n)$ is the human-only sample size $m$ satisfying $\overline{\mathrm{MSE}}_{\beta}^{\mathrm{human}}(m) = \overline{\mathrm{MSE}}_{\beta}^{\mathrm{rep}}(n)$.
+Second, following @wang2026large, the percentage saving in human sample size is $\big((n_{\mathrm{eff}}(n) - n) / n_{\mathrm{eff}}(n)\big) \times 100\%$, directly measuring the share of human recruitment eliminated by training a decision model on $n$ initial participants to replace the rest of the study.
+
+# Experimental setup {#sec-exp2-setup}
+
+## Datasets
+
+Experiment 2 uses two COVID-19 vaccine choice studies conducted by the same research team across consecutive waves (@tbl-exp2-datasets).
+The external validation dataset is `Vaccines 2020` [@kreps2020factors], a three-option paired conjoint with an opt-out alternative ($K = 3$, $N = 1{,}971$ US respondents, $9{,}855$ tasks) spanning seven attributes (efficacy, protection duration, severe side effects, mild side effects, FDA authorization, country of origin, and political or institutional endorsement; 11 non-reference slopes and 18 normalized levels).
+The target dataset is `Vaccines 2021` [@kreps2021public], a follow-up single-profile binary accept-or-reject choice study ($K = 2$, $N = 1{,}096$ US respondents, $7{,}672$ tasks, seven tasks per respondent) spanning five attributes (efficacy, mild side effects, FDA authorization, vaccine manufacturer, and cost or financial incentive; 11 non-reference slopes and 16 normalized levels).
+
+This pair provides a realistic and demanding managerial test.
+Three attributes overlap conceptually across the two waves (efficacy at 50%, 70%, and 90%, mild side effects, and full FDA approval versus emergency use authorization), making `Vaccines 2020` an informative prior-wave validation signal against overfitting during small-$n$ training.
+At the same time, `Vaccines 2021` changes the choice format from a three-option paired comparison to a binary single-profile decision and introduces two attributes absent from 2020 (four vaccine manufacturers and four price or cash-incentive levels ranging from a \$20 co-pay to a \$100 incentive).
+
+| Role | Dataset | Attributes | $K$ | $N$ | Tasks | $d$ ($P$) |
+|---|---|---|---:|---:|---:|---:|
+| Validation (prior wave) | `Vaccines 2020` [@kreps2020factors] | Efficacy, duration, severe and mild side effects, FDA, origin, endorsement | 3 | 1,971 | 9,855 | 11 (18) |
+| Target study | `Vaccines 2021` [@kreps2021public] | Efficacy, mild side effects, FDA, manufacturer, cost or financial incentive | 2 | 1,096 | 7,672 | 11 (16) |
+
+: Summary of prior-wave validation and target datasets for Experiment 2 {#tbl-exp2-datasets}
+
+::: {custom-style="Table Note"}
+*Note.* $K$ is the number of response options per choice task, $N$ is the number of unique US respondents, $d$ is the number of non-reference OLS slopes, and $P$ is the total number of zero-centered normalized part-worth levels across all attributes.
+:::
+
+## Initial sample-size grid, baselines, and training protocol
+
+On `Vaccines 2021` ($N = 1{,}096$ respondents; $7{,}672$ choice tasks), we evaluate initial human sample sizes $n \in \{0, 5, 10, 25, 50, 100, 150, 200, 300\}$ across $R = 5$ nested random draws from the full respondent pool (with a single deterministic run at $n = 0$).
+At $n = 5$, the trained model replaces 99.5% of the study ($1{,}091$ participants); at $n = 50$, it replaces 95.4% ($1{,}046$ participants); at $n = 100$, it replaces 90.9% ($996$ participants); and at $n = 300$, it replaces 72.6% ($796$ participants).
+Using the full $N = 1{,}096$ dataset directly without reserving a separate holdout pool keeps every participant in the managerial simulation and matches the full-sample evaluation convention of @wang2026large.
+
+We evaluate the same three open-weight decision-model scales as Experiment 1 (`KEV-0.8B`, `KEV-4B`, and `KEV-9B`), initializing from the off-the-shelf checkpoints in `bfloat16` precision.
+Alongside the human-only OLS curve and the replacement curve ($n$ real plus $N - n$ trained-model synthetic respondents), we report two reference comparators: the pure synthetic model curve evaluated solely on the unrecruited respondents $U_n^{(r)}$, and Experiment 1's unseen-study pooled checkpoint (`Drones + Electricity`, evaluated at $n = 0$ across all $N = 1{,}096$ respondents) as a horizontal reference line showing how many target-study participants are required for target-study training from an off-the-shelf model to match or exceed cross-study transfer.
+
+Because small initial samples contain far fewer tasks ($35$ to $2{,}100$ tasks) than Experiment 1's historical corpora ($18{,}591$ to $54{,}888$ tasks), training uses a small-sample schedule with mini-batch size scaled smoothly for small $n$ (capped at $|S| \le 32$ so every epoch performs multiple gradient updates even at $n = 5$), LoRA adapters ($r = 64$, $\alpha_{\mathrm{LoRA}} = 128$, dropout $0.05$) plus the trainable pointer head, AdamW with weight decay $0.01$, and periodic validation evaluations on `Vaccines 2020`.
+Exact learning rate and maximum epoch count are fixed uniformly across all sample sizes and model scales before inspecting any results on `Vaccines 2021`.
+
+# Preliminary human-only benchmark {#sec-exp2-human-baseline}
+
+Before training any decision models, we compute the human-only OLS benchmark on `Vaccines 2021` against the full-sample human benchmark ($N = 1{,}096$) across 500 random draws per initial sample size (@tbl-exp2-human-baseline).
+Because every respondent completes seven randomized binary profiles across five attributes, human-only OLS is full rank in 500 of 500 draws even at $n = 5$ respondents (35 choice tasks).
+Nevertheless, stopping at a small human sample leaves large estimation error relative to running the full study: human-only OLS incurs a mean normalized $\mathrm{MSE}_\beta$ of `0.377` at $n = 5$, `0.318` at $n = 10$, `0.151` at $n = 50$, `0.087` at $n = 100$, `0.046` at $n = 200$, and `0.029` at $n = 300$.
+These numbers define the exact accuracy curve that target-study choice training must beat to deliver meaningful reductions in human recruitment.
+
+| Initial humans $n$ | Replaced humans $N - n$ (% replaced) | Training tasks ($7n$) | Human-only OLS mean $\mathrm{MSE}_\beta$ | Median $\mathrm{MSE}_\beta$ | Interquartile range |
+|---:|---|---:|---:|---:|---|
+| 5 | 1,091 (99.5%) | 35 | 0.377 | 0.359 | [0.255, 0.488] |
+| 10 | 1,086 (99.1%) | 70 | 0.318 | 0.298 | [0.216, 0.394] |
+| 25 | 1,071 (97.7%) | 175 | 0.225 | 0.211 | [0.145, 0.277] |
+| 50 | 1,046 (95.4%) | 350 | 0.151 | 0.137 | [0.103, 0.183] |
+| 100 | 996 (90.9%) | 700 | 0.087 | 0.080 | [0.061, 0.110] |
+| 150 | 946 (86.3%) | 1,050 | 0.062 | 0.057 | [0.042, 0.078] |
+| 200 | 896 (81.8%) | 1,400 | 0.046 | 0.044 | [0.031, 0.059] |
+| 300 | 796 (72.6%) | 2,100 | 0.029 | 0.027 | [0.020, 0.037] |
+
+: Human-only OLS normalized treatment-effect error relative to the full sample on Vaccines 2021 {#tbl-exp2-human-baseline}
+
+::: {custom-style="Table Note"}
+*Note.* Values report normalized $\mathrm{MSE}_\beta$ (@eq-exp2-mse) relative to the full-sample human benchmark ($N = 1{,}096$ respondents; 7,672 tasks), averaged over 500 random draws per initial sample size $n$. Zero rank failures occurred at any sample size.
+:::
+
+# Planned results and outputs {#sec-exp2-outputs}
+
+The main Experiment 2 figure will plot normalized $\mathrm{MSE}_\beta$ against initial human sample size $n$ in a three-panel layout (`KEV-0.8B`, `KEV-4B`, and `KEV-9B`), showing the human-only OLS curve with its interquartile band, the replacement curve combining $n$ real participants with $N - n$ trained-model synthetic respondents averaged across the $R = 5$ nested seeds, the pure synthetic curve on $U_n^{(r)}$, and a horizontal dashed reference line for Experiment 1's unseen-study pooled checkpoint at $n = 0$.
+An accompanying managerial summary table will report mean normalized $\mathrm{MSE}_\beta$, out-of-sample cross-entropy on the replaced respondents $U_n^{(r)}$, implied effective human sample size $n_{\mathrm{eff}}(n)$, and percentage human sample-size savings $\big((n_{\mathrm{eff}}(n) - n) / n_{\mathrm{eff}}(n)\big) \times 100\%$ across every $n$ and model scale, together with attribute-level normalized part-worth comparisons distinguishing attributes shared with `Vaccines 2020` (efficacy, mild side effects, FDA approval) from attributes unique to `Vaccines 2021` (manufacturer and financial incentives).
