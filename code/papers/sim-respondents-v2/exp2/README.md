@@ -11,6 +11,11 @@ Self-contained codebase for Experiment 2 of `sim-respondents-v2`, strictly separ
 ## Layout
 
 - `data/` — Minimal frozen snapshot of the required `code/data/` files (`base.py`, `persona_spec.py`, `persona_spec.yaml`, `persona_loaders.py`, `kreps2021/`, and `covid/` with processed parquets only). Provides dataset loaders, KEV view/record builders, and fast fused `CudaGraphs` evaluation (`predict_probs_grouped`).
-- `src/ols.py` — Experiment 2-specific OLS design matrices, Option A normalized part-worths, prediction DataFrame attachment, replacement/effective-$n$ evaluation, and Monte Carlo human-only baseline curves.
-- `notebooks/01-data-validation.ipynb` — DataFrame-first data inspection, explicit nested splits, OLS/human-baseline checks, decoded KEV prompt previews, and `n = 0` off-the-shelf `KEV-0.8B` predictions via `predict_probs_grouped`.
-- `tests/test_exp2_pipeline.py` — Fail-fast unit tests covering local snapshot isolation, canonical personas, OLS parity vs. `statsmodels` and `normalized_partworths.py`, replacement identities, and strict KEV encoding.
+- `src/ols.py` — OLS design matrices, Option A normalized part-worths, raw unnormalized slope tables, prediction DataFrame attachment, and strictly paired split metrics (`evaluate_split_metrics`).
+- `src/training.py` — Pure PyTorch binary choice training, synchronized step-interleaved $K$-fold CV (`train_synchronized_kfold`), and epoch-adjusted full-sample refits (`train_full_sample_refit`), with zero disk I/O and zero hardcoded defaults.
+- `src/cache.py` — Fail-fast atomic disk caching and per-component reuse (`load_reusable_kfold_part_a`, `load_reusable_refit_part_b`, `list_saved_sync_kfold_runs`) under `exp2/.cache/eval/` and `exp2/runs/sync_kfold/`.
+- `src/diagnostics.py` — Strictly paired inspection tables and plots (normalized part-worths, raw OLS slopes, probability calibration histograms, and learning curves).
+- `notebooks/01-data-validation.ipynb` — DataFrame-first data inspection, nested splits, OLS checks, decoded KEV prompts, and `n = 0` off-the-shelf `KEV-0.8B` baseline.
+- `notebooks/02-sweep-sync-kfold-08b.ipynb` — Clean multi-$n$ synchronized $K$-fold sweep notebook using `src/` modules with per-component reuse and strictly paired comparisons.
+- `notebooks/03-inspect-fitted-models.ipynb` — CPU-only deep-dive inspection notebook for auditing any saved `n` run (OOF curves, raw vs. normalized slopes, calibration histograms, and paired summary curves).
+- `tests/test_exp2_pipeline.py` — Fail-fast CPU unit tests including bit-for-bit interleaved vs. independent $K$-fold parity, paired metrics, OLS parity vs. `statsmodels` and `normalized_partworths.py`, and per-component cache invalidation.

@@ -166,24 +166,24 @@ def test_evaluate_replacement_and_attach_predictions(vaccines_2021_df: pd.DataFr
     sorted_ids = sorted(vaccines_2021_df["CASEID"].unique().tolist())
     recruited_n50 = set(np.random.default_rng(0).permutation(sorted_ids)[:50].tolist())
 
-    # A perfect oracle model must yield 0.0 replacement and pure-synthetic MSE for any n
+    # A perfect oracle model must yield 0.0 hybrid and heldout/full model MSE for any n
     oracle_metrics = evaluate_replacement(design, recruited_n50, design.human_outcomes.copy())
     assert oracle_metrics["num_recruited"] == 50.0
     assert oracle_metrics["num_unrecruited"] == float(len(sorted_ids) - 50)
-    assert oracle_metrics["mse_replacement"] == pytest.approx(0.0, abs=1e-15)
-    assert oracle_metrics["mse_pure_synthetic_unrecruited"] == pytest.approx(0.0, abs=1e-15)
-    assert oracle_metrics["mse_pure_synthetic_full"] == pytest.approx(0.0, abs=1e-15)
-    assert oracle_metrics["mse_human_only"] > 0.0
+    assert oracle_metrics["hybrid_mse"] == pytest.approx(0.0, abs=1e-15)
+    assert oracle_metrics["heldout_model_mse"] == pytest.approx(0.0, abs=1e-15)
+    assert oracle_metrics["full_model_mse"] == pytest.approx(0.0, abs=1e-15)
+    assert oracle_metrics["human_only_mse"] > 0.0
 
-    # At n=0, replacement equals pure synthetic full, and human_only is undefined (NaN)
+    # At n=0, hybrid_mse equals full_model_mse, and human_only_mse is undefined (NaN)
     rng = np.random.default_rng(7)
     noisy_outcomes = np.clip(
         design.human_outcomes + rng.normal(0.0, 0.25, size=len(design.human_outcomes)), 0.01, 0.99
     )
     metrics_n0 = evaluate_replacement(design, set(), noisy_outcomes)
-    assert math.isnan(metrics_n0["mse_human_only"])
-    assert metrics_n0["mse_replacement"] == pytest.approx(metrics_n0["mse_pure_synthetic_full"], abs=1e-15)
-    assert metrics_n0["mse_replacement"] == pytest.approx(metrics_n0["mse_pure_synthetic_unrecruited"], abs=1e-15)
+    assert math.isnan(metrics_n0["human_only_mse"])
+    assert metrics_n0["hybrid_mse"] == pytest.approx(metrics_n0["full_model_mse"], abs=1e-15)
+    assert metrics_n0["hybrid_mse"] == pytest.approx(metrics_n0["heldout_model_mse"], abs=1e-15)
 
     # Unknown respondent IDs must fail fast instead of silently treating them as absent
     with pytest.raises(ValueError, match="do not exist"):
@@ -260,4 +260,251 @@ def test_effective_weight_survives_parameter_offload() -> None:
     linear_layer.weight.data = torch.empty(0, dtype=torch.bfloat16)
     assert effective_weight.shape == (4, 8)
     assert torch.equal(effective_weight, expected_weight)
+
+
+def test_eval_cache_probs_and_df_roundtrip_and_invalidation(tmp_path: Path) -> None:
+    """Verify hit/miss, force_recompute, key-change invalidation, and tampered-metadata fail-fast."""
+    import json
+    from src.cache import file_sha256, load_or_compute_df, load_or_compute_probs
+
+    digest = file_sha256(DEFAULT_SPEC_PATH)
+    assert len(digest) == 64
+
+    call_count = 0
+    expected_probs = np.array([[0.25, 0.75], [0.6, 0.4]], dtype=np.float64)
+
+    def compute_probs() -> np.ndarray:
+        nonlocal call_count
+        call_count += 1
+        return expected_probs.copy()
+
+    key = {"checkpoint": "kev-0.8b", "task": "vax_bin", "persona_spec_sha256": digest}
+
+    # First call computes & writes; second call hits cache without invoking compute_fn
+    probs_1, hit_1 = load_or_compute_probs("test_probs", key, compute_probs, cache_dir=tmp_path, verbose=False)
+    probs_2, hit_2 = load_or_compute_probs("test_probs", key, compute_probs, cache_dir=tmp_path, verbose=False)
+    assert not hit_1 and hit_2 and call_count == 1
+    np.testing.assert_array_equal(probs_1, expected_probs)
+    np.testing.assert_array_equal(probs_2, expected_probs)
+
+    # force_recompute bypasses existing cache
+    _, hit_3 = load_or_compute_probs(
+        "test_probs", key, compute_probs, cache_dir=tmp_path, force_recompute=True, verbose=False
+    )
+    assert not hit_3 and call_count == 2
+
+    # Tampered sidecar metadata must fail fast with ValueError
+    meta_files = list(tmp_path.glob("test_probs_*.meta.json"))
+    assert len(meta_files) == 1
+    meta_files[0].write_text(json.dumps({"key": {"corrupted": True}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="Cache key mismatch"):
+        load_or_compute_probs("test_probs", key, compute_probs, cache_dir=tmp_path, verbose=False)
+
+    # DataFrame cache round-trip (miss then hit)
+    df_calls = 0
+    expected_df = pd.DataFrame({"num_recruited": [5, 25], "mean_mse": [0.4, 0.15]})
+
+    def compute_df() -> pd.DataFrame:
+        nonlocal df_calls
+        df_calls += 1
+        return expected_df.copy()
+
+    df_1, df_hit_1 = load_or_compute_df("test_curve", {"n_grid": [5, 25]}, compute_df, cache_dir=tmp_path, verbose=False)
+    df_2, df_hit_2 = load_or_compute_df("test_curve", {"n_grid": [5, 25]}, compute_df, cache_dir=tmp_path, verbose=False)
+    assert not df_hit_1 and df_hit_2 and df_calls == 1
+    pd.testing.assert_frame_equal(df_1, expected_df)
+    pd.testing.assert_frame_equal(df_2, expected_df)
+
+
+def test_synchronized_kfold_matches_independent_fold_models_bit_for_bit() -> None:
+    """Audit `train_synchronized_kfold` for zero cross-fold leakage or optimizer-state corruption.
+
+    Runs `train_synchronized_kfold` on a single shared synthetic model swapped across K=3 folds and
+    asserts bit-for-bit weight equality (`torch.equal`) and exact pooled OOF CE agreement against
+    training K completely independent models and AdamW optimizers from scratch.
+    """
+    import torch
+    from src.training import (
+        _infinite_shuffled_batches,
+        compute_adjusted_refit_steps,
+        evaluate_binary_items_ce,
+        restore_trainable_weights,
+        run_single_optimizer_step,
+        snapshot_trainable_weights,
+        train_full_sample_refit,
+        train_synchronized_kfold,
+    )
+
+    class SyntheticBinaryModel(torch.nn.Module):
+        def __init__(self, dim: int = 6):
+            super().__init__()
+            self.linear = torch.nn.Linear(dim, 2, bias=True)
+
+        def trainable_parameters(self):
+            return [p for p in self.parameters() if p.requires_grad]
+
+        def forward(self, encs: list[dict], shared_prefix: bool = True):
+            feats = torch.stack([e["x"] for e in encs], dim=0)
+            logits = self.linear(feats)
+            return [[logits[i]] for i in range(len(encs))]
+
+    # Build 15 synthetic respondents x 2 tasks = 30 binary items across 3 folds
+    rng = np.random.default_rng(123)
+    true_w = rng.normal(size=(6, 2))
+    items: list[dict] = []
+    caseids = [f"resp_{i:02d}" for i in range(15)]
+    for cid in caseids:
+        for t in range(2):
+            x = rng.normal(size=(6,)).astype(np.float32)
+            target_idx = int(np.argmax(x @ true_w))
+            items.append({"caseid": cid, "qid": f"{cid}_t{t}", "enc": {"x": torch.tensor(x)}, "target_idx": target_idx})
+
+    fold_val_sets = [set(caseids[0:5]), set(caseids[5:10]), set(caseids[10:15])]
+
+    torch.manual_seed(0)
+    shared_model = SyntheticBinaryModel()
+    init_weights = snapshot_trainable_weights(shared_model)
+
+    # 1. Run synchronized step-interleaved K-fold on the single shared model
+    sync_res = train_synchronized_kfold(
+        shared_model,
+        init_weights,
+        items,
+        fold_val_sets,
+        learning_rate=2e-2,
+        weight_decay=0.01,
+        batch_size=8,
+        micro_batch_size=3,  # non-divisible micro-batch size exercises exact accumulation math
+        eval_batch_size=4,
+        eval_every_steps=2,
+        max_steps=6,
+        patience_evals=None,
+        grad_clip_norm=1.0,
+        train_shuffle_seed=42,
+        show_progress=False,
+    )
+
+    # 2. Reference: train K=3 completely independent models + AdamW optimizers with identical batches
+    for k, val_ids in enumerate(fold_val_sets):
+        ind_model = SyntheticBinaryModel()
+        restore_trainable_weights(ind_model, init_weights)
+        ind_opt = torch.optim.AdamW(ind_model.trainable_parameters(), lr=2e-2, weight_decay=0.01)
+        train_slice = [it for it in items if it["caseid"] not in val_ids]
+        val_slice = [it for it in items if it["caseid"] in val_ids]
+        batch_gen = _infinite_shuffled_batches(train_slice, batch_size=8, base_seed=42 + 1000 * k)
+
+        for step in range(1, 7):
+            ind_model.train()
+            _, batch_items = next(batch_gen)
+            run_single_optimizer_step(ind_model, ind_opt, batch_items, micro_batch_size=3, grad_clip_norm=1.0)
+            if step in (2, 4, 6):
+                ref_val_ce = evaluate_binary_items_ce(ind_model, val_slice, batch_size=4)
+                sync_val_ce = float(
+                    sync_res.pooled_history_df.loc[
+                        sync_res.pooled_history_df["optimizer_steps"] == step, f"fold_{k}_val_ce"
+                    ].iloc[0]
+                )
+                assert ref_val_ce == pytest.approx(sync_val_ce, rel=0.0, abs=1e-12)
+
+        ind_final = snapshot_trainable_weights(ind_model)
+        for ref_t, sync_t in zip(ind_final, sync_res.fold_last_weights[k], strict=True):
+            assert torch.equal(ref_t, sync_t), f"Fold {k} diverged between independent and synchronized K-fold!"
+
+    # 3. Verify compute_adjusted_refit_steps and train_full_sample_refit
+    assert compute_adjusted_refit_steps(0, 28, 35, batch_size=32) == 0
+    assert compute_adjusted_refit_steps(5, 28, 35, batch_size=32) == 5
+    assert compute_adjusted_refit_steps(100, 2800, 3500, batch_size=32) == 125
+
+    refit_w0, refit_h0 = train_full_sample_refit(
+        shared_model, init_weights, items, refit_steps=0, learning_rate=2e-2,
+        weight_decay=0.01, batch_size=8, micro_batch_size=3, grad_clip_norm=1.0,
+        train_shuffle_seed=42, show_progress=False,
+    )
+    assert len(refit_h0) == 0
+    for a, b in zip(init_weights, refit_w0, strict=True):
+        assert torch.equal(a, b)
+
+    ce_before = evaluate_binary_items_ce(shared_model, items, batch_size=8)
+    refit_w, refit_hist = train_full_sample_refit(
+        shared_model, init_weights, items, refit_steps=10, learning_rate=5e-2,
+        weight_decay=0.01, batch_size=8, micro_batch_size=3, grad_clip_norm=1.0,
+        train_shuffle_seed=42, show_progress=False,
+    )
+    restore_trainable_weights(shared_model, refit_w)
+    ce_after = evaluate_binary_items_ce(shared_model, items, batch_size=8)
+    assert len(refit_hist) == 10 and ce_after < ce_before
+
+
+def test_paired_split_metrics_diagnostics_and_per_component_reuse(
+    vaccines_2021_df: pd.DataFrame,
+    tmp_path: Path,
+) -> None:
+    """Verify paired metrics (`evaluate_split_metrics`), diagnostic tables, and Part A/B disk reuse."""
+    from src.cache import (
+        KFOLD_MATCH_FIELDS,
+        canonical_kfold_dir,
+        load_reusable_kfold_part_a,
+        load_reusable_refit_part_b,
+        save_kfold_part_a,
+        save_refit_part_b,
+    )
+    from src.diagnostics import compare_calibration_table, compare_partworths_table, compare_regimes_table
+    from src.ols import evaluate_split_metrics, raw_slope_table
+
+    design = build_vaccines_2021_design(vaccines_2021_df)
+    sorted_ids = sorted(vaccines_2021_df["CASEID"].unique().tolist())
+    recruited_ids = set(sorted_ids[:50])
+    unrecruited_ids = set(sorted_ids[50:])
+
+    # Oracle probabilities must give exact 0.0 hybrid, heldout, recruited, and full model MSE
+    oracle_probs = np.stack(vaccines_2021_df["one_hot"].to_numpy()).astype(np.float64)
+    oracle_metrics = evaluate_split_metrics(design, vaccines_2021_df, recruited_ids, oracle_probs)
+    assert oracle_metrics["hybrid_mse"] == pytest.approx(0.0, abs=1e-15)
+    assert oracle_metrics["heldout_model_mse"] == pytest.approx(0.0, abs=1e-15)
+    assert oracle_metrics["recruited_model_mse"] == pytest.approx(0.0, abs=1e-15)
+    assert oracle_metrics["full_model_mse"] == pytest.approx(0.0, abs=1e-15)
+    assert oracle_metrics["human_only_mse"] > 0.0
+
+    # Raw slope table and diagnostic tables run cleanly and agree on dimensions
+    raw_df = raw_slope_table(design, design.human_outcomes, design.human_outcomes)
+    assert len(raw_df) == 16 and np.allclose(raw_df["model_minus_human"].to_numpy(), 0.0, atol=1e-15)
+
+    probs_by_regime = {"Oracle": oracle_probs}
+    reg_df = compare_regimes_table(design, vaccines_2021_df, recruited_ids, probs_by_regime)
+    pw_norm = compare_partworths_table(design, probs_by_regime, normalize=True, recruited_ids=recruited_ids)
+    pw_raw = compare_partworths_table(design, probs_by_regime, normalize=False, recruited_ids=recruited_ids)
+    cal_df = compare_calibration_table(vaccines_2021_df, unrecruited_ids, probs_by_regime)
+    assert len(reg_df) == 1 and len(pw_norm) == 16 and len(pw_raw) == 16 and cal_df["binary_accuracy"].iloc[0] == 1.0
+
+    # Per-component reuse: Part A hits, Part B invalidates cleanly when refit_steps changes
+    kfold_id = {field: f"val_{field}" for field in KFOLD_MATCH_FIELDS}
+    kfold_id.update({"seed": 0, "num_recruited": 50, "n_folds": 5, "lora_rank": 16, "learning_rate": 5e-6})
+    cdir = canonical_kfold_dir(kfold_id, store_dir=tmp_path)
+    pooled_df = pd.DataFrame({"optimizer_steps": [0, 3, 6], "pooled_oof_val_ce": [1.0, 0.6, 0.7]})
+    dummy_probs = np.full((len(vaccines_2021_df), 2), 0.5, dtype=np.float64)
+
+    save_kfold_part_a(
+        cdir, kfold_id, pooled_df=pooled_df, ensemble_probs=dummy_probs,
+        best_oof_step=3, best_oof_val_ce=0.6, last_step=6,
+    )
+    loaded_a = load_reusable_kfold_part_a(
+        kfold_id, expected_num_tasks=len(vaccines_2021_df), target_max_steps=12,
+        canonical_dir=cdir, legacy_runs_dir=None,
+    )
+    assert loaded_a is not None and loaded_a["best_oof_step"] == 3
+
+    # Changing a K-fold field must NOT reuse Part A
+    drifted_id = {**kfold_id, "learning_rate": 1e-5}
+    assert load_reusable_kfold_part_a(
+        drifted_id, expected_num_tasks=len(vaccines_2021_df), target_max_steps=12,
+        canonical_dir=cdir, legacy_runs_dir=None,
+    ) is None
+
+    # Part B hits for refit_steps=4, misses when refit_steps changes to 5
+    refit_id_4 = {"num_recruited": 50, "refit_steps": 4}
+    save_refit_part_b(cdir, refit_id_4, dummy_probs, completed_at="20261128-000000")
+    assert load_reusable_refit_part_b(cdir, refit_id_4, expected_num_tasks=len(vaccines_2021_df)) is not None
+    assert load_reusable_refit_part_b(
+        cdir, {"num_recruited": 50, "refit_steps": 5}, expected_num_tasks=len(vaccines_2021_df)
+    ) is None
 

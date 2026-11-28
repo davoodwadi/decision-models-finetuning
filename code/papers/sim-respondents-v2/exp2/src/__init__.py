@@ -1,2 +1,3 @@
-"""Experiment 2 econometrics, Option A normalized part-worths, and evaluation helpers."""
+"""Experiment 2 econometrics (`ols`), training (`training`), disk caching (`cache`), and inspection (`diagnostics`)."""
+
 

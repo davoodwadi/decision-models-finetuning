@@ -301,6 +301,53 @@ def normalized_mse(predicted_partworths: np.ndarray, reference_partworths: np.nd
     return float(np.mean((pred - ref) ** 2))
 
 
+def mean_attribute_range(raw_slopes: np.ndarray, attributes: tuple[AttributeSpec, ...]) -> float:
+    """Compute the average within-attribute utility range (the Option A scaling denominator)."""
+    slopes = np.asarray(raw_slopes, dtype=np.float64)
+    expected_num_slopes = sum(attr.num_levels - 1 for attr in attributes)
+    if slopes.shape != (expected_num_slopes,):
+        raise ValueError(f"Expected {expected_num_slopes} raw slopes, got shape {slopes.shape}")
+
+    attribute_ranges: list[float] = []
+    slope_cursor = 0
+    for attr in attributes:
+        num_non_ref = attr.num_levels - 1
+        level_utilities = np.concatenate(([0.0], slopes[slope_cursor : slope_cursor + num_non_ref]))
+        slope_cursor += num_non_ref
+        attribute_ranges.append(float(level_utilities.max() - level_utilities.min()))
+    return float(np.mean(attribute_ranges))
+
+
+def raw_slope_table(
+    design: DesignBundle,
+    human_outcomes: np.ndarray,
+    model_outcomes: np.ndarray | None = None,
+) -> pd.DataFrame:
+    """Return unnormalized raw OLS slopes (probability-point effects, reference level = 0.0) per attribute level."""
+    def _expand_with_reference_zeros(raw_slopes: np.ndarray) -> np.ndarray:
+        blocks = []
+        cursor = 0
+        for attr in design.attributes:
+            num_non_ref = attr.num_levels - 1
+            blocks.append(np.concatenate(([0.0], raw_slopes[cursor : cursor + num_non_ref])))
+            cursor += num_non_ref
+        return np.concatenate(blocks)
+
+    human_raw = _expand_with_reference_zeros(fit_ols_slopes(design.design_matrix, human_outcomes))
+    attribute_labels = [attr.attribute_name for attr in design.attributes for _ in attr.all_labels]
+
+    columns: dict[str, object] = {
+        "attribute": attribute_labels,
+        "level": list(design.level_names),
+        "human_raw_slope": human_raw,
+    }
+    if model_outcomes is not None:
+        model_raw = _expand_with_reference_zeros(fit_ols_slopes(design.design_matrix, model_outcomes))
+        columns["model_raw_slope"] = model_raw
+        columns["model_minus_human"] = model_raw - human_raw
+    return pd.DataFrame(columns)
+
+
 def partworth_table(
     design: DesignBundle,
     human_outcomes: np.ndarray,
@@ -385,10 +432,10 @@ def evaluate_replacement(
 
     Returns:
         Dictionary with `num_recruited`, `num_unrecruited`, and all four normalized part-worth MSEs:
-        1. `mse_replacement`: real humans on `S_n` + synthetic model outcomes on `U_n` vs. full human benchmark.
-        2. `mse_human_only`: OLS on the `n` recruited humans alone (`NaN` at `n = 0`) vs. full human benchmark.
-        3. `mse_pure_synthetic_unrecruited`: model-only OLS on `U_n` vs. human-only OLS on `U_n`.
-        4. `mse_pure_synthetic_full`: model-only OLS on all `N` respondents vs. full human benchmark.
+        1. `hybrid_mse`: real humans on `S_n` + synthetic model outcomes on `U_n` vs. full human benchmark.
+        2. `human_only_mse`: OLS on the `n` recruited humans alone (`NaN` at `n = 0`) vs. full human benchmark.
+        3. `heldout_model_mse`: model-only OLS on unseen `U_n` vs. human-only OLS on unseen `U_n`.
+        4. `full_model_mse`: model-only OLS on all `N` respondents vs. full human benchmark.
     """
     model_outcomes = np.asarray(model_outcomes_full, dtype=np.float64)
     if model_outcomes.shape != design.human_outcomes.shape:
@@ -426,24 +473,24 @@ def evaluate_replacement(
     if not unrecruited_row_mask.any():
         raise AssertionError("Unrecruited replacement pool mask is empty")
 
-    # 1. Managerial replacement estimator: real humans on S_n, synthetic expected outcomes on U_n
-    replacement_outcomes = np.where(recruited_row_mask, design.human_outcomes, model_outcomes)
-    replacement_partworths = normalize_partworths(
-        fit_ols_slopes(design.design_matrix, replacement_outcomes), design.attributes
+    # 1. Hybrid estimator: real humans on S_n + synthetic model expected outcomes on U_n
+    hybrid_outcomes = np.where(recruited_row_mask, design.human_outcomes, model_outcomes)
+    hybrid_partworths = normalize_partworths(
+        fit_ols_slopes(design.design_matrix, hybrid_outcomes), design.attributes
     )
-    mse_replacement = normalized_mse(replacement_partworths, human_full_partworths)
+    hybrid_mse = normalized_mse(hybrid_partworths, human_full_partworths)
 
     # 2. Human-only baseline using only the n recruited humans (undefined when n == 0)
     if num_recruited == 0:
-        mse_human_only = float("nan")
+        human_only_mse = float("nan")
     else:
         human_recruited_partworths = normalize_partworths(
             fit_ols_slopes(design.design_matrix[recruited_row_mask], design.human_outcomes[recruited_row_mask]),
             design.attributes,
         )
-        mse_human_only = normalized_mse(human_recruited_partworths, human_full_partworths)
+        human_only_mse = normalized_mse(human_recruited_partworths, human_full_partworths)
 
-    # 3. Pure synthetic evaluation on the held-out unrecruited pool U_n
+    # 3. Held-out model accuracy on the unseen unrecruited pool U_n
     model_unrecruited_partworths = normalize_partworths(
         fit_ols_slopes(design.design_matrix[unrecruited_row_mask], model_outcomes[unrecruited_row_mask]),
         design.attributes,
@@ -452,21 +499,92 @@ def evaluate_replacement(
         fit_ols_slopes(design.design_matrix[unrecruited_row_mask], design.human_outcomes[unrecruited_row_mask]),
         design.attributes,
     )
-    mse_pure_synthetic_unrecruited = normalized_mse(model_unrecruited_partworths, human_unrecruited_partworths)
+    heldout_model_mse = normalized_mse(model_unrecruited_partworths, human_unrecruited_partworths)
 
-    # 4. Pure synthetic evaluation across all N respondents
+    # 4. Full-sample model accuracy across all N respondents
     model_full_partworths = normalize_partworths(
         fit_ols_slopes(design.design_matrix, model_outcomes), design.attributes
     )
-    mse_pure_synthetic_full = normalized_mse(model_full_partworths, human_full_partworths)
+    full_model_mse = normalized_mse(model_full_partworths, human_full_partworths)
 
     return {
         "num_recruited": float(num_recruited),
         "num_unrecruited": float(num_unrecruited),
-        "mse_replacement": mse_replacement,
-        "mse_human_only": mse_human_only,
-        "mse_pure_synthetic_unrecruited": mse_pure_synthetic_unrecruited,
-        "mse_pure_synthetic_full": mse_pure_synthetic_full,
+        "hybrid_mse": hybrid_mse,
+        "human_only_mse": human_only_mse,
+        "heldout_model_mse": heldout_model_mse,
+        "full_model_mse": full_model_mse,
+    }
+
+
+def evaluate_split_metrics(
+    design: DesignBundle,
+    choice_df: pd.DataFrame,
+    recruited_ids: Collection[str],
+    task_probabilities: np.ndarray,
+) -> dict[str, float]:
+    """Compute strictly paired part-worth MSE, cross-entropy, and calibration diagnostics for one fixed split.
+
+    Every metric is evaluated on the exact same recruited (`S_n`) and unseen (`U_n`) respondent partition,
+    with zero Monte Carlo resampling mixed in.
+
+    Args:
+        design: Precomputed `DesignBundle` for the full study (`N` respondents).
+        choice_df: Task-level DataFrame aligned 1-to-1 with `task_probabilities`.
+        recruited_ids: Fixed set of recruited respondent `CASEID`s (`S_n`, `0 <= n < N`).
+        task_probabilities: Array of shape `(len(choice_df), num_options)` with predicted choice probabilities.
+
+    Returns:
+        Dictionary of paired metrics: `num_recruited`, `num_unrecruited`, `human_only_mse`, `hybrid_mse`,
+        `heldout_model_mse`, `recruited_model_mse`, `full_model_mse`, `heldout_model_ce_nats`,
+        `recruited_model_ce_nats`, `mean_predicted_prob`, `std_predicted_prob`, `human_positive_rate`,
+        and `mean_raw_attribute_range`.
+    """
+    model_outcomes = task_probs_to_ols_outcomes(task_probabilities, design)
+    paired_ols = evaluate_replacement(design, recruited_ids, model_outcomes)
+
+    recruited_id_set = {str(rid) for rid in recruited_ids}
+    recruited_ols_mask = np.isin(design.row_respondent_ids, list(recruited_id_set))
+    recruited_task_mask = choice_df["CASEID"].astype(str).isin(recruited_id_set).to_numpy()
+    unrecruited_task_mask = ~recruited_task_mask
+    if not unrecruited_task_mask.any():
+        raise ValueError("Unrecruited task mask is empty; expected 0 <= num_recruited < total_respondents")
+
+    preds_df = attach_predictions_df(choice_df, task_probabilities)
+    heldout_model_ce_nats = float(preds_df.loc[unrecruited_task_mask, "task_ce_nats"].mean())
+
+    if len(recruited_id_set) == 0:
+        recruited_model_mse = float("nan")
+        recruited_model_ce_nats = float("nan")
+    else:
+        human_recruited_pw = normalize_partworths(
+            fit_ols_slopes(design.design_matrix[recruited_ols_mask], design.human_outcomes[recruited_ols_mask]),
+            design.attributes,
+        )
+        model_recruited_pw = normalize_partworths(
+            fit_ols_slopes(design.design_matrix[recruited_ols_mask], model_outcomes[recruited_ols_mask]),
+            design.attributes,
+        )
+        recruited_model_mse = normalized_mse(model_recruited_pw, human_recruited_pw)
+        recruited_model_ce_nats = float(preds_df.loc[recruited_task_mask, "task_ce_nats"].mean())
+
+    full_model_raw_slopes = fit_ols_slopes(design.design_matrix, model_outcomes)
+    unrecruited_ols_mask = ~recruited_ols_mask
+
+    return {
+        "num_recruited": paired_ols["num_recruited"],
+        "num_unrecruited": paired_ols["num_unrecruited"],
+        "human_only_mse": paired_ols["human_only_mse"],
+        "hybrid_mse": paired_ols["hybrid_mse"],
+        "heldout_model_mse": paired_ols["heldout_model_mse"],
+        "recruited_model_mse": recruited_model_mse,
+        "full_model_mse": paired_ols["full_model_mse"],
+        "heldout_model_ce_nats": heldout_model_ce_nats,
+        "recruited_model_ce_nats": recruited_model_ce_nats,
+        "mean_predicted_prob": float(model_outcomes[unrecruited_ols_mask].mean()),
+        "std_predicted_prob": float(model_outcomes[unrecruited_ols_mask].std()),
+        "human_positive_rate": float(design.human_outcomes[unrecruited_ols_mask].mean()),
+        "mean_raw_attribute_range": mean_attribute_range(full_model_raw_slopes, design.attributes),
     }
 
 
