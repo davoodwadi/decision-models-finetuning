@@ -337,18 +337,20 @@ Researchers increasingly use large language models (LLMs) as synthetic
 respondents in market research, conjoint analysis, and randomized
 experiments. However, synthetic choice data from off-the-shelf
 generative LLMs bias downstream econometric inference. We investigate
-decision models (System One architectures) for silicon sampling. Using
-choice training, we update KEV model weights on historical
-respondent-level choice microdata by conditional maximum likelihood,
-before inference and without target-study data. Across three model
-scales, training on two discrete choice experiments lowers
-treatment-effect error by 22\% to 89\% on four held-out studies from new
-domains (vaccines, nutrition labels, consumer rights, and AI) and new
-response formats. A small choice-trained model outperforms a much larger
-off-the-shelf model on three of the four studies. Although training on
-single studies lowers cross-entropy, it can exacerbate treatment-effect
-error. Choice training thus complements post-inference calibration by
-providing a stronger starting point for estimating human preferences.
+decision models (System One architectures) for generating synthetic
+respondents. Using choice training, we update KEV model weights on
+historical respondent-level choice microdata by conditional maximum
+likelihood, before inference and without target-study data. Across three
+model scales, training on two discrete choice experiments lowers
+normalized part-worth error by 22\% to 75\% on four held-out datasets
+from new domains (vaccines, nutrition labels, consumer rights, and AI)
+and new response formats. A mid-sized choice-trained model
+(\texttt{KEV-4B}) outperforms a much larger off-the-shelf model
+(\texttt{KEV-9B}) on all four held-out datasets. However, minimizing
+cross-entropy does not align monotonically with part-worth recovery
+across training regimes and attribute subsets. Choice training thus
+complements post-inference calibration by providing a stronger starting
+point for estimating human preferences.
 
 \textbf{Keywords.} decision models, large language models, synthetic
 respondents, econometric inference, marketing research
@@ -409,12 +411,13 @@ nutrition-labeling trial (Grummon et al. 2025), a vaccine conjoint
 (Kreps et al. 2020), a consumer-rights conjoint (Kantorowicz-Reznichenko
 et al. 2026), and a rating conjoint on AI and offshoring (Magistro et
 al. 2026). Compared to off-the-shelf decision models, we find that
-choice training on two studies lowers both \(\mathrm{MSE}_\beta\) (by
-22\% to 89\%) and \(CE\) (by 10\% to 51\%) on every held-out test
-dataset and model scale. These gains extend to unseen studies with
-attributes and response formats absent from training. We also find that
-a small choice-trained model can outperform a much larger off-the-shelf
-model on three of the four test datasets.
+choice training on two studies lowers both normalized
+\(\mathrm{MSE}_\beta\) (by 22\% to 75\%) and CE (by 10\% to 51\%) on
+every held-out test dataset and model scale. These gains extend to
+unseen studies with attributes and response formats absent from
+training. We also find that a mid-sized choice-trained model
+(\texttt{KEV-4B}) outperforms a much larger off-the-shelf model
+(\texttt{KEV-9B}) on all four held-out test datasets.
 
 Our research makes the following contributions to synthetic respondents
 in marketing and behavioral research. First, we show that choice
@@ -427,13 +430,15 @@ offshoring) and new response formats (three-option choices and
 five-point ratings). Unlike prior research, where training on human
 choices failed to generalize to new domains (Brand et al. 2023) or even
 within the same study (Wang et al. 2025, Wang et al. 2026), our training
-regime transfers to unseen studies. Third, we show that training models
-to minimize cross-entropy loss does not guarantee improvements in
-treatment effect recovery. Models trained on only one of our training
-studies did lower the CE loss on every test dataset, yet sometimes led
-to worse treatment-effect error. On the other hand, training on both
-studies mitigated these failures. This finding motivates novel training
-objectives that target treatment effects directly.
+regime transfers to unseen studies. Third, we show that minimizing
+cross-entropy loss does not guarantee the lowest part-worth estimation
+error. Across model scales and datasets, the checkpoint with the lowest
+cross-entropy often trails another regime on normalized
+\(\mathrm{MSE}_\beta\), and single-dataset training can still worsen
+individual attribute subsets even while lowering overall cross-entropy.
+Training on both studies delivers the most reliable cross-study gains
+across all datasets and attribute groups. This finding motivates novel
+training objectives that target treatment effects directly.
 
 \section{Literature review}\label{sec-lit}
 
@@ -524,8 +529,8 @@ pointer head that scores all \(K_t\) options in one forward pass
 computes a real-valued score \(z_{t,k}(\theta)\) from
 \((\mathbf{s}_t, c_t)\). \(\theta\) consists of trainable low-rank
 adaptation (LoRA) weights (Hu et al. 2021) on the backbone and the
-pointer-head parameters. Applying a softmax transformation with unit
-temperature produces the conditional choice probabilities:
+pointer-head parameters. Applying a softmax transformation produces the
+conditional choice probabilities:
 \begin{equation}\protect\phantomsection\label{eq-model-pmf}{
 p_{t,k}(\theta) = P\big(y_{t,k} = 1 \mid \mathbf{s}_t, c_t; \theta\big) = \frac{\exp\!\big(z_{t,k}(\theta)\big)}{\sum_{m=1}^{K_t} \exp\!\big(z_{t,m}(\theta)\big)}.
 }\end{equation} Formally, Equation~\ref{eq-model-pmf} has the
@@ -613,25 +618,32 @@ unseen studies.
 \textbf{Econometric evaluation.} On a held-out evaluation dataset, we
 hold \(\theta\) fixed and evaluate treatment-effect recovery using
 ordinary least squares (OLS) regressions defined by the dataset's
-experimental design (Figure~\ref{fig-pipeline}, panel d). Applying the
+experimental design (Figure~\ref{fig-pipeline}, panel d). When
+attributes are randomized independently, additive OLS nonparametrically
+identifies average marginal component effects without parametric
+functional-form assumptions (Hainmueller et al. 2014, Bansak et al.
+2023), and the same identification extends to restricted designs once
+interactions among constrained attributes are included. Applying the
 same linear specification symmetrically to both human responses and
 model-implied expected outcomes places the human benchmark and synthetic
-choice data on a common estimator. Consider each regression
-\(g \in \{1, \dots, G\}\) in the dataset, with full-column-rank design
-matrix \(\mathbf{X}^{(g)}\) and human outcome vector
-\(\mathbf{o}^{(g)}\). The matrix \(\mathbf{X}^{(g)}\) contains an
+choice data on a common estimator across binary choices, multi-option
+choices with an outside option, and ordinal ratings. Consider each
+regression \(g \in \{1, \dots, G\}\) in the dataset, with
+full-column-rank design matrix \(\mathbf{X}^{(g)}\) and human outcome
+vector \(\mathbf{o}^{(g)}\). The matrix \(\mathbf{X}^{(g)}\) contains an
 intercept and \(d_g\) treatment or attribute indicators from the
 experiment design. Across our evaluation designs, each entry of the
 regression outcome \(\mathbf{o}^{(g)}\) is a linear function of the
 choice indicators \(y_{t,k}\). It is either a binary indicator
 \(y_{t,k}\) for choosing a given profile or target option (zero across
 profiles when the outside option is chosen) or the numeric rating
-\(\sum_{k=1}^{K_t} k\,y_{t,k}\) on an ordinal scale. By linearity of
-expectation, replacing each realized indicator \(y_{t,k}\) with its
-predicted probability \(p_{t,k}(\theta)\) from
-Equation~\ref{eq-model-pmf} yields the exact expected outcome vector
-\(\bar{\mathbf{o}}^{(g)}(\theta)\) that would result from averaging over
-synthetic choices drawn from \(\mathbf{p}_t(\theta)\).
+\(\sum_{k=1}^{K_t} k\,y_{t,k}\) on an ordinal scale, treating adjacent
+rating categories as equally spaced. By linearity of expectation,
+replacing each realized indicator \(y_{t,k}\) with its predicted
+probability \(p_{t,k}(\theta)\) from Equation~\ref{eq-model-pmf} yields
+the exact expected outcome vector \(\bar{\mathbf{o}}^{(g)}(\theta)\)
+that would result from averaging over synthetic choices drawn from
+\(\mathbf{p}_t(\theta)\).
 
 Applying the OLS operator
 \(\mathbf{A}^{(g)} = (\mathbf{X}^{(g)\top}\mathbf{X}^{(g)})^{-1}\mathbf{X}^{(g)\top}\)
@@ -664,22 +676,73 @@ of the OLS slope estimator over synthetic choices drawn from
   standard errors, because replacing random choices with expected
   outcomes removes choice-level variance.}
 
-Because all \(G\) regressions within a dataset share identical outcome
-units, we measure aggregate slope recovery across all
-\(d = \sum_{g=1}^G d_g\) slopes via mean squared error (Wang et al.
-2026):
+Raw dummy-coded OLS slopes depend on the arbitrary omitted reference
+level within each attribute (Green and Srinivasan 1978, Leeper et al.
+2020). In addition, raw slope magnitudes are not directly comparable
+across studies because they reflect study-specific outcome units (choice
+probabilities versus a five-point ordinal rating scale) and task
+structure (the number of options, baseline choice shares, and any
+outside option). Even within a single study, differences in overall
+response sharpness between synthetic and human choices stretch or
+compress all OLS slopes together, analogous to scale differences in
+discrete-choice models (Swait and Louviere 1993, Louviere et al. 2000,
+Train 2009). To compare relative preferences independently of
+reference-category coding, outcome units, and overall response
+dispersion across studies, we normalize the estimated part-worths within
+each regression \(g \in \{1, \dots, G\}\). Suppose regression \(g\)
+contains \(A_g\) discrete attributes or treatment factors, where
+attribute \(a \in \{1, \dots, A_g\}\) has \(L_{g,a}\) levels and
+\(d_g = \sum_{a=1}^{A_g} (L_{g,a} - 1)\) non-reference OLS slopes. For
+either the human estimates \(\hat{\boldsymbol{\beta}}^{(g)}\) or the
+synthetic estimates \(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\), let
+\(u_{a,1}^{(g)} = 0\) denote the omitted reference level of attribute
+\(a\) and let \(u_{a,\ell}^{(g)}\) for
+\(\ell \in \{2, \dots, L_{g,a}\}\) denote the corresponding slope entry
+in \(\hat{\boldsymbol{\beta}}^{(g)}\) or
+\(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\). We zero-center the
+\(L_{g,a}\) part-worths within each attribute and divide all attributes
+in regression \(g\) jointly by the mean attribute range so that every
+regression has zero within-attribute sums and unit average attribute
+range:
+
+\begin{equation}\protect\phantomsection\label{eq-norm-partworth}{
+\tilde{u}_{a,\ell}^{(g)} = \frac{u_{a,\ell}^{(g)} - \bar{u}_a^{(g)}}{\frac{1}{A_g} \sum_{a'=1}^{A_g} \left(\max_{\ell'} u_{a',\ell'}^{(g)} - \min_{\ell'} u_{a',\ell'}^{(g)}\right)},
+\qquad
+\bar{u}_a^{(g)} = \frac{1}{L_{g,a}} \sum_{\ell=1}^{L_{g,a}} u_{a,\ell}^{(g)}.
+}\end{equation}
+
+Applying Equation~\ref{eq-norm-partworth} independently to
+\(\hat{\boldsymbol{\beta}}^{(g)}\) and
+\(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\) preserves within-attribute
+contrasts up to a common positive scale factor per regression, leaving
+relative attribute importance weights and trade-off ratios unchanged
+while placing binary choices and five-point ordinal ratings on a common
+dimensionless scale (Green and Srinivasan 1978). When a regression
+contains a single treatment factor (\(A_g = 1\)),
+Equation~\ref{eq-norm-partworth} scales the treatment-arm effects to
+unit total range so that evaluation compares the ordering and relative
+spacing of the arms. Within each regression \(g\), stacking the
+\(P_g = \sum_{a=1}^{A_g} L_{g,a}\) normalized part-worth levels yields
+the human benchmark vector \(\tilde{\boldsymbol{\beta}}^{(g)}\) and the
+synthetic vector \(\tilde{\boldsymbol{\beta}}^{(g)}(\theta)\). Across
+all \(G\) regressions, totaling \(P = \sum_{g=1}^G P_g\) normalized
+part-worth levels, we compare the two via normalized mean squared error
+(Wang et al. 2026):
 
 \begin{equation}\protect\phantomsection\label{eq-eval-mse}{
-\mathrm{MSE}_{\beta}(\theta) = \frac{1}{d} \sum_{g=1}^G \left\lVert \bar{\boldsymbol{\beta}}^{(g)}(\theta) - \hat{\boldsymbol{\beta}}^{(g)} \right\rVert_2^2.
+\mathrm{MSE}_{\beta}(\theta) = \frac{1}{P} \sum_{g=1}^G \left\lVert \tilde{\boldsymbol{\beta}}^{(g)}(\theta) - \tilde{\boldsymbol{\beta}}^{(g)} \right\rVert_2^2.
 }\end{equation}
 
 Alongside Equation~\ref{eq-eval-mse}, we evaluate
 Equation~\ref{eq-resp-ce} across all tasks in each dataset to report
-held-out cross-entropy in nats (Table~\ref{tbl-results-mse}). Whereas
-Equation~\ref{eq-eval-mse} measures aggregate slope recovery,
-cross-entropy captures how accurately \(\mathbf{p}_t(\theta)\) predicts
-conditional choice distributions given \((\mathbf{s}_t, c_t)\)
-(Equation~\ref{eq-ce-kl}).
+held-out cross-entropy in nats (Table~\ref{tbl-results-mse}). Because
+Equation~\ref{eq-norm-partworth} rescales each regression to unit
+average range, Equation~\ref{eq-eval-mse} evaluates relative part-worth
+patterns regardless of raw effect magnitude. Uniformly attenuated or
+inflated slopes therefore receive no penalty under
+Equation~\ref{eq-eval-mse}, whereas cross-entropy strictly penalizes
+miscalibration in response sharpness and baseline choice probabilities
+given \((\mathbf{s}_t, c_t)\) (Equation~\ref{eq-ce-kl}).
 
 \section{Experimental setup}\label{sec-setup}
 
@@ -693,8 +756,8 @@ drone versus ground delivery across four vendor contexts
 (\texttt{Drones}; Berke et al. 2023). Both training datasets vary price
 (monthly bill or delivery fee) alongside non-price attributes. A
 separate airline conjoint (\texttt{Flights}; Goldfarb et al. 2026)
-dataset serves as our validation set, which we use to tune
-hyper-parameters and select the best checkpoint (lowest
+dataset serves as our validation dataset, which we use to tune
+hyperparameters and select the best checkpoint (lowest \texttt{Flights}
 \(\mathrm{MSE}_\beta\)). Finally, we use four held-out test datasets to
 evaluate generalizability to new studies, domains, and choice format.
 
@@ -789,7 +852,10 @@ experimental design (Section~\ref{sec-methodology}). Specifically,
 \texttt{Consumer\ rights} spans two product conjoints of 19 slopes each
 (38 total), and \texttt{AI\ \&\ offshoring} spans four country-by-arm
 regressions of 8 slopes each (32 total) on a five-point support scale (1
-to 5).
+to 5). Restoring each attribute's omitted reference level yields
+\(P = 18\) normalized part-worth levels for \texttt{Flights}, \(56\) for
+\texttt{Consumer\ rights}, \(48\) for \texttt{AI\ \&\ offshoring}, \(6\)
+for \texttt{Food\ labels}, and \(18\) for \texttt{Vaccines}.
 
 \subsection{Choice-training regimes and
 protocol}\label{choice-training-regimes-and-protocol}
@@ -807,17 +873,16 @@ beyond each individual dataset.
 
 We evaluate the \texttt{KEV-0.8B}, \texttt{KEV-4B}, and \texttt{KEV-9B}
 open-weight decision models (Palmer 2026), each loaded in
-\texttt{bfloat16} precision with unit temperature. Choice training
-updates LoRA adapters (rank \(r = 64\), scaling
-\(\alpha_{\mathrm{LoRA}} = 128\), dropout \(0.05\)) across all linear
-backbone projections jointly with the trainable pointer head via
-Equation~\ref{eq-resp-ce}. Every trained run uses AdamW with a
-\(5 \times 10^{-6}\) peak learning rate, a OneCycle schedule (\(10\%\)
-warmup and cosine decay), weight decay \(0.01\), and gradient-norm
-clipping at \(1.0\), for \(3\) epochs with mini-batch size \(|S| = 40\)
-and random seed \(42\). Within each epoch, tasks are shuffled by dataset
-(and by vendor context in \texttt{Drones}), partitioned into
-single-dataset mini-batches, and interleaved randomly.
+\texttt{bfloat16} precision. Choice training updates LoRA adapters (rank
+\(r = 64\), scaling \(\alpha_{\mathrm{LoRA}} = 128\), dropout \(0.05\))
+across all linear backbone projections jointly with the trainable
+pointer head via Equation~\ref{eq-resp-ce}. Every trained run uses AdamW
+with a \(5 \times 10^{-6}\) peak learning rate, a OneCycle schedule
+(\(10\%\) warmup and cosine decay), weight decay \(0.01\), and
+gradient-norm clipping at \(1.0\), for \(3\) epochs with mini-batch size
+\(|S| = 40\) and random seed \(42\). Within each epoch, tasks are
+shuffled by dataset (and by vendor context in \texttt{Drones}),
+partitioned into single-dataset mini-batches, and interleaved randomly.
 
 The Web Appendix details the choice-training hyperparameters
 (\quartoapptblref{apptbl-hyperparameters}), training curves
@@ -832,17 +897,18 @@ and diagnostics (\quartoappfigref{appfig-flights-slopes};
 scales}\label{unseen-study-transfer-across-domains-and-model-scales}
 
 Relative to the off-the-shelf checkpoints, pooled choice training
-(\texttt{Drones\ +\ Electricity}) lowers both \(\mathrm{MSE}_\beta\) and
-CE in all 12 held-out test cells, reducing \(\mathrm{MSE}_\beta\) by
-22\% to 89\% (Table~\ref{tbl-results-mse}). Notably, these gains extend
-both to datasets that share no attributes with the training studies
+(\texttt{Drones\ +\ Electricity}) lowers both normalized
+\(\mathrm{MSE}_\beta\) and CE in all 12 held-out test cells, reducing
+normalized \(\mathrm{MSE}_\beta\) by 22\% to 75\%
+(Table~\ref{tbl-results-mse}). Notably, these gains extend both to
+datasets that share no attributes with the training studies
 (\texttt{Food\ labels} and \texttt{Vaccines}) and to response formats
-absent from training (Figure~\ref{fig-results-overall}).\footnote{In the
-  table, the larger raw \(\mathrm{MSE}_\beta\) values on
-  \texttt{AI\ \&\ offshoring} reflect its 1 to 5 ordinal scale rather
-  than a binary indicator.} In particular, although the training data
-contain only binary choices, pooled models still transfer to
-three-option choices and five-point ordinal ratings.
+absent from training (Figure~\ref{fig-results-overall}). In particular,
+although the training data contain only binary choices, pooled models
+still transfer to three-option choices and five-point ordinal ratings,
+and unit-average-range normalization places the five-point ordinal scale
+of \texttt{AI\ \&\ offshoring} directly on the same unit scale as the
+binary and three-option choice datasets.
 
 \begin{figure}
 
@@ -852,30 +918,37 @@ three-option choices and five-point ordinal ratings.
 
 }
 
-\caption{\label{fig-results-overall}Population OLS treatment-effect
-error across datasets and choice-training regimes}
+\caption{\label{fig-results-overall}Normalized part-worth error across
+datasets and choice-training regimes}
 
 \end{figure}%
 
-Training on a single dataset, however, transfers to unseen studies less
-reliably. Training on \texttt{Electricity} alone and \texttt{Drones}
-alone each reduces \(\mathrm{MSE}_\beta\) on three test datasets, yet
-raises \(\mathrm{MSE}_\beta\) above off-the-shelf levels in four of six
-cells in \texttt{AI\ \&\ offshoring} (Figure~\ref{fig-results-overall}).
-\texttt{AI\ \&\ offshoring} is the test dataset that has a five-point
-rating scale for its outcome variable. These failures arise even though
-single-dataset training lowers CE in all 24 held-out test cells. A
-closer approximation of individual choices (i.e., lower CE) therefore
-does not guarantee more accurate treatment effects. Pooling both
-training datasets eliminates these failures, making unseen-study
-transfer more robust than training on either dataset alone.
+Training on \texttt{Electricity} alone or \texttt{Drones} alone lowers
+(or matches) normalized \(\mathrm{MSE}_\beta\) across all 24 held-out
+test cells relative to off-the-shelf models, yet pooling both datasets
+produces substantially stronger and more consistent transfer overall
+(Figure~\ref{fig-results-overall}). Pooled training
+(\texttt{Drones\ +\ Electricity}) achieves the lowest CE in all 15
+model-by-dataset cells and the lowest normalized \(\mathrm{MSE}_\beta\)
+in 10 of 15 cells, including every held-out test dataset on
+\texttt{KEV-0.8B} (for example, cutting \texttt{Consumer\ rights} error
+from 0.471 to 0.133, compared with 0.272 and 0.299 for single-dataset
+training). At the same time, lower cross-entropy does not guarantee the
+lowest normalized \(\mathrm{MSE}_\beta\): pooled training trails a
+single-dataset run on normalized \(\mathrm{MSE}_\beta\) in 5 of 15 cells
+despite achieving lower CE (e.g., on \texttt{Food\ labels} for
+\texttt{KEV-9B}, where \texttt{Drones} attains 0.003 at CE 0.963 versus
+0.016 at CE 0.808 for pooled training), and single-dataset training
+still degrades isolated attribute subsets on \texttt{AI\ \&\ offshoring}
+(\quartoapptblref{apptbl-magistro-subsets}).
 
 Choice training also reduces error more reliably than scaling model
-parameters. Scaling off-the-shelf decision models fails to improve
-treatment-effect recovery consistently. Interestingly, choice-trained
-\texttt{KEV-0.8B} outperforms off-the-shelf \texttt{KEV-9B} on three of
-the four test datasets, despite having an order of magnitude fewer
-parameters.
+parameters. Scaling off-the-shelf checkpoints from \texttt{KEV-4B} to
+\texttt{KEV-9B} worsens normalized \(\mathrm{MSE}_\beta\) on
+\texttt{AI\ \&\ offshoring} (0.067 to 0.084). In contrast,
+choice-trained \texttt{KEV-4B} outperforms off-the-shelf \texttt{KEV-9B}
+on all four held-out test datasets (and on \texttt{Flights}), despite
+having less than half as many parameters.
 
 \nexttablesize{\scriptsize}
 
@@ -892,8 +965,8 @@ parameters.
   >{\raggedleft\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.0868}}
   >{\raggedleft\arraybackslash}p{(\linewidth - 20\tabcolsep) * \real{0.0755}}@{}}
 
-\caption{\label{tbl-results-mse}OLS treatment-effect error and empirical
-cross-entropy across datasets and choice-training regimes}
+\caption{\label{tbl-results-mse}Normalized part-worth error and
+empirical cross-entropy across datasets and choice-training regimes}
 
 \tabularnewline
 
@@ -982,11 +1055,12 @@ Drones + Electricity & \textbf{0.018} & \textbf{0.604} & \textbf{0.039}
 
 \end{longtable}
 
-\emph{Note.} \(\mathrm{MSE}_\beta\) reports population OLS
-treatment-effect error \(\times 10^3\) (Equation~\ref{eq-eval-mse}). CE
-reports mean empirical cross-entropy (negative log-likelihood per choice
-task, in nats; Equation~\ref{eq-resp-ce}). Lower is better for both
-metrics. Bold marks the lowest value per model, dataset, and metric.
+\emph{Note.} \(\mathrm{MSE}_\beta\) reports normalized part-worth mean
+squared error across zero-centered, unit-average-range part-worths
+(Equation~\ref{eq-eval-mse}). CE reports mean empirical cross-entropy
+(negative log-likelihood per choice task, in nats;
+Equation~\ref{eq-resp-ce}). Lower is better for both metrics. Bold marks
+the lowest value per model, dataset, and metric.
 
 \subsection{Attribute-level transfer across shared and unseen
 attributes}\label{attribute-level-transfer-across-shared-and-unseen-attributes}
@@ -995,13 +1069,16 @@ Because both training datasets include price, aggregate gains for the
 \texttt{Consumer\ rights} and \texttt{AI\ \&\ offshoring} datasets could
 indicate that the models have learned only price-related information.
 However, attribute-level estimates rule out this explanation. On
-\texttt{Consumer\ rights}, pooled choice training lowers
-\(\mathrm{MSE}_\beta\) across the 34 non-price slopes by 23\% to 41\% at
-every model scale (Figure~\ref{fig-results-laptops-slopes} and
+\texttt{Consumer\ rights}, pooled choice training lowers normalized
+\(\mathrm{MSE}_\beta\) across the 50 non-price attribute levels by 31\%
+to 75\% (74.5\% on \texttt{KEV-0.8B}, 56.8\% on \texttt{KEV-4B}, and
+31.4\% on \texttt{KEV-9B}; Figure~\ref{fig-results-laptops-slopes} and
 \quartoapptblref{apptbl-consumer-rights-slopes}). Similarly, it reduces
-error across the 24 non-price job slopes on \texttt{AI\ \&\ offshoring},
-by 33\% to 34\% at every scale
-(\quartoapptblref{apptbl-ai-offshoring-slopes}). Because
+error across the 36 non-price job levels on \texttt{AI\ \&\ offshoring}
+by 18\% to 47\% (41.1\% on \texttt{KEV-0.8B}, 18.0\% on \texttt{KEV-4B},
+and 47.0\% on \texttt{KEV-9B};
+\quartoapptblref{apptbl-ai-offshoring-slopes} and
+\quartoapptblref{apptbl-magistro-subsets}). Because
 \texttt{Food\ labels} and \texttt{Vaccines} share no attributes with
 training, their gains likewise cannot stem from price information
 learned during training.
@@ -1025,8 +1102,8 @@ estimates for the remaining datasets appear in the Web Appendix
 
 }
 
-\caption{\label{fig-results-laptops-slopes}Consumer rights (laptops) OLS
-treatment effects by attribute for off-the-shelf and pooled
+\caption{\label{fig-results-laptops-slopes}Consumer rights (laptops)
+normalized part-worths by attribute for off-the-shelf and pooled
 choice-trained models}
 
 \end{figure}%
@@ -1039,8 +1116,9 @@ choice-trained models}
 
 }
 
-\caption{\label{fig-results-vaccines-slopes}Vaccines OLS treatment
-effects by attribute for off-the-shelf and pooled choice-trained models}
+\caption{\label{fig-results-vaccines-slopes}Vaccines normalized
+part-worths by attribute for off-the-shelf and pooled choice-trained
+models}
 
 \end{figure}%
 
@@ -1083,13 +1161,14 @@ sampling cost, these gains require far less compute than generative
 LLMs.
 
 Our results also expose a limitation of training on cross-entropy alone.
-Single-dataset training lowers cross-entropy on every held-out test
-cell, yet, for some test datasets, it raises treatment-effect error.
-Lower cross-entropy therefore does not guarantee more accurate
-experimental slope estimation. One plausible reason is that
-cross-entropy weights every choice task equally without directly
-penalizing bias in treatment-versus-control contrasts. Because decision
-models yield exact, differentiable expected OLS slopes
+Across training regimes, the lowest-CE checkpoint fails to achieve the
+lowest normalized \(\mathrm{MSE}_\beta\) in 5 of 15 model-by-dataset
+cells, and single-dataset training can still worsen individual attribute
+subsets while lowering overall cross-entropy. Lower cross-entropy
+therefore does not guarantee the most accurate part-worth recovery. One
+plausible reason is that cross-entropy weights every choice task equally
+without directly penalizing bias in treatment-versus-control contrasts.
+Because decision models yield exact, differentiable expected OLS slopes
 (Equation~\ref{eq-pop-ols}), future research can train jointly on
 respondent-level cross-entropy and a direct treatment-effect loss.
 
@@ -1125,6 +1204,12 @@ this manuscript. The authors have no funding to report.
 Argyle LP, Busby EC, Fulda N, Gubler JR, Rytting C, Wingate D (2023) Out
 of one, many: Using language models to simulate human samples.
 \emph{Political Analysis} 31(3):337--351.
+
+\bibitem[\citeproctext]{ref-bansak2023using}
+Bansak K, Hainmueller J, Hopkins DJ, Yamamoto T (2023) Using conjoint
+experiments to analyze election outcomes: The essential role of the
+average marginal component effect. \emph{Political Analysis}
+31(4):500--518.
 
 \bibitem[\citeproctext]{ref-berke2023drone}
 Berke A, Ding G, Chin C, Gopalakrishnan K, Larson K, Balakrishnan H, Li
@@ -1167,12 +1252,21 @@ amenities. \emph{Journal of Cleaner Production} 577:149406.
 Goli A, Singh A (2024) Frontiers: Can large language models capture
 human preferences? \emph{Marketing Science} 43(4):709--722.
 
+\bibitem[\citeproctext]{ref-green1978conjoint}
+Green PE, Srinivasan V (1978) Conjoint analysis in consumer research:
+Issues and outlook. \emph{Journal of consumer research} 5(2):103--123.
+
 \bibitem[\citeproctext]{ref-grummon2025nutrition}
 Grummon AH, O'Sullivan K, Petimar J, Lee CJY, Zeitlin AB, Cleveland LP,
 Collis C, et al. (2025) Nutrition info and other front-of-package labels
 and simulated food and beverage purchases: A randomized clinical trial.
 \emph{JAMA Network Open} 8(10):e2537389.
 \url{https://doi.org/10.1001/jamanetworkopen.2025.37389}.
+
+\bibitem[\citeproctext]{ref-hainmueller2014causal}
+Hainmueller J, Hopkins DJ, Yamamoto T (2014) Causal inference in
+conjoint analysis: Understanding multidimensional choices via stated
+preference experiments. \emph{Political analysis} 22(1):1--30.
 
 \bibitem[\citeproctext]{ref-horton2023large}
 Horton JJ, Filippas A, Manning BS (2023) \emph{Large language models as
@@ -1223,10 +1317,18 @@ Ku CT, Hsu C, Huang PC, Liu FC, Cheng IL, Kang Y (2026)
 \href{https://arxiv.org/abs/2607.03091}{Silicon sampling via
 cross-survey transfer}. \emph{arXiv preprint arXiv:2607.03091}.
 
+\bibitem[\citeproctext]{ref-leeper2020measuring}
+Leeper TJ, Hobolt SB, Tilley J (2020) Measuring subgroup preferences in
+conjoint experiments. \emph{Political Analysis} 28(2):207--221.
+
 \bibitem[\citeproctext]{ref-leng2026reducing}
 Leng Y, Sang Y, Agarwal A (2026) Reducing disparity between {LLM}s and
 humans: Optimal {LLM} sample calibration. \emph{Marketing Science}.
 \url{https://doi.org/10.1287/mksc.2024.0983}.
+
+\bibitem[\citeproctext]{ref-louviere2000stated}
+Louviere JJ, Hensher DA, Swait JD (2000) \emph{Stated choice methods:
+Analysis and applications} (Cambridge university press).
 
 \bibitem[\citeproctext]{ref-magistro2026attitudes}
 Magistro B, Borwein S, Alvarez RM, Bonikowski B, Loewen PJ (2026)
@@ -1252,11 +1354,20 @@ opinions}. \emph{Proceedings of the 63rd annual meeting of the
 {A}ssociation for {C}omputational {L}inguistics (volume 1: Long
 papers)}, 21147--21170.
 
+\bibitem[\citeproctext]{ref-swait1993role}
+Swait J, Louviere J (1993) The role of the scale parameter in the
+estimation and comparison of multinomial logit models. \emph{Journal of
+marketing research} 30(3):305--314.
+
 \bibitem[\citeproctext]{ref-toubia2025database}
 Toubia O, Gui GZ, Peng T, Merlau DJ, Li A, Chen H (2025) Database
 report: {Twin-2K-500}: A data set for building digital twins of over
 2,000 people based on their answers to over 500 questions.
 \emph{Marketing Science} 44(6):1446--1455.
+
+\bibitem[\citeproctext]{ref-train2009discrete}
+Train KE (2009) \emph{Discrete choice methods with simulation}
+(Cambridge university press).
 
 \bibitem[\citeproctext]{ref-wadi2025monte}
 Wadi D, Fredette M (2025) A {Monte-Carlo} sampling framework for
@@ -1541,8 +1652,9 @@ tables and diagnostics}
 
 }
 
-\caption{\label{appfig-flights-slopes}Flights (validation) OLS treatment
-effects by attribute for off-the-shelf and pooled choice-trained models}
+\caption{\label{appfig-flights-slopes}Flights (validation) normalized
+part-worths by attribute for off-the-shelf and pooled choice-trained
+models}
 
 \end{appfig}%
 
@@ -1557,8 +1669,8 @@ effects by attribute for off-the-shelf and pooled choice-trained models}
   >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1034}}
   >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1266}}
   >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1034}}@{}}
-\caption{{\label{apptbl-vaccines-slopes}}Vaccines (held-out test) OLS
-treatment effects by attribute}\tabularnewline
+\caption{{\label{apptbl-vaccines-slopes}}Vaccines (held-out test)
+normalized part-worths by attribute}\tabularnewline
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
 Vaccine attribute level
@@ -1632,9 +1744,11 @@ Endorsed: WHO & 0.20 & 1.67 & 0.61 & 0.94 & 0.54 & 0.50 & 0.38 \\
 \end{longtable}
 }
 
-\emph{Note.} Human reports full-sample OLS slopes on observed respondent
-choices in \texttt{Vaccines} (Kreps et al. 2020). Base denotes the
-off-the-shelf decision model; Pooled denotes choice training on
+\emph{Note.} Human reports zero-centered, unit-average-range normalized
+part-worths estimated from full-sample OLS
+(Equation~\ref{eq-norm-partworth}) on observed respondent choices in
+\texttt{Vaccines} (Kreps et al. 2020). Off-the-shelf denotes the
+unmodified decision model; Pooled denotes choice training on
 \texttt{Drones\ +\ Electricity}. Values back
 Figure~\ref{fig-results-vaccines-slopes}.
 
@@ -1649,8 +1763,8 @@ Figure~\ref{fig-results-vaccines-slopes}.
   >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1029}}
   >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1218}}
   >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1029}}@{}}
-\caption{{\label{apptbl-food-slopes}}Food labels (held-out test) OLS
-treatment effects by arm}\tabularnewline
+\caption{{\label{apptbl-food-slopes}}Food labels (held-out test)
+normalized part-worths by arm}\tabularnewline
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
 Warning-label arm
@@ -1706,9 +1820,11 @@ Spectrum & 0.00 & -0.11 & -0.06 & 0.00 & 0.18 & 0.09 & 0.16 \\
 \end{longtable}
 }
 
-\emph{Note.} Human reports full-sample OLS slopes on observed choices in
-\texttt{Food\ labels} (Grummon et al. 2025). Base denotes the
-off-the-shelf decision model; Pooled denotes choice training on
+\emph{Note.} Human reports zero-centered, unit-average-range normalized
+part-worths estimated from full-sample OLS
+(Equation~\ref{eq-norm-partworth}) on observed choices in
+\texttt{Food\ labels} (Grummon et al. 2025). Off-the-shelf denotes the
+unmodified decision model; Pooled denotes choice training on
 \texttt{Drones\ +\ Electricity}.
 
 \nexttablesize{\scriptsize}
@@ -1723,7 +1839,7 @@ off-the-shelf decision model; Pooled denotes choice training on
   >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1116}}
   >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0989}}@{}}
 \caption{{\label{apptbl-consumer-rights-slopes}}Consumer rights
-(held-out test) OLS treatment effects by attribute}\tabularnewline
+(held-out test) normalized part-worths by attribute}\tabularnewline
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
 Product and attribute level
@@ -1890,12 +2006,13 @@ Laundry \textbar{} Conflict resolution: The consumer & 0.11 & 1.59 &
 \end{longtable}
 }
 
-\emph{Note.} Human reports full-sample OLS slopes across the 19 laptop
-(\texttt{Computers}) and 19 laundry-machine (\texttt{Laundry}) attribute
-levels in \texttt{Consumer\ rights} (Kantorowicz-Reznichenko et al.
-2026). Base denotes the off-the-shelf decision model; Pooled denotes
-choice training on \texttt{Drones\ +\ Electricity}. Laptop slopes back
-Figure~\ref{fig-results-laptops-slopes}.
+\emph{Note.} Human reports zero-centered, unit-average-range normalized
+part-worths (Equation~\ref{eq-norm-partworth}) across the 28 laptop
+(\texttt{Computers}) and 28 laundry-machine (\texttt{Laundry}) attribute
+levels (56 total) in \texttt{Consumer\ rights} (Kantorowicz-Reznichenko
+et al. 2026). Off-the-shelf denotes the unmodified decision model;
+Pooled denotes choice training on \texttt{Drones\ +\ Electricity}.
+Laptop part-worths back Figure~\ref{fig-results-laptops-slopes}.
 
 \nexttablesize{\scriptsize}
 {\def\LTcaptype{apptbl}
@@ -1909,7 +2026,7 @@ Figure~\ref{fig-results-laptops-slopes}.
   >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1151}}
   >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1004}}@{}}
 \caption{{\label{apptbl-ai-offshoring-slopes}}AI \& offshoring
-(held-out test) OLS treatment effects by attribute}\tabularnewline
+(held-out test) normalized part-worths by attribute}\tabularnewline
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
 Country, arm, and attribute level
@@ -2060,11 +2177,12 @@ Canada Offshoring \textbar{} Data science jobs: 250 & 0.42 & 1.11 & 0.96
 \end{longtable}
 }
 
-\emph{Note.} Human reports full-sample OLS slopes on the five-point
-ordinal support scale across four country-by-arm regressions (8 slopes
-each, 32 total) in \texttt{AI\ \&\ offshoring} (Magistro et al. 2026).
-Base denotes the off-the-shelf decision model; Pooled denotes choice
-training on \texttt{Drones\ +\ Electricity}.
+\emph{Note.} Human reports zero-centered, unit-average-range normalized
+part-worths (Equation~\ref{eq-norm-partworth}) on the five-point ordinal
+support scale across four country-by-arm regressions (12 attribute
+levels each, 48 total) in \texttt{AI\ \&\ offshoring} (Magistro et al.
+2026). Off-the-shelf denotes the unmodified decision model; Pooled
+denotes choice training on \texttt{Drones\ +\ Electricity}.
 
 \nexttablesize{\scriptsize}
 {\def\LTcaptype{apptbl}
@@ -2077,8 +2195,8 @@ training on \texttt{Drones\ +\ Electricity}.
   >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1011}}
   >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1200}}
   >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1011}}@{}}
-\caption{{\label{apptbl-flights-slopes}}Flights (validation) OLS
-treatment effects by attribute}\tabularnewline
+\caption{{\label{apptbl-flights-slopes}}Flights (validation) normalized
+part-worths by attribute}\tabularnewline
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
 Flight attribute level
@@ -2153,10 +2271,12 @@ Seat: Window & 0.40 & 0.18 & 0.15 & 0.21 & 0.19 & 0.24 & 0.20 \\
 \end{longtable}
 }
 
-\emph{Note.} Human reports full-sample OLS slopes on observed respondent
-choices in \texttt{Flights} (Goldfarb et al. 2026), the validation
-dataset used to select each run's checkpoint. Base denotes the
-off-the-shelf decision model; Pooled denotes choice training on
+\emph{Note.} Human reports zero-centered, unit-average-range normalized
+part-worths estimated from full-sample OLS
+(Equation~\ref{eq-norm-partworth}) on observed respondent choices in
+\texttt{Flights} (Goldfarb et al. 2026), the validation dataset used to
+select each run's checkpoint. Off-the-shelf denotes the unmodified
+decision model; Pooled denotes choice training on
 \texttt{Drones\ +\ Electricity}. Values back
 \quartoappfigref{appfig-flights-slopes}.
 
@@ -2173,9 +2293,9 @@ off-the-shelf decision model; Pooled denotes choice training on
   >{\raggedleft\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.0971}}
   >{\raggedleft\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.0857}}
   >{\raggedleft\arraybackslash}p{(\linewidth - 18\tabcolsep) * \real{0.0857}}@{}}
-\caption{{\label{apptbl-magistro-subsets}}AI \& offshoring OLS
-treatment-effect error (\(\mathrm{MSE}_\beta \times 10^3\)) by country,
-arm, and attribute type}\tabularnewline
+\caption{{\label{apptbl-magistro-subsets}}AI \& offshoring normalized
+part-worth error (\(\mathrm{MSE}_\beta\)) by country, arm, and attribute
+type}\tabularnewline
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
 Trained on
@@ -2262,13 +2382,15 @@ Drones + Electricity & \textbf{0.044} & \textbf{0.037} & \textbf{0.052}
 \end{longtable}
 }
 
-\emph{Note.} Values report \(\mathrm{MSE}_\beta \times 10^3\) on
+\emph{Note.} Values report normalized \(\mathrm{MSE}_\beta\) on
 \texttt{AI\ \&\ offshoring} (Magistro et al. 2026); lower is better.
 Bold marks the lowest value per model and subset. Pooled choice training
-(\texttt{Drones\ +\ Electricity}) improves every country and arm subset
-across all three models, whereas single-dataset training on
-\texttt{Electricity} degrades both US and Canada subsets on
-\texttt{KEV-4B} and \texttt{KEV-9B}.
+(\texttt{Drones\ +\ Electricity}) lowers normalized
+\(\mathrm{MSE}_\beta\) across every country, arm, and attribute subset
+at all three model scales, whereas single-dataset training degrades
+isolated subsets (\texttt{Price} under \texttt{Drones} on
+\texttt{KEV-0.8B} and \texttt{US\ Off.} under \texttt{Electricity} on
+\texttt{KEV-4B}).
 
 
 

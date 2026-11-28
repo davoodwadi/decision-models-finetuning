@@ -245,12 +245,12 @@ Importantly, no target-study data enters @eq-resp-ce, so downstream econometric 
 
 **Econometric evaluation.**
 On a held-out evaluation dataset, we hold $\theta$ fixed and evaluate treatment-effect recovery using ordinary least squares (OLS) regressions defined by the dataset's experimental design (@fig-pipeline, panel d).
-Under randomized conjoint and experimental designs, OLS nonparametrically identifies average marginal component effects without parametric functional-form assumptions [@hainmueller2014causal; @bansak2023using].
+When attributes are randomized independently, additive OLS nonparametrically identifies average marginal component effects without parametric functional-form assumptions [@hainmueller2014causal; @bansak2023using], and the same identification extends to restricted designs once interactions among constrained attributes are included.
 Applying the same linear specification symmetrically to both human responses and model-implied expected outcomes places the human benchmark and synthetic choice data on a common estimator across binary choices, multi-option choices with an outside option, and ordinal ratings.
 Consider each regression $g \in \{1, \dots, G\}$ in the dataset, with full-column-rank design matrix $\mathbf{X}^{(g)}$ and human outcome vector $\mathbf{o}^{(g)}$.
 The matrix $\mathbf{X}^{(g)}$ contains an intercept and $d_g$ treatment or attribute indicators from the experiment design.
 Across our evaluation designs, each entry of the regression outcome $\mathbf{o}^{(g)}$ is a linear function of the choice indicators $y_{t,k}$. 
-It is either a binary indicator $y_{t,k}$ for choosing a given profile or target option (zero across profiles when the outside option is chosen) or the numeric rating $\sum_{k=1}^{K_t} k\,y_{t,k}$ on an ordinal scale.
+It is either a binary indicator $y_{t,k}$ for choosing a given profile or target option (zero across profiles when the outside option is chosen) or the numeric rating $\sum_{k=1}^{K_t} k\,y_{t,k}$ on an ordinal scale, treating adjacent rating categories as equally spaced.
 By linearity of expectation, replacing each realized indicator $y_{t,k}$ with its predicted probability $p_{t,k}(\theta)$ from @eq-model-pmf yields the exact expected outcome vector $\bar{\mathbf{o}}^{(g)}(\theta)$ that would result from averaging over synthetic choices drawn from $\mathbf{p}_t(\theta)$.
 
 Applying the OLS operator $\mathbf{A}^{(g)} = (\mathbf{X}^{(g)\top}\mathbf{X}^{(g)})^{-1}\mathbf{X}^{(g)\top}$ to the human and model-predicted outcome vectors defines the intercepts and slopes:
@@ -274,26 +274,32 @@ Because $\mathbf{X}^{(g)}$ is fixed and OLS is linear in the outcome vector, $\b
 
 [^standard-errors]: Note that @eq-pop-ols evaluates point estimates rather than OLS standard errors, because replacing random choices with expected outcomes removes choice-level variance.
 
-Raw dummy-coded OLS slopes depend on the arbitrary omitted reference level within each attribute [@green1978conjoint; @leeper2020measuring], and part-worth magnitudes across populations or outcome scales are confounded with an overall positive scale factor inversely related to response dispersion [@swait1993role; @louviere2000stated; @train2009discrete].
-To compare structural preferences independently of reference-category coding and outcome units across studies, we normalize the estimated part-worths within each regression $g \in \{1, \dots, G\}$.
-Suppose regression $g$ contains $A_g$ discrete attributes, where attribute $a$ has $L_a$ levels (one omitted reference level fixed at $0$ and $L_a - 1$ non-reference OLS slopes).
-We zero-center the $L_a$ part-worths within each attribute and divide all attributes in regression $g$ jointly by the mean attribute range so that every regression has zero within-attribute sums and unit average attribute range:
+Raw dummy-coded OLS slopes depend on the arbitrary omitted reference level within each attribute [@green1978conjoint; @leeper2020measuring].
+In addition, raw slope magnitudes are not directly comparable across studies because they reflect study-specific outcome units (choice probabilities versus a five-point ordinal rating scale) and task structure (the number of options, baseline choice shares, and any outside option).
+Even within a single study, differences in overall response sharpness between synthetic and human choices approximately stretch or compress all OLS slopes together, analogous to scale differences in discrete-choice models [@swait1993role; @louviere2000stated; @train2009discrete].
+To compare relative preferences independently of reference-category coding, outcome units, and overall response dispersion across studies, we normalize the estimated part-worths within each regression $g \in \{1, \dots, G\}$.
+Suppose regression $g$ contains $A_g$ discrete attributes or treatment factors, where attribute $a \in \{1, \dots, A_g\}$ has $L_{g,a}$ levels and $d_g = \sum_{a=1}^{A_g} (L_{g,a} - 1)$ non-reference OLS slopes.
+For either the human estimates $\hat{\boldsymbol{\beta}}^{(g)}$ or the synthetic estimates $\bar{\boldsymbol{\beta}}^{(g)}(\theta)$, let $u_{a,1}^{(g)} = 0$ denote the omitted reference level of attribute $a$ and let $u_{a,\ell}^{(g)}$ for $\ell \in \{2, \dots, L_{g,a}\}$ denote the corresponding slope entry in $\hat{\boldsymbol{\beta}}^{(g)}$ or $\bar{\boldsymbol{\beta}}^{(g)}(\theta)$.
+We zero-center the $L_{g,a}$ part-worths within each attribute and divide all attributes in regression $g$ jointly by the mean attribute range so that every regression has zero within-attribute sums and unit average attribute range:
 
 $$
 \tilde{u}_{a,\ell}^{(g)} = \frac{u_{a,\ell}^{(g)} - \bar{u}_a^{(g)}}{\frac{1}{A_g} \sum_{a'=1}^{A_g} \left(\max_{\ell'} u_{a',\ell'}^{(g)} - \min_{\ell'} u_{a',\ell'}^{(g)}\right)},
 \qquad
-\bar{u}_a^{(g)} = \frac{1}{L_a} \sum_{\ell=1}^{L_a} u_{a,\ell}^{(g)}.
+\bar{u}_a^{(g)} = \frac{1}{L_{g,a}} \sum_{\ell=1}^{L_{g,a}} u_{a,\ell}^{(g)}.
 $$ {#eq-norm-partworth}
 
-Applying @eq-norm-partworth independently to human estimates and synthetic estimates preserves all within-attribute contrasts, relative attribute importance weights, and trade-off ratios while placing binary choices and five-point ordinal ratings on a common dimensionless scale [@green1978conjoint; @swait1993role].
-Stacking all $P = \sum_{g=1}^G \sum_{a=1}^{A_g} L_a$ normalized part-worth levels yields the human benchmark $\tilde{\boldsymbol{\beta}}^{(g)}$ and synthetic vector $\tilde{\boldsymbol{\beta}}^{(g)}(\theta)$, which we compare via normalized mean squared error [@wang2026large]:
+Applying @eq-norm-partworth independently to $\hat{\boldsymbol{\beta}}^{(g)}$ and $\bar{\boldsymbol{\beta}}^{(g)}(\theta)$ preserves within-attribute contrasts up to a common positive scale factor per regression, leaving relative attribute importance weights and trade-off ratios unchanged while placing binary choices and five-point ordinal ratings on a common dimensionless scale [@green1978conjoint].
+When a regression contains a single treatment factor ($A_g = 1$), @eq-norm-partworth scales the treatment-arm effects to unit total range so that evaluation compares the ordering and relative spacing of the arms.
+Within each regression $g$, stacking the $P_g = \sum_{a=1}^{A_g} L_{g,a}$ normalized part-worth levels yields the human benchmark vector $\tilde{\boldsymbol{\beta}}^{(g)}$ and the synthetic vector $\tilde{\boldsymbol{\beta}}^{(g)}(\theta)$.
+Across all $G$ regressions, totaling $P = \sum_{g=1}^G P_g$ normalized part-worth levels, we compare the two via normalized mean squared error [@wang2026large]:
 
 $$
 \mathrm{MSE}_{\beta}(\theta) = \frac{1}{P} \sum_{g=1}^G \left\lVert \tilde{\boldsymbol{\beta}}^{(g)}(\theta) - \tilde{\boldsymbol{\beta}}^{(g)} \right\rVert_2^2.
 $$ {#eq-eval-mse}
 
 Alongside @eq-eval-mse, we evaluate @eq-resp-ce across all tasks in each dataset to report held-out cross-entropy in nats (@tbl-results-mse).
-Whereas @eq-eval-mse isolates structural preference recovery across relative part-worths, cross-entropy strictly penalizes miscalibration in response sharpness, overall scale, and baseline choice probabilities given $(\mathbf{s}_t, c_t)$ (@eq-ce-kl).
+Because @eq-norm-partworth rescales each regression to unit average range, @eq-eval-mse evaluates relative part-worth patterns regardless of raw effect magnitude.
+Uniformly attenuated or inflated slopes therefore receive no penalty under @eq-eval-mse, whereas cross-entropy strictly penalizes miscalibration in response sharpness and baseline choice probabilities given $(\mathbf{s}_t, c_t)$ (@eq-ce-kl).
 
 # Experimental setup {#sec-setup}
 
@@ -349,8 +355,8 @@ In particular, although the training data contain only binary choices, pooled mo
 ![Normalized part-worth error across datasets and choice-training regimes](manuscript-training-assets/fig-results-overall.png){#fig-results-overall width=100%}
 
 Training on `Electricity` alone or `Drones` alone lowers (or matches) normalized $\mathrm{MSE}_\beta$ across all 24 held-out test cells relative to off-the-shelf models, yet pooling both datasets produces substantially stronger and more consistent transfer overall (@fig-results-overall).
-Pooled training (`Drones + Electricity`) achieves the lowest CE in all 15 model-by-dataset cells and the lowest normalized $\mathrm{MSE}_\beta$ in 9 of 15 cells, including every held-out test dataset on `KEV-0.8B` (for example, cutting `Consumer rights` error from 0.471 to 0.133, compared with 0.272 and 0.299 for single-dataset training).
-At the same time, lower cross-entropy does not guarantee the lowest normalized $\mathrm{MSE}_\beta$: pooled training trails a single-dataset run on normalized $\mathrm{MSE}_\beta$ in 6 of 15 cells despite achieving lower CE (e.g., on `Food labels` for `KEV-9B`, where `Drones` attains 0.003 at CE 0.963 versus 0.016 at CE 0.808 for pooled training), and single-dataset training still degrades isolated attribute subsets on `AI & offshoring` (@apptbl-magistro-subsets).
+Pooled training (`Drones + Electricity`) achieves the lowest CE in all 15 model-by-dataset cells and the lowest normalized $\mathrm{MSE}_\beta$ in 10 of 15 cells, including every held-out test dataset on `KEV-0.8B` (for example, cutting `Consumer rights` error from 0.471 to 0.133, compared with 0.272 and 0.299 for single-dataset training).
+At the same time, lower cross-entropy does not guarantee the lowest normalized $\mathrm{MSE}_\beta$: pooled training trails a single-dataset run on normalized $\mathrm{MSE}_\beta$ in 5 of 15 cells despite achieving lower CE (e.g., on `Food labels` for `KEV-9B`, where `Drones` attains 0.003 at CE 0.963 versus 0.016 at CE 0.808 for pooled training), and single-dataset training still degrades isolated attribute subsets on `AI & offshoring` (@apptbl-magistro-subsets).
 
 Choice training also reduces error more reliably than scaling model parameters.
 Scaling off-the-shelf checkpoints from `KEV-4B` to `KEV-9B` worsens normalized $\mathrm{MSE}_\beta$ on `AI & offshoring` (0.067 to 0.084).
@@ -409,7 +415,7 @@ Also, choice training reduces error more consistently than scaling model paramet
 Because decision models also return exact choice probabilities without Monte Carlo sampling cost, these gains require far less compute than generative LLMs.
 
 Our results also expose a limitation of training on cross-entropy alone.
-Across training regimes, the lowest-CE checkpoint fails to achieve the lowest normalized $\mathrm{MSE}_\beta$ in 6 of 15 model-by-dataset cells, and single-dataset training can still worsen individual attribute subsets while lowering overall cross-entropy.
+Across training regimes, the lowest-CE checkpoint fails to achieve the lowest normalized $\mathrm{MSE}_\beta$ in 5 of 15 model-by-dataset cells, and single-dataset training can still worsen individual attribute subsets while lowering overall cross-entropy.
 Lower cross-entropy therefore does not guarantee the most accurate part-worth recovery.
 One plausible reason is that cross-entropy weights every choice task equally without directly penalizing bias in treatment-versus-control contrasts.
 Because decision models yield exact, differentiable expected OLS slopes (@eq-pop-ols), future research can train jointly on respondent-level cross-entropy and a direct treatment-effect loss.

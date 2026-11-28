@@ -1,0 +1,135 @@
+% Experiment 2 workflow figure, drawn in the style of fig_pipeline_v8 (same style file, panel grammar and colours).
+% Colours: navy = model prediction, dark red = trainable theta, near-black = human data (style_v6.tex).
+% No connectors between panels: flow is carried by panel order, colour and repeated notation.
+% Notation follows experiment-2-design.qmd: S_n = recruited pilot, U_n = unrecruited respondents, hat theta_n = selected
+% checkpoint, tilde beta_rep / tilde beta_human = replacement / human-only normalized part-worths, compared with the
+% full-sample human benchmark tilde beta_full via MSE_beta. Glyph counts, bar lengths and curves are illustrative.
+% Build: pdflatex fig_exp2_pipeline.tex && pdftoppm -png -r 300 -singlefile fig_exp2_pipeline.pdf fig_exp2_pipeline
+\documentclass[tikz,border=2pt]{standalone}
+\input{style_v6}
+\usetikzlibrary{decorations.pathreplacing}
+
+\tikzset{
+  person/.pic={
+    \path[pic actions] (0,0.34) circle (0.075);
+    \path[pic actions] (-0.12,0) -- (-0.12,0.1) arc[start angle=180, end angle=0, radius=0.12] -- (0.12,0) -- cycle;
+  },
+  brace/.style={draw=cline, line width=0.5pt, decorate, decoration={brace, mirror, amplitude=3pt}},
+  cell/.style={box, minimum height=0.8cm},
+}
+
+\begin{document}
+\begin{tikzpicture}
+
+% ---------------------------------------------------------------- frames, titles, subtitles
+\draw[panel] (0,0) rectangle (6.6,-3.3);
+\draw[panel] (6.95,0) rectangle (16.5,-3.3);
+\draw[panel] (0,-3.65) rectangle (9.95,-6.15);
+\draw[panel] (10.3,-3.65) rectangle (16.5,-6.15);
+
+\node[ptitle] (ta) at (0.15,-0.15) {(a) Pilot recruitment};
+\node[ptitle] (tb) at (7.1,-0.15) {(b) Target-study choice training};
+\node[ptitle] (tc) at (0.15,-3.8) {(c) Synthetic replacement};
+\node[ptitle] (td) at (10.45,-3.8) {(d) Sample-size savings};
+\node[note, font=\scriptsize\itshape, anchor=base west] at ($(ta.base east)+(0.35,0)$) {target study};
+\node[note, font=\scriptsize\itshape, anchor=base west] at ($(tb.base east)+(0.35,0)$) {pilot $S_n$};
+\node[note, font=\scriptsize\itshape, anchor=base west] at ($(tc.base east)+(0.35,0)$) {pilot $S_n$ + unrecruited $U_n$};
+\node[note, font=\scriptsize\itshape, anchor=base west] at ($(td.base east)+(0.35,0)$) {vs.\ all $N$ humans};
+
+% ================================================================ (a)
+% N planned respondents: the first n are recruited (dark), the remaining N - n are not (outlined)
+\foreach \i in {0,...,13} {
+  \ifnum\i<3
+    \pic[fill=chuman] at (0.75+0.4*\i,-1.12) {person};
+  \else
+    \pic[draw=cline, fill=white, line width=0.5pt] at (0.75+0.4*\i,-1.12) {person};
+  \fi
+}
+\draw[brace] (0.6,-1.2) -- (1.7,-1.2) node[midway, below=3pt, font=\scriptsize, inner sep=1pt] {$S_n$: $n$ recruited};
+\draw[brace] (1.8,-1.2) -- (6.1,-1.2) node[midway, below=3pt, font=\scriptsize, inner sep=1pt] {$U_n$: $N-n$ unrecruited};
+
+\node[raw, anchor=north, inner sep=3pt] (obs) at (3.35,-1.9) {%
+  \begin{tabular}{@{}l@{\hspace{9pt}}c@{\hspace{9pt}}c@{\hspace{9pt}}c@{}}
+        & Covariates $\mathbf{s}_t$ & Task $c_t$ & Choice $y_{t,k}$ \\ \hline
+  $S_n$ & \checkmark & \checkmark & \checkmark \\
+  $U_n$ & \checkmark & \checkmark & \textcolor{cline}{$\times$} \\
+  \end{tabular}};
+
+% ================================================================ (b)
+% training loop as in Figure 1(c), started from the off-the-shelf model and fed only the pilot's choices;
+% the prior-wave study only selects the checkpoint
+\node[cell, text width=2.3cm] (base) at (8.4,-1.2) {Off-the-shelf\\decision model};
+\node[cell, humanbox, text width=2.3cm] (pilot) at (8.4,-2.55) {Pilot choices\\[-1pt]{\scriptsize $y_{t,k}$ from $S_n$}};
+\node[cell, trainbox, font=\scriptsize, text=ctrain, text width=1.85cm] (upd) at (11.65,-1.2) {update $\theta$};
+\node[cell, text width=1.85cm] (ce) at (11.65,-2.55) {Cross-entropy};
+\node[cell, trainbox, text width=2.3cm] (thn) at (14.9,-1.2) {Trained model\\$\hat{\theta}_n$};
+\node[cell, text width=2.3cm] (prior) at (14.9,-2.55) {Prior-wave study\\[-1pt]{\scriptsize validation}};
+
+\draw[flow] (base) -- (upd) node[midway, above, font=\scriptsize, inner sep=2pt] {init.};
+\draw[flow] (pilot) -- (ce);
+\draw[pred] ($(upd.south)+(-0.35,0)$) -- ($(ce.north)+(-0.35,0)$)
+  node[midway, left, font=\scriptsize, text=cpred, inner sep=2pt] {$p_{t,k}(\theta)$};
+\draw[->, line width=0.8pt, draw=ctrain] ($(ce.north)+(0.35,0)$) -- ($(upd.south)+(0.35,0)$);
+\draw[flow] (upd) -- (thn);
+\draw[flow] (prior) -- (thn)
+  node[midway, left, font=\scriptsize, align=right, inner sep=2pt] {selects\\[-1.5pt]checkpoint};
+
+% ================================================================ (c)
+% the p glyph opens (c): the trained model's predictions fill the unrecruited part of the replacement sample
+\coordinate (gb) at (0.5,-4.95);
+\fill[cpred] (gb) rectangle ($(gb)+(0.18,0.52)$);
+\fill[cpred] ($(gb)+(0.23,0)$) rectangle ($(gb)+(0.41,0.28)$);
+\draw[cline, line width=0.4pt] ($(gb)+(-0.05,0)$) -- ($(gb)+(0.46,0)$);
+\node[font=\scriptsize, text=cpred, anchor=north, inner sep=1.5pt] at ($(gb)+(0.2,0)$) {$p_{t,k}(\hat{\theta}_n)$};
+
+% outcome vectors over the N respondents: U_n part on the left, S_n part on the right (same n humans in both rows)
+\node[note] at (1.65,-4.25) {\textit{Replacement}: $n$ humans $+$ $N-n$ synthetic};
+\fill[cpred]  (1.65,-4.55) rectangle (4.85,-4.9);
+\fill[chuman] (4.85,-4.55) rectangle (5.85,-4.9);
+\node[font=\scriptsize, text=white, inner sep=0pt] at (3.25,-4.725) {$\bar{\mathbf{o}}_{U_n}(\hat{\theta}_n)$};
+\node[font=\scriptsize, text=white, inner sep=0pt] at (5.35,-4.725) {$\mathbf{o}_{S_n}$};
+
+\node[note] at (1.65,-5.1) {\textit{Human-only}: $n$ humans};
+\draw[cframe, line width=0.5pt, dash pattern=on 2pt off 1.5pt] (1.65,-5.4) rectangle (4.85,-5.75);
+\fill[chuman] (4.85,-5.4) rectangle (5.85,-5.75);
+\node[font=\scriptsize, text=white, inner sep=0pt] at (5.35,-5.575) {$\mathbf{o}_{S_n}$};
+
+\draw[pred] ($(gb)+(0.55,0.225)$) -- (1.6,-4.725);
+
+\node[box, text width=1.3cm, minimum height=1.25cm, inner sep=4pt] (ols) at (7.5,-5.15) {OLS on\\$\mathbf{X}^{(g)}$};
+\draw[flow] (5.9,-4.725) -- (ols.west |- 0,-4.725);
+\draw[flow] (5.9,-5.575) -- (ols.west |- 0,-5.575);
+\draw[flow] (ols.east |- 0,-4.725) -- ++(0.35,0)
+  node[right, font=\footnotesize, text=cpred, inner sep=2pt] {$\tilde{\boldsymbol{\beta}}_{\mathrm{rep}}$};
+\draw[flow] (ols.east |- 0,-5.575) -- ++(0.35,0)
+  node[right, font=\footnotesize, text=chuman, inner sep=2pt] {$\tilde{\boldsymbol{\beta}}_{\mathrm{human}}$};
+
+% ================================================================ (d)
+% error of each estimator against the full human sample, as a function of the humans recruited;
+% n_eff is where the human-only curve reaches the replacement error at n (curves are illustrative)
+\begin{scope}[shift={(10.65,-5.72)}]
+  \draw[cline, line width=0.5pt] (0,1.25) -- (0,0) -- (3.5,0);
+  \node[font=\scriptsize, anchor=south west, inner sep=1pt] at (-0.05,1.25) {$\mathrm{MSE}_\beta$};
+  \node[font=\scriptsize, anchor=north east, inner sep=1.5pt] at (3.5,0) {humans recruited};
+
+  \draw[chuman, line width=0.9pt] plot[smooth, tension=0.6] coordinates {(0.12,1.12) (0.5,0.66) (1.15,0.36) (2.1,0.20) (3.4,0.12)};
+  \draw[cpred, line width=0.9pt] plot[smooth, tension=0.6] coordinates {(0.12,0.70) (0.5,0.36) (1.15,0.20) (2.1,0.11) (3.4,0.05)};
+
+  \draw[cline, line width=0.5pt, dash pattern=on 2pt off 1.5pt] (0.5,0.36) -- (1.15,0.36);
+  \draw[cline, line width=0.4pt, dash pattern=on 1.5pt off 1.5pt] (0.5,0.36) -- (0.5,0);
+  \draw[cline, line width=0.4pt, dash pattern=on 1.5pt off 1.5pt] (1.15,0.36) -- (1.15,0);
+  \fill[cpred] (0.5,0.36) circle (1.7pt);
+  \fill[chuman] (1.15,0.36) circle (1.7pt);
+  \node[font=\scriptsize, anchor=north, inner sep=1.5pt] at (0.5,0) {$n$};
+  \node[font=\scriptsize, anchor=north, inner sep=1.5pt] at (1.15,0) {$n_{\mathrm{eff}}$};
+
+  \draw[cpred, line width=0.9pt] (1.85,1.1) -- (2.15,1.1);
+  \node[font=\scriptsize, text=cpred, anchor=west, inner sep=1pt] at (2.2,1.1) {Replacement};
+  \draw[chuman, line width=0.9pt] (1.85,0.85) -- (2.15,0.85);
+  \node[font=\scriptsize, text=chuman, anchor=west, inner sep=1pt] at (2.2,0.85) {Human-only};
+\end{scope}
+
+\node[box, text width=1.4cm, inner sep=4pt] (save) at (15.4,-5.0) {Saving\\[2pt]$\dfrac{n_{\mathrm{eff}} - n}{n_{\mathrm{eff}}}$};
+
+\end{tikzpicture}
+\end{document}

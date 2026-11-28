@@ -368,6 +368,19 @@ choice format.
 
 \section{Methodology}\label{sec-exp2-methodology}
 
+\begin{figure}
+
+\centering{
+
+\includegraphics[width=0.9\linewidth,height=\textheight,keepaspectratio]{diagrams-tikz/fig_exp2_pipeline.png}
+
+}
+
+\caption{\label{fig-exp2-pipeline}Target-study choice training and
+participant replacement with decision models}
+
+\end{figure}%
+
 \textbf{Sequential recruitment and participant replacement.} Consider a
 target choice study with a full sample of \(N\) human respondents, where
 respondent \(i \in \{1, \dots, N\}\) completes \(T_i\) discrete-choice
@@ -383,9 +396,10 @@ tightly coupled across adjacent values of \(n\). The remaining \(N - n\)
 respondents, denoted
 \(U_n^{(r)} = \{1, \dots, N\} \setminus S_n^{(r)}\), represent the
 additional human participants that the researcher seeks to replace with
-the trained decision model. At \(n = 0\), the researcher recruits no
-target-study humans (\(S_0^{(r)} = \emptyset\)) and replaces all \(N\)
-participants with the unmodified off-the-shelf decision model.
+the trained decision model (Figure~\ref{fig-exp2-pipeline}, panel a). At
+\(n = 0\), the researcher recruits no target-study humans
+(\(S_0^{(r)} = \emptyset\)) and replaces all \(N\) participants with the
+unmodified off-the-shelf decision model.
 
 \textbf{Target-study choice training from off-the-shelf models.} At each
 initial sample size \(n > 0\) and seed \(r\), we initialize parameters
@@ -398,7 +412,8 @@ conditional maximum likelihood formulation as Experiment 1 (McFadden
 1972, Train 2009), we update trainable low-rank adaptation (LoRA)
 weights (Hu et al. 2021) on the backbone jointly with the pointer head
 by minimizing respondent-level cross-entropy over the choice tasks
-\(\mathcal{T}(S_n^{(r)})\) belonging to the \(n\) recruited respondents:
+\(\mathcal{T}(S_n^{(r)})\) belonging to the \(n\) recruited respondents
+(Figure~\ref{fig-exp2-pipeline}, panel b):
 \begin{equation}\protect\phantomsection\label{eq-exp2-ce}{
 \mathcal{L}_{\mathrm{CE}}(\theta; S_n^{(r)}) = -\frac{1}{|\mathcal{T}(S_n^{(r)})|} \sum_{t \in \mathcal{T}(S_n^{(r)})} \sum_{k=1}^{K_t} y_{t,k} \log p_{t,k}(\theta).
 }\end{equation}
@@ -448,8 +463,9 @@ adjustment are combined with synthetic data in the final estimation
 rather than discarded. Applying OLS to this combined \(N\)-respondent
 dataset and normalizing via Equation~\ref{eq-exp2-norm} yields the
 replacement estimator
-\(\tilde{\boldsymbol{\beta}}_{\mathrm{rep}}(S_n^{(r)})\). We measure its
-error relative to the full-sample human benchmark
+\(\tilde{\boldsymbol{\beta}}_{\mathrm{rep}}(S_n^{(r)})\)
+(Figure~\ref{fig-exp2-pipeline}, panel c). We measure its error relative
+to the full-sample human benchmark
 \(\tilde{\boldsymbol{\beta}}_{\mathrm{full}}\) via normalized mean
 squared error:
 \begin{equation}\protect\phantomsection\label{eq-exp2-mse}{
@@ -485,8 +501,9 @@ Comparing the mean replacement error curve
 \(\overline{\mathrm{MSE}}_{\beta}^{\mathrm{rep}}(n)\) against the
 human-only OLS curve
 \(\overline{\mathrm{MSE}}_{\beta}^{\mathrm{human}}(m)\) yields two
-managerial quantities. First, the effective human sample size
-\(n_{\mathrm{eff}}(n)\) is the human-only sample size \(m\) satisfying
+managerial quantities (Figure~\ref{fig-exp2-pipeline}, panel d). First,
+the effective human sample size \(n_{\mathrm{eff}}(n)\) is the
+human-only sample size \(m\) satisfying
 \(\overline{\mathrm{MSE}}_{\beta}^{\mathrm{human}}(m) = \overline{\mathrm{MSE}}_{\beta}^{\mathrm{rep}}(n)\).
 Second, following Wang et al. (2026), the percentage saving in human
 sample size is

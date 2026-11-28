@@ -4,7 +4,7 @@
 % Example: Electricity task wu2025:plan_choice:p14_p36_o6, respondent wu2025_54 (code/data/base.py:make_view, include_country=False as in the paper's runs). Tokens: role names from
 % code/kev/kev/model.py:encode. Backbone: Qwen3.5 block (3 Gated DeltaNet + 1 gated attention) repeated L/4 times.
 % Notation follows manuscript-training.qmd: hat beta = OLS on human outcomes, bar beta(theta) = OLS on expected outcomes.
-% Bars and dots are illustrative values. Equation numbers: (2) eq-resp-ce, (3) eq-pop-ols, (4) eq-eval-mse.
+% Bars and dots are illustrative values. Equation numbers: (1) eq-model-pmf, (2) eq-resp-ce, (4) eq-pop-ols, (6) eq-eval-mse.
 % Build: pdflatex fig_pipeline_v8.tex
 \documentclass[tikz,border=2pt]{standalone}
 \input{style_v6}
@@ -170,8 +170,8 @@
 \node[predbox, text width=1.5cm] (ob) at (7.9,-7.2) {$\bar{\mathbf{o}}^{(g)}(\theta)$\\[-1pt]{\scriptsize model}};
 \node[humanbox, text width=1.5cm] (oh) at (7.9,-8.25) {$\mathbf{o}^{(g)}$\\[-1pt]{\scriptsize human}};
 \draw[flow] ($(gb)+(0.55,0.25)$) -- (ob.west |- {$(gb)+(0,0.25)$});
-\node[box, text width=1.65cm, inner sep=4pt, minimum height=1.85cm] (ols) at (10.1,-7.72) {OLS on $\mathbf{X}^{(g)}$\\[2pt]\eqtag{3}};
-\node[box, text width=1.3cm, minimum height=1.85cm] (mse) at (15.52,-7.72) {$\mathrm{MSE}_\beta(\theta)$\\[1pt]\eqtag{4}};
+\node[box, text width=1.65cm, inner sep=4pt, minimum height=1.85cm] (ols) at (10.1,-7.72) {OLS on $\mathbf{X}^{(g)}$\\[2pt]\eqtag{4}};
+\node[box, text width=1.3cm, minimum height=1.85cm] (mse) at (15.52,-7.72) {$\mathrm{MSE}_\beta(\theta)$\\[1pt]\eqtag{6}};
 \draw[flow] (ob.east) -- (ob.east -| ols.west);
 \draw[flow] (oh.east) -- (oh.east -| ols.west);
 

@@ -783,7 +783,9 @@ def _effective_weight(mod, dtype):
             if adapter in mod.lora_A:
                 w = w + mod.get_delta_weight(adapter).to(dtype)
         return w.contiguous()
-    return mod.weight.to(dtype).contiguous()
+    # Detach so the returned Tensor is a distinct object from the nn.Parameter `mod.weight`;
+    # otherwise `_offload_proj` setting `mod.weight.data = empty(0)` wipes this alias in place.
+    return mod.weight.detach().to(dtype).contiguous()
 
 
 def _concat_weights(dtype, *mods):

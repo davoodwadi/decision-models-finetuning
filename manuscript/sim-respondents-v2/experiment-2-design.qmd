@@ -100,17 +100,19 @@ This chronological workflow reflects a practitioner who already holds data from 
 
 # Methodology {#sec-exp2-methodology}
 
+![Target-study choice training and participant replacement with decision models](diagrams-tikz/fig_exp2_pipeline.png){#fig-exp2-pipeline width=90%}
+
 **Sequential recruitment and participant replacement.**
 Consider a target choice study with a full sample of $N$ human respondents, where respondent $i \in \{1, \dots, N\}$ completes $T_i$ discrete-choice tasks and $\tilde{\boldsymbol{\beta}}_{\mathrm{full}}$ denotes the full-sample human benchmark estimated across all $N$ respondents.
 For each random seed $r \in \{1, \dots, R\}$, we draw a nested sequence of initial human samples $S_{n_1}^{(r)} \subset S_{n_2}^{(r)} \subset \dots \subset S_{n_{\max}}^{(r)} \subset \{1, \dots, N\}$ directly from the full respondent pool, where $|S_n^{(r)}| = n$.
 Nesting samples within each seed mirrors sequentially recruiting additional human participants while keeping Monte Carlo variation tightly coupled across adjacent values of $n$.
-The remaining $N - n$ respondents, denoted $U_n^{(r)} = \{1, \dots, N\} \setminus S_n^{(r)}$, represent the additional human participants that the researcher seeks to replace with the trained decision model.
+The remaining $N - n$ respondents, denoted $U_n^{(r)} = \{1, \dots, N\} \setminus S_n^{(r)}$, represent the additional human participants that the researcher seeks to replace with the trained decision model (@fig-exp2-pipeline, panel a).
 At $n = 0$, the researcher recruits no target-study humans ($S_0^{(r)} = \emptyset$) and replaces all $N$ participants with the unmodified off-the-shelf decision model.
 
 **Target-study choice training from off-the-shelf models.**
 At each initial sample size $n > 0$ and seed $r$, we initialize parameters $\theta$ from an off-the-shelf decision model checkpoint [@palmer2026kev] rather than from Experiment 1's previously trained checkpoints.
 Starting from off-the-shelf checkpoints isolates the practical return of target-study choice training for a researcher who does not begin with a pretrained historical choice-training corpus.
-Following the same conditional maximum likelihood formulation as Experiment 1 [@mcfadden1972conditional; @train2009discrete], we update trainable low-rank adaptation (LoRA) weights [@hu2021lora] on the backbone jointly with the pointer head by minimizing respondent-level cross-entropy over the choice tasks $\mathcal{T}(S_n^{(r)})$ belonging to the $n$ recruited respondents:
+Following the same conditional maximum likelihood formulation as Experiment 1 [@mcfadden1972conditional; @train2009discrete], we update trainable low-rank adaptation (LoRA) weights [@hu2021lora] on the backbone jointly with the pointer head by minimizing respondent-level cross-entropy over the choice tasks $\mathcal{T}(S_n^{(r)})$ belonging to the $n$ recruited respondents (@fig-exp2-pipeline, panel b):
 $$
 \mathcal{L}_{\mathrm{CE}}(\theta; S_n^{(r)}) = -\frac{1}{|\mathcal{T}(S_n^{(r)})|} \sum_{t \in \mathcal{T}(S_n^{(r)})} \sum_{k=1}^{K_t} y_{t,k} \log p_{t,k}(\theta).
 $$ {#eq-exp2-ce}
@@ -132,7 +134,7 @@ This normalization maps raw OLS slopes to $P = \sum_{g=1}^G \sum_{a=1}^{A_g} L_a
 
 In the practical replacement workflow, the researcher retains the observed human responses $y_{t,k}$ for the $n$ recruited participants $S_n^{(r)}$ and uses the trained decision model $\hat{\theta}_n^{(r)}$ to predict expected choice outcomes $p_{t,k}(\hat{\theta}_n^{(r)})$ for every task belonging to the remaining $N - n$ unrecruited participants $U_n^{(r)}$.
 Retaining the $n$ real participants alongside the $N - n$ synthetic replacements mirrors standard data-augmentation practice in marketing research [@wang2026large], where human data used for training or adjustment are combined with synthetic data in the final estimation rather than discarded.
-Applying OLS to this combined $N$-respondent dataset and normalizing via @eq-exp2-norm yields the replacement estimator $\tilde{\boldsymbol{\beta}}_{\mathrm{rep}}(S_n^{(r)})$.
+Applying OLS to this combined $N$-respondent dataset and normalizing via @eq-exp2-norm yields the replacement estimator $\tilde{\boldsymbol{\beta}}_{\mathrm{rep}}(S_n^{(r)})$ (@fig-exp2-pipeline, panel c).
 We measure its error relative to the full-sample human benchmark $\tilde{\boldsymbol{\beta}}_{\mathrm{full}}$ via normalized mean squared error:
 $$
 \mathrm{MSE}_{\beta}(\tilde{\boldsymbol{\beta}}) = \frac{1}{P} \left\lVert \tilde{\boldsymbol{\beta}} - \tilde{\boldsymbol{\beta}}_{\mathrm{full}} \right\rVert_2^2.
@@ -144,7 +146,7 @@ Comparing $\tilde{\boldsymbol{\beta}}_{\mathrm{rep}}(S_n^{(r)})$ and $\tilde{\bo
 Under randomized conjoint assignment where the full-sample estimate decomposes approximately as $\hat{\boldsymbol{\beta}}_{\mathrm{full}} \approx w \hat{\boldsymbol{\beta}}_{S_n} + (1 - w)\hat{\boldsymbol{\beta}}_{U_n}$ with $w = n/N$, both discrepancies share the identical $(1 - n/N)$ scaling factor relative to the unrecruited human sample $U_n$: $\hat{\boldsymbol{\beta}}_{\mathrm{human}} - \hat{\boldsymbol{\beta}}_{\mathrm{full}} \approx (1 - n/N)(\hat{\boldsymbol{\beta}}_{S_n} - \hat{\boldsymbol{\beta}}_{U_n})$ and $\hat{\boldsymbol{\beta}}_{\mathrm{rep}} - \hat{\boldsymbol{\beta}}_{\mathrm{full}} \approx (1 - n/N)(\hat{\boldsymbol{\beta}}_{\mathrm{model}, U_n} - \hat{\boldsymbol{\beta}}_{U_n})$.
 To isolate standalone model quality on the unrecruited respondents independently of the $(1 - n/N)$ share, we also compute the pure synthetic estimator $\tilde{\boldsymbol{\beta}}_{\mathrm{model}}(S_n^{(r)})$ estimated solely from model predictions on $U_n^{(r)}$ and evaluated against the human estimates on $U_n^{(r)}$.
 
-Comparing the mean replacement error curve $\overline{\mathrm{MSE}}_{\beta}^{\mathrm{rep}}(n)$ against the human-only OLS curve $\overline{\mathrm{MSE}}_{\beta}^{\mathrm{human}}(m)$ yields two managerial quantities.
+Comparing the mean replacement error curve $\overline{\mathrm{MSE}}_{\beta}^{\mathrm{rep}}(n)$ against the human-only OLS curve $\overline{\mathrm{MSE}}_{\beta}^{\mathrm{human}}(m)$ yields two managerial quantities (@fig-exp2-pipeline, panel d).
 First, the effective human sample size $n_{\mathrm{eff}}(n)$ is the human-only sample size $m$ satisfying $\overline{\mathrm{MSE}}_{\beta}^{\mathrm{human}}(m) = \overline{\mathrm{MSE}}_{\beta}^{\mathrm{rep}}(n)$.
 Second, following @wang2026large, the percentage saving in human sample size is $\big((n_{\mathrm{eff}}(n) - n) / n_{\mathrm{eff}}(n)\big) \times 100\%$, directly measuring the share of human recruitment eliminated by training a decision model on $n$ initial participants to replace the rest of the study.
 
