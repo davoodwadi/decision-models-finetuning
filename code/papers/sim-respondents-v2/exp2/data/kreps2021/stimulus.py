@@ -162,7 +162,7 @@ for e_idx in range(3):
 
 
 def format_profile_description(profile_id: str) -> str:
-    """Format one single-vaccine profile as bullet-free attribute lines in canonical Table 2 order."""
+    """Format one single-vaccine profile as bulleted attribute lines in canonical Table 2 order."""
     if profile_id not in PROFILE_ID_TO_TUPLE:
         raise KeyError(f"Unknown kreps2021 profile_id: {profile_id!r}")
     tup = PROFILE_ID_TO_TUPLE[profile_id]

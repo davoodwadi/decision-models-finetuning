@@ -284,10 +284,11 @@ def build_long_records(long_df, persona_cols, *, include_country, year="long", p
     cols = [country_col, *non_country] if include_country else non_country
 
     records = []
-    for row in long_df.to_dict("records"):
+    for row_idx, row in enumerate(long_df.to_dict("records")):
         personas = {c: row[c] for c in cols if c in row and pd.notna(row[c])}
         opt_descs = option_descs_or_none(row["option_descriptions"]) if has_descs else None
         rec = {
+            "row_idx": int(row_idx),
             "qid": row["qid"],
             "year": row["year"] if has_year else year,
             "v": row["v"],

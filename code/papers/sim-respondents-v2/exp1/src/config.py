@@ -1,0 +1,234 @@
+"""Configuration and canonical 3-regime specifications for Experiment 1 choice training."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+from src.ols import PRIMARY_METRIC_NAMES
+from src.studies import PersonaColsSpec
+
+VALID_LR_SCHEDULES: tuple[str, ...] = ("onecycle", "constant")
+VALID_BEST_MODES: tuple[str, ...] = ("min", "max")
+VALID_SELECTION_METRICS: tuple[str, ...] = PRIMARY_METRIC_NAMES
+
+# OneCycleLR shape (fixed across runs; only peak `lr` varies)
+ONECYCLE_PCT_START = 0.1
+ONECYCLE_DIV_FACTOR = 25.0
+ONECYCLE_FINAL_DIV_FACTOR = 1e4
+
+# Berke et al. (2023) is split into its 4 vendor tasks so every mini-batch is pure-vendor
+BERKE_TASK_PIECES: tuple[str, ...] = (
+    "berke2023/delivery_choice_v0",
+    "berke2023/delivery_choice_v1",
+    "berke2023/delivery_choice_v2",
+    "berke2023/delivery_choice_v3",
+)
+
+REGIME_TRAIN_DATASETS: dict[str, tuple[str, ...]] = {
+    "electricity": ("wu2025",),
+    "drones": BERKE_TASK_PIECES,
+    "drones_electricity": ("wu2025", *BERKE_TASK_PIECES),
+}
+
+REGIME_LABELS: dict[str, str] = {
+    "electricity": "Electricity",
+    "drones": "Drones",
+    "drones_electricity": "Drones + Electricity",
+}
+
+DEFAULT_SAMPLE_SIZE = 40
+DEFAULT_VAL_DATASETS: tuple[str, ...] = ("kriner2026",)
+DEFAULT_EVAL_EVERY = 32
+DEFAULT_BEST_METRIC = "kriner2026/ce"
+
+
+def _normalize_persona_spec(spec: PersonaColsSpec) -> str | list[str]:
+    """Serialize a persona spec (`'all'`, `'core'`, `'none'`, or explicit column sequence) to JSON-ready form."""
+    if isinstance(spec, str):
+        return spec
+    return [str(column_name) for column_name in spec]
+
+
+@dataclass(frozen=True)
+class Exp1TrainConfig:
+    """Validated hyperparameter & regime configuration for one Experiment 1 choice-training run."""
+
+    regime_name: str
+    train_datasets: tuple[str, ...]
+    sample_size_by_dataset: dict[str, int]
+    val_datasets: tuple[str, ...] = DEFAULT_VAL_DATASETS
+    eval_every_by_validator: dict[str, int] | None = None
+    best_metric: str = DEFAULT_BEST_METRIC
+    best_mode: Literal["min", "max"] = "min"
+    persona_cols: PersonaColsSpec | Mapping[str, PersonaColsSpec] = "all"
+    include_country: bool = False
+    epochs: int = 3
+    lr: float = 5e-6
+    lr_schedule: Literal["onecycle", "constant"] = "onecycle"
+    weight_decay: float = 0.01
+    grad_clip: float = 1.0
+    micro_chunk: int = 8
+    gradient_checkpointing: bool = False
+    seed: int = 42
+
+    def __post_init__(self) -> None:
+        if not self.regime_name or not isinstance(self.regime_name, str):
+            raise ValueError(f"regime_name must be a non-empty string, got {self.regime_name!r}")
+        if not self.train_datasets:
+            raise ValueError("train_datasets must be non-empty")
+        if len(set(self.train_datasets)) != len(self.train_datasets):
+            raise ValueError(f"train_datasets contains duplicates: {self.train_datasets}")
+        if set(self.sample_size_by_dataset) != set(self.train_datasets):
+            raise ValueError(
+                f"sample_size_by_dataset keys {sorted(self.sample_size_by_dataset)} != "
+                f"train_datasets {sorted(self.train_datasets)}"
+            )
+        for ds, size in self.sample_size_by_dataset.items():
+            if not isinstance(size, int) or isinstance(size, bool) or size < 1:
+                raise ValueError(f"sample_size_by_dataset[{ds!r}] must be a positive int, got {size!r}")
+
+        if not self.val_datasets:
+            raise ValueError("val_datasets must be non-empty")
+        if len(set(self.val_datasets)) != len(self.val_datasets):
+            raise ValueError(f"val_datasets contains duplicates: {self.val_datasets}")
+
+        if self.eval_every_by_validator is None:
+            object.__setattr__(
+                self, "eval_every_by_validator", {name: DEFAULT_EVAL_EVERY for name in self.val_datasets}
+            )
+        if set(self.eval_every_by_validator) != set(self.val_datasets):
+            raise ValueError(
+                f"eval_every_by_validator keys {sorted(self.eval_every_by_validator)} != "
+                f"val_datasets {sorted(self.val_datasets)}"
+            )
+        for name, interval in self.eval_every_by_validator.items():
+            if not isinstance(interval, int) or isinstance(interval, bool) or interval < 1:
+                raise ValueError(f"eval_every_by_validator[{name!r}] must be a positive int, got {interval!r}")
+
+        # Checkpoint selection must target one validator and one of the 3 primary metrics (ce, beta_mse, norm_beta_mse)
+        if "/" not in self.best_metric:
+            raise ValueError(
+                f"best_metric must have form '<validator>/<metric>' where metric is in {VALID_SELECTION_METRICS}, "
+                f"got {self.best_metric!r}"
+            )
+        val_name, metric_name = self.best_metric.split("/", 1)
+        if val_name not in self.val_datasets:
+            raise ValueError(
+                f"best_metric validator {val_name!r} is not in val_datasets {self.val_datasets}"
+            )
+        if metric_name not in VALID_SELECTION_METRICS:
+            raise ValueError(
+                f"best_metric suffix {metric_name!r} must be one of {VALID_SELECTION_METRICS}"
+            )
+        if self.best_mode not in VALID_BEST_MODES:
+            raise ValueError(f"best_mode must be one of {VALID_BEST_MODES}, got {self.best_mode!r}")
+
+        if not isinstance(self.include_country, bool):
+            raise TypeError(f"include_country must be bool, got {self.include_country!r}")
+        if not isinstance(self.epochs, int) or isinstance(self.epochs, bool) or self.epochs < 1:
+            raise ValueError(f"epochs must be a positive int, got {self.epochs!r}")
+        if self.lr <= 0.0:
+            raise ValueError(f"lr must be positive, got {self.lr!r}")
+        if self.lr_schedule not in VALID_LR_SCHEDULES:
+            raise ValueError(f"lr_schedule must be one of {VALID_LR_SCHEDULES}, got {self.lr_schedule!r}")
+        if self.weight_decay < 0.0:
+            raise ValueError(f"weight_decay must be >= 0, got {self.weight_decay!r}")
+        if self.grad_clip <= 0.0:
+            raise ValueError(f"grad_clip must be positive, got {self.grad_clip!r}")
+        if not isinstance(self.micro_chunk, int) or isinstance(self.micro_chunk, bool) or self.micro_chunk < 1:
+            raise ValueError(f"micro_chunk must be a positive int, got {self.micro_chunk!r}")
+        if not isinstance(self.gradient_checkpointing, bool):
+            raise TypeError(f"gradient_checkpointing must be bool, got {self.gradient_checkpointing!r}")
+        if not isinstance(self.seed, int) or isinstance(self.seed, bool):
+            raise TypeError(f"seed must be int, got {self.seed!r}")
+
+    def persona_spec_for(self, study_name: str) -> PersonaColsSpec:
+        """Return the configured persona regime (`'none'`, `'shared'`, `'all'`, `'core'`, or explicit sequence) for `study_name`."""
+        if isinstance(self.persona_cols, Mapping):
+            if study_name not in self.persona_cols:
+                raise KeyError(
+                    f"Per-study persona_cols dict is missing entry for {study_name!r}; "
+                    f"keys are {sorted(self.persona_cols)}"
+                )
+            return self.persona_cols[study_name]
+        return self.persona_cols
+
+    def as_dict(self) -> dict:
+        if isinstance(self.persona_cols, Mapping):
+            persona_serialized: object = {
+                str(k): _normalize_persona_spec(v) for k, v in sorted(self.persona_cols.items())
+            }
+        else:
+            persona_serialized = _normalize_persona_spec(self.persona_cols)
+        return {
+            "regime_name": self.regime_name,
+            "train_datasets": list(self.train_datasets),
+            "sample_size_by_dataset": dict(self.sample_size_by_dataset),
+            "val_datasets": list(self.val_datasets),
+            "eval_every_by_validator": dict(self.eval_every_by_validator),
+            "best_metric": self.best_metric,
+            "best_mode": self.best_mode,
+            "persona_cols": persona_serialized,
+            "include_country": self.include_country,
+            "epochs": self.epochs,
+            "lr": self.lr,
+            "lr_schedule": self.lr_schedule,
+            "weight_decay": self.weight_decay,
+            "grad_clip": self.grad_clip,
+            "micro_chunk": self.micro_chunk,
+            "gradient_checkpointing": self.gradient_checkpointing,
+            "seed": self.seed,
+        }
+
+
+def build_regime_config(
+    regime_name: str,
+    *,
+    sample_size: int = DEFAULT_SAMPLE_SIZE,
+    val_datasets: Sequence[str] = DEFAULT_VAL_DATASETS,
+    eval_every: int | Mapping[str, int] = DEFAULT_EVAL_EVERY,
+    best_metric: str = DEFAULT_BEST_METRIC,
+    best_mode: Literal["min", "max"] = "min",
+    persona_cols: PersonaColsSpec | Mapping[str, PersonaColsSpec] = "all",
+    include_country: bool = False,
+    epochs: int = 3,
+    lr: float = 5e-6,
+    lr_schedule: Literal["onecycle", "constant"] = "onecycle",
+    weight_decay: float = 0.01,
+    grad_clip: float = 1.0,
+    micro_chunk: int = 8,
+    gradient_checkpointing: bool = False,
+    seed: int = 42,
+) -> Exp1TrainConfig:
+    """Build a validated `Exp1TrainConfig` for one of the 3 paper regimes (`electricity`, `drones`, `drones_electricity`)."""
+    if regime_name not in REGIME_TRAIN_DATASETS:
+        raise KeyError(
+            f"Unknown Experiment 1 regime {regime_name!r}; expected one of {sorted(REGIME_TRAIN_DATASETS)}"
+        )
+    train_datasets = REGIME_TRAIN_DATASETS[regime_name]
+    val_tuple = tuple(val_datasets)
+    if isinstance(eval_every, Mapping):
+        eval_every_map = {str(k): int(v) for k, v in eval_every.items()}
+    else:
+        eval_every_map = {name: int(eval_every) for name in val_tuple}
+    return Exp1TrainConfig(
+        regime_name=regime_name,
+        train_datasets=train_datasets,
+        sample_size_by_dataset={ds: int(sample_size) for ds in train_datasets},
+        val_datasets=val_tuple,
+        eval_every_by_validator=eval_every_map,
+        best_metric=best_metric,
+        best_mode=best_mode,
+        persona_cols=persona_cols,
+        include_country=include_country,
+        epochs=epochs,
+        lr=lr,
+        lr_schedule=lr_schedule,
+        weight_decay=weight_decay,
+        grad_clip=grad_clip,
+        micro_chunk=micro_chunk,
+        gradient_checkpointing=gradient_checkpointing,
+        seed=seed,
+    )

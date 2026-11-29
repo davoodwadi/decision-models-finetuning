@@ -1167,6 +1167,22 @@ def test_shared_prefix_equals_rows(tiny_base, checkpointing, lora):
     assert_shared_prefix_equals_rows(tiny_base, checkpointing, lora, ((5, 3), (17, 4), (1, 2), (40, 1)))
 
 
+def test_shared_prefix_empty_states_equal_rows(tiny_base, monkeypatch):
+    """All-empty states (only the <state> token, len(s) == 1) left-pad to Ls >= 2 so CUDA causal_conv1d_bwd receives
+    8-aligned strides, while matching the row form's logits and gradients in fp32."""
+    import kev.shared_prefix as SP
+    seen_ls = []
+    real_forward = SP._forward
+
+    def spy_forward(base, s_ids, *args):
+        seen_ls.append(int(s_ids.shape[1]))
+        return real_forward(base, s_ids, *args)
+
+    monkeypatch.setattr(SP, "_forward", spy_forward)
+    assert_shared_prefix_equals_rows(tiny_base, True, 4, ((0, 2), (0, 1)))
+    assert seen_ls == [2]
+
+
 @pytest.mark.parametrize("checkpointing", [False, True])
 def test_shared_prefix_unpadded_states_run_without_a_state_mask(tiny_base, checkpointing, monkeypatch):
     """Under SDPA, states of one length (a long record alone in its micro-batch) run causal with no explicit state mask

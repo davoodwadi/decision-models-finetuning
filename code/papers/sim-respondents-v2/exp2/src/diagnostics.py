@@ -1,54 +1,266 @@
-"""Read-only, strictly paired diagnostic tables and plots for inspecting fitted Experiment 2 models.
+"""Read-only, strictly paired tabular diagnostics for inspecting Experiment 2 models.
 
 Every comparison is strictly paired on the exact same fixed `recruited_ids` (`S_n`) and
 `unrecruited_ids` (`U_n`) respondent partition—zero Monte Carlo resampling is mixed into comparisons.
+Plotting and styled display helpers live separately in `src/viz.py`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
 from .ols import (
     DesignBundle,
+    RespondentSplit,
     attach_predictions_df,
     evaluate_split_metrics,
     fit_ols_slopes,
     normalize_partworths,
-    normalized_mse,
-    raw_slope_table,
     task_probs_to_ols_outcomes,
 )
+from .training import summarize_cv_history
 
 
-def style_best_per_row(
-    dataframe: pd.DataFrame,
-    compare_columns: list[str],
-    caption: str,
-    *,
-    lower_is_better: bool = True,
-    fmt: str = "{:.4f}",
-):
-    """Highlight the best cell per row across `compare_columns` in light green."""
-    missing = [col for col in compare_columns if col not in dataframe.columns]
+def summarize_persona_balance(
+    choice_df: pd.DataFrame,
+    recruited_ids: Collection[str],
+    persona_cols: Sequence[str],
+) -> pd.DataFrame:
+    """Measure marginal persona balance of `recruited_ids` vs. the full respondent population.
+
+    Returns one row per attribute in `persona_cols` with:
+      - `attribute`: persona column name
+      - `num_levels`: number of unique levels in the full population (including missing if present)
+      - `covered_levels`: number of levels represented in `recruited_ids`
+      - `tvd`: total variation distance `0.5 * sum_l |p_sample(l) - p_pop(l)|` (0 = exact match)
+      - `max_abs_diff`: largest absolute level-proportion deviation `max_l |p_sample(l) - p_pop(l)|`
+    """
+    cols = [str(c) for c in persona_cols]
+    if not cols:
+        raise ValueError("persona_cols must be non-empty")
+    missing = [c for c in cols if c not in choice_df.columns]
     if missing:
-        raise KeyError(f"compare_columns missing from dataframe: {missing}")
+        raise KeyError(f"persona_cols missing from choice_df: {missing}")
 
-    def _highlight_row(row: pd.Series) -> list[str]:
-        values = row[compare_columns].astype(float)
-        if not values.notna().any():
-            return [""] * len(row)
-        best_col = values.idxmin() if lower_is_better else values.idxmax()
-        return [
-            "background-color: #d4edda; color: #155724; font-weight: bold" if col == best_col else ""
-            for col in row.index
-        ]
+    recruited_set = {str(cid) for cid in recruited_ids}
+    if not recruited_set:
+        raise ValueError("recruited_ids must be non-empty")
 
-    format_map = {col: fmt for col in compare_columns}
-    return dataframe.style.apply(_highlight_row, axis=1).format(format_map, na_rep="-").set_caption(caption)
+    resp_df = choice_df[["CASEID", *cols]].copy()
+    resp_df["CASEID"] = resp_df["CASEID"].astype(str)
+    resp_df = resp_df.drop_duplicates(subset=["CASEID"], keep="first")
+    sample_df = resp_df[resp_df["CASEID"].isin(recruited_set)]
+    if len(sample_df) != len(recruited_set):
+        raise ValueError(
+            f"Found {len(sample_df)} matching respondents for {len(recruited_set)} recruited_ids"
+        )
+
+    rows: list[dict] = []
+    for col in cols:
+        pop_vals = resp_df[col].astype("object").where(resp_df[col].notna(), "__MISSING__").astype(str)
+        sam_vals = sample_df[col].astype("object").where(sample_df[col].notna(), "__MISSING__").astype(str)
+        p_pop = pop_vals.value_counts(normalize=True)
+        p_sam = sam_vals.value_counts(normalize=True).reindex(p_pop.index, fill_value=0.0)
+        diffs = np.abs(p_pop.to_numpy(dtype=np.float64) - p_sam.to_numpy(dtype=np.float64))
+        rows.append(
+            {
+                "attribute": col,
+                "num_levels": int(len(p_pop)),
+                "covered_levels": int((p_sam > 0.0).sum()),
+                "tvd": float(0.5 * diffs.sum()),
+                "max_abs_diff": float(diffs.max()),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def summarize_split_stratification(
+    choice_df: pd.DataFrame,
+    split: RespondentSplit,
+    persona_cols: Sequence[str],
+    *,
+    reference_split: RespondentSplit | None = None,
+) -> pd.DataFrame:
+    """Summarize persona marginal balance (TVD vs. full population) for $S_n$ and every $K$-fold.
+
+    Each fold row reports both the held-out validation fold's TVD and its complementary
+    $(K-1)/K$ training split's TVD against the full population. When `reference_split`
+    (e.g., random sampling on the same seed) is provided, paired baseline columns are included.
+    """
+    cols = list(persona_cols)
+    if not cols:
+        raise ValueError("persona_cols must be non-empty")
+
+    recruited_set = set(split.recruited_ids)
+    sn_bal = summarize_persona_balance(choice_df, recruited_set, cols)
+
+    ref_sn_tvd: float | None = None
+    ref_fold_tvds: list[float] = []
+    ref_train_tvds: list[float] = []
+    if reference_split is not None:
+        if len(reference_split.fold_val_id_sets) != len(split.fold_val_id_sets):
+            raise ValueError(
+                f"reference_split has {len(reference_split.fold_val_id_sets)} folds, "
+                f"expected {len(split.fold_val_id_sets)}"
+            )
+        ref_recruited_set = set(reference_split.recruited_ids)
+        ref_sn_tvd = float(summarize_persona_balance(choice_df, ref_recruited_set, cols)["tvd"].mean())
+        for ref_val_ids in reference_split.fold_val_id_sets:
+            ref_fold_tvds.append(float(summarize_persona_balance(choice_df, ref_val_ids, cols)["tvd"].mean()))
+            ref_train_tvds.append(
+                float(summarize_persona_balance(choice_df, ref_recruited_set - set(ref_val_ids), cols)["tvd"].mean())
+            )
+
+    rows: list[dict] = []
+    sn_row: dict = {
+        "subset": f"S_n (n={len(recruited_set)})",
+        "respondents": len(recruited_set),
+        "mean_tvd": float(sn_bal["tvd"].mean()),
+        "max_tvd": float(sn_bal["tvd"].max()),
+        "levels_covered": f"{int(sn_bal['covered_levels'].sum())}/{int(sn_bal['num_levels'].sum())}",
+        "train_split_mean_tvd": np.nan,
+    }
+    if ref_sn_tvd is not None:
+        sn_row["random_mean_tvd"] = ref_sn_tvd
+        sn_row["random_train_tvd"] = np.nan
+    rows.append(sn_row)
+
+    fold_mean_tvds: list[float] = []
+    fold_max_tvds: list[float] = []
+    train_mean_tvds: list[float] = []
+    for fold_idx, val_ids in enumerate(split.fold_val_id_sets):
+        val_bal = summarize_persona_balance(choice_df, val_ids, cols)
+        train_ids = recruited_set - set(val_ids)
+        train_bal = summarize_persona_balance(choice_df, train_ids, cols)
+        v_mean = float(val_bal["tvd"].mean())
+        v_max = float(val_bal["tvd"].max())
+        t_mean = float(train_bal["tvd"].mean())
+        fold_mean_tvds.append(v_mean)
+        fold_max_tvds.append(v_max)
+        train_mean_tvds.append(t_mean)
+        row: dict = {
+            "subset": f"Fold {fold_idx} (val)",
+            "respondents": len(val_ids),
+            "mean_tvd": v_mean,
+            "max_tvd": v_max,
+            "levels_covered": f"{int(val_bal['covered_levels'].sum())}/{int(val_bal['num_levels'].sum())}",
+            "train_split_mean_tvd": t_mean,
+        }
+        if ref_sn_tvd is not None:
+            row["random_mean_tvd"] = ref_fold_tvds[fold_idx]
+            row["random_train_tvd"] = ref_train_tvds[fold_idx]
+        rows.append(row)
+
+    mean_row: dict = {
+        "subset": "Fold mean",
+        "respondents": float(np.mean([len(v) for v in split.fold_val_id_sets])),
+        "mean_tvd": float(np.mean(fold_mean_tvds)),
+        "max_tvd": float(np.mean(fold_max_tvds)),
+        "levels_covered": "-",
+        "train_split_mean_tvd": float(np.mean(train_mean_tvds)),
+    }
+    if ref_sn_tvd is not None:
+        mean_row["random_mean_tvd"] = float(np.mean(ref_fold_tvds))
+        mean_row["random_train_tvd"] = float(np.mean(ref_train_tvds))
+    rows.append(mean_row)
+    return pd.DataFrame(rows)
+
+
+def summarize_persona_value_distributions(
+    choice_df: pd.DataFrame,
+    split: RespondentSplit,
+    persona_cols: Sequence[str],
+    *,
+    reference_split: RespondentSplit | None = None,
+) -> dict[str, pd.DataFrame]:
+    """Return per-level percentage distributions (%) in population, $S_n$, and every $K$-fold.
+
+    Returns `{attribute: DataFrame}` with columns `pop_%`, `S_n_%`, optional `random_%`,
+    and `fold_0_% .. fold_{K-1}_%` (rows ordered by descending population share).
+    """
+    cols = list(persona_cols)
+    if not cols:
+        raise ValueError("persona_cols must be non-empty")
+    missing = [c for c in cols if c not in choice_df.columns]
+    if missing:
+        raise KeyError(f"persona_cols missing from choice_df: {missing}")
+
+    resp_df = choice_df[["CASEID", *cols]].copy()
+    resp_df["CASEID"] = resp_df["CASEID"].astype(str)
+    resp_df = resp_df.drop_duplicates(subset=["CASEID"], keep="first").set_index("CASEID")
+
+    recruited_ids = list(split.recruited_ids)
+    out: dict[str, pd.DataFrame] = {}
+    for col in cols:
+        vals = resp_df[col].astype("object").where(resp_df[col].notna(), "__MISSING__").astype(str)
+        pop = vals.value_counts(normalize=True)
+        tbl = pd.DataFrame(
+            {
+                "pop_%": pop * 100.0,
+                "S_n_%": vals.loc[recruited_ids].value_counts(normalize=True).reindex(pop.index, fill_value=0.0) * 100.0,
+            }
+        )
+        if reference_split is not None:
+            ref_ids = list(reference_split.recruited_ids)
+            tbl["random_%"] = (
+                vals.loc[ref_ids].value_counts(normalize=True).reindex(pop.index, fill_value=0.0) * 100.0
+            )
+        for fold_idx, val_ids in enumerate(split.fold_val_id_sets):
+            tbl[f"F{fold_idx}_%"] = (
+                vals.loc[list(val_ids)].value_counts(normalize=True).reindex(pop.index, fill_value=0.0) * 100.0
+            )
+        tbl.index.name = col
+        out[col] = tbl
+    return out
+
+
+def cv_history_pivot_table(
+    cv_df: pd.DataFrame,
+    *,
+    include_fold_heldout_ce: bool = False,
+    include_fold_heldout_mse: bool = False,
+    include_fold_heldout_cosine: bool = False,
+    include_fold_full_mse: bool = False,
+) -> pd.DataFrame:
+    """Pivot step-based CV history into a compact step-indexed table (per-fold columns excluded by default)."""
+    pooled_heldout_ce, mean_train_ce, _, _, _ = summarize_cv_history(cv_df)
+    table = pd.DataFrame(index=pooled_heldout_ce.index)
+    table.index.name = "step"
+    table["epoch"] = cv_df.groupby("step", sort=True)["epoch"].mean()
+    if "lr" in cv_df.columns and cv_df["lr"].dropna().nunique() > 1:
+        table["lr"] = cv_df.groupby("step", sort=True)["lr"].mean()
+    if include_fold_heldout_ce:
+        ce_pivot = cv_df.pivot(index="step", columns="fold", values="heldout_ce").sort_index()
+        for fold in ce_pivot.columns:
+            table[f"fold {int(fold)} held-out CE"] = ce_pivot[fold]
+    table["pooled held-out CE"] = pooled_heldout_ce
+    table["mean train CE"] = mean_train_ce
+    if "heldout_cosine" in cv_df.columns:
+        if include_fold_heldout_cosine:
+            ho_cos_pivot = cv_df.pivot(index="step", columns="fold", values="heldout_cosine").sort_index()
+            for fold in ho_cos_pivot.columns:
+                table[f"fold {int(fold)} held-out cosine"] = ho_cos_pivot[fold]
+        table["mean fold held-out cosine"] = cv_df.groupby("step", sort=True)["heldout_cosine"].mean()
+    if "heldout_mse" in cv_df.columns:
+        if include_fold_heldout_mse:
+            ho_mse_pivot = cv_df.pivot(index="step", columns="fold", values="heldout_mse").sort_index()
+            for fold in ho_mse_pivot.columns:
+                table[f"fold {int(fold)} held-out MSE"] = ho_mse_pivot[fold]
+        table["mean fold held-out MSE"] = cv_df.groupby("step", sort=True)["heldout_mse"].mean()
+    if "full_sample_mse" in cv_df.columns:
+        if include_fold_full_mse:
+            mse_pivot = cv_df.pivot(index="step", columns="fold", values="full_sample_mse").sort_index()
+            for fold in mse_pivot.columns:
+                table[f"fold {int(fold)} full MSE"] = mse_pivot[fold]
+        table["mean fold full MSE"] = cv_df.groupby("step", sort=True)["full_sample_mse"].mean()
+    if "pooled_full_sample_mse" in cv_df.columns:
+        table["pooled full MSE"] = cv_df.groupby("step", sort=True)["pooled_full_sample_mse"].first()
+    if "step_sec" in cv_df.columns:
+        table["step_sec"] = cv_df.groupby("step", sort=True)["step_sec"].first()
+    return table
 
 
 def compare_regimes_table(
@@ -65,6 +277,121 @@ def compare_regimes_table(
     for regime_name, task_probs in probs_by_regime.items():
         metrics = evaluate_split_metrics(design, choice_df, recruited_ids, task_probs)
         rows.append({"regime": regime_name, **metrics})
+    return pd.DataFrame(rows)
+
+
+def build_single_run_comparison_table(
+    design: DesignBundle,
+    choice_df: pd.DataFrame,
+    recruited_ids: Collection[str],
+    *,
+    off_the_shelf_probs: np.ndarray,
+    fold_probs: np.ndarray,
+    pooled_probs: np.ndarray,
+    retrained_probs: np.ndarray,
+    best_step: int,
+    best_epoch: float,
+    refit_steps: int | None = None,
+    refit_steps_mode: str = "raw_steps",
+    step0_label: str = "Off-the-shelf (step 0)",
+) -> pd.DataFrame:
+    """Compare S_n humans, off-the-shelf, each fold at `best_step`, pooled ensemble, and retrained model.
+
+    Columns report strictly paired errors on the same `(S_n, U_n)` split:
+      - `full_sample_mse`: model-only OLS across all N respondents vs. full human benchmark
+        (for `S_n humans only`, equals `human_only_mse` vs. full human benchmark).
+      - `hybrid_mse`: real humans on `S_n` + synthetic choice data on `U_n` vs. full human benchmark.
+      - `unseen_un_mse`: part-worth MSE vs. unseen `U_n` humans (`human_vs_unrecruited_mse` for `S_n`).
+      - `unseen_un_ce_nats`: mean choice cross-entropy (nats) on unseen `U_n` tasks.
+    """
+    fold_arr = np.asarray(fold_probs, dtype=np.float64)
+    if fold_arr.ndim != 3 or fold_arr.shape[1:] != (len(choice_df), design.num_options):
+        raise ValueError(
+            f"Expected fold_probs shape (K, {len(choice_df)}, {design.num_options}), got {fold_arr.shape}"
+        )
+
+    actual_refit_steps = int(best_step if refit_steps is None else refit_steps)
+    ots_m = evaluate_split_metrics(design, choice_df, recruited_ids, off_the_shelf_probs)
+    pooled_m = evaluate_split_metrics(design, choice_df, recruited_ids, pooled_probs)
+    retrained_m = evaluate_split_metrics(design, choice_df, recruited_ids, retrained_probs)
+    fold_metrics = [
+        evaluate_split_metrics(design, choice_df, recruited_ids, fold_arr[k])
+        for k in range(fold_arr.shape[0])
+    ]
+
+    step_tag = f"step {best_step}, {best_epoch:.2f} ep"
+    rows: list[dict] = [
+        {
+            "estimate": "S_n humans only",
+            "kind": "human",
+            "full_sample_mse": ots_m["human_only_mse"],
+            "hybrid_mse": ots_m["human_only_mse"],
+            "unseen_un_mse": ots_m["human_vs_unrecruited_mse"],
+            "unseen_un_ce_nats": float("nan"),
+        },
+        {
+            "estimate": step0_label,
+            "kind": "off_the_shelf",
+            "full_sample_mse": ots_m["full_model_mse"],
+            "hybrid_mse": ots_m["hybrid_mse"],
+            "unseen_un_mse": ots_m["heldout_model_mse"],
+            "unseen_un_ce_nats": ots_m["heldout_model_ce_nats"],
+        },
+    ]
+
+    for fold_idx, fm in enumerate(fold_metrics):
+        rows.append(
+            {
+                "estimate": f"Fold {fold_idx} ({step_tag})",
+                "kind": "fold",
+                "full_sample_mse": fm["full_model_mse"],
+                "hybrid_mse": fm["hybrid_mse"],
+                "unseen_un_mse": fm["heldout_model_mse"],
+                "unseen_un_ce_nats": fm["heldout_model_ce_nats"],
+            }
+        )
+
+    metric_keys = (
+        ("full_sample_mse", "full_model_mse"),
+        ("hybrid_mse", "hybrid_mse"),
+        ("unseen_un_mse", "heldout_model_mse"),
+        ("unseen_un_ce_nats", "heldout_model_ce_nats"),
+    )
+    ddof = 1 if len(fold_metrics) > 1 else 0
+    rows.append(
+        {
+            "estimate": f"Fold mean (step {best_step})",
+            "kind": "fold_mean",
+            **{col: float(np.mean([fm[src_key] for fm in fold_metrics])) for col, src_key in metric_keys},
+        }
+    )
+    rows.append(
+        {
+            "estimate": f"Fold SD (step {best_step})",
+            "kind": "fold_sd",
+            **{col: float(np.std([fm[src_key] for fm in fold_metrics], ddof=ddof)) for col, src_key in metric_keys},
+        }
+    )
+    rows.append(
+        {
+            "estimate": f"Pooled K-fold ensemble ({step_tag})",
+            "kind": "pooled",
+            "full_sample_mse": pooled_m["full_model_mse"],
+            "hybrid_mse": pooled_m["hybrid_mse"],
+            "unseen_un_mse": pooled_m["heldout_model_mse"],
+            "unseen_un_ce_nats": pooled_m["heldout_model_ce_nats"],
+        }
+    )
+    rows.append(
+        {
+            "estimate": f"Retrained on full S_n (step {actual_refit_steps}, {refit_steps_mode})",
+            "kind": "retrained",
+            "full_sample_mse": retrained_m["full_model_mse"],
+            "hybrid_mse": retrained_m["hybrid_mse"],
+            "unseen_un_mse": retrained_m["heldout_model_mse"],
+            "unseen_un_ce_nats": retrained_m["heldout_model_ce_nats"],
+        }
+    )
     return pd.DataFrame(rows)
 
 
@@ -128,7 +455,7 @@ def compare_calibration_table(
     unrecruited_ids: Collection[str],
     probs_by_regime: dict[str, np.ndarray],
 ) -> pd.DataFrame:
-    """Inspect out-of-sample (`U_n`) predicted probability calibration, spread, sharpness, and accuracy."""
+    """Inspect out-of-sample (`U_n`) predicted probability spread, sharpness, accuracy, and CE."""
     unrecruited_set = {str(rid) for rid in unrecruited_ids}
     unrecruited_mask = choice_df["CASEID"].astype(str).isin(unrecruited_set).to_numpy()
     if not unrecruited_mask.any():
@@ -157,161 +484,3 @@ def compare_calibration_table(
             }
         )
     return pd.DataFrame(rows)
-
-
-def plot_partworth_comparison(
-    design: DesignBundle,
-    probs_by_regime: dict[str, np.ndarray],
-    *,
-    recruited_ids: Collection[str] | None = None,
-    normalize: bool = True,
-    title: str = "Vaccines 2021 part-worth comparison",
-) -> plt.Figure:
-    """Plot full human benchmark, optional recruited-human OLS, and model regimes across all attribute levels."""
-    table_df = compare_partworths_table(
-        design, probs_by_regime, normalize=normalize, recruited_ids=recruited_ids
-    )
-    human_vec = table_df["human_full_benchmark"].to_numpy()
-    y_positions = np.arange(len(table_df))
-
-    fig, ax = plt.subplots(figsize=(10.5, 6.5))
-    ax.axvline(0.0, color="lightgray", linewidth=1, zorder=1)
-    ax.scatter(human_vec, y_positions, color="black", s=75, zorder=6, label="Human full benchmark (N=1,096)")
-
-    if "recruited_humans" in table_df.columns:
-        rec_vec = table_df["recruited_humans"].to_numpy()
-        rec_mse = normalized_mse(rec_vec, human_vec)
-        ax.scatter(
-            rec_vec,
-            y_positions,
-            color="dimgray",
-            marker="o",
-            facecolors="none",
-            linewidths=1.5,
-            s=75,
-            zorder=5,
-            label=f"Recruited humans only (n={len(recruited_ids)}, MSE={rec_mse:.4f})",
-        )
-
-    markers = ("x", "s", "D", "^", "v", "P")
-    colors = ("tab:red", "tab:blue", "tab:purple", "tab:green", "tab:orange", "tab:brown")
-    for idx, regime_name in enumerate(probs_by_regime):
-        vec = table_df[regime_name].to_numpy()
-        mse = normalized_mse(vec, human_vec)
-        ax.scatter(
-            vec,
-            y_positions,
-            color=colors[idx % len(colors)],
-            marker=markers[idx % len(markers)],
-            s=60,
-            alpha=0.88,
-            zorder=4,
-            label=f"{regime_name} (MSE={mse:.4f})",
-        )
-
-    ax.set_yticks(y_positions)
-    ax.set_yticklabels(table_df["level"])
-    ax.invert_yaxis()
-    ax.set_xlabel("Option A normalized part-worth" if normalize else "Raw OLS slope (probability points)")
-    ax.set_title(title)
-    ax.legend(loc="lower right")
-    ax.grid(axis="x", alpha=0.3)
-    plt.tight_layout()
-    return fig
-
-
-def plot_probability_distributions(
-    choice_df: pd.DataFrame,
-    unrecruited_ids: Collection[str],
-    probs_by_regime: dict[str, np.ndarray],
-    *,
-    title: str = "Predicted P(choose vaccine) distribution on unseen respondents (U_n)",
-) -> plt.Figure:
-    """Plot histograms of predicted choice probabilities on unseen respondents `U_n` for each regime."""
-    unrecruited_set = {str(rid) for rid in unrecruited_ids}
-    unrecruited_mask = choice_df["CASEID"].astype(str).isin(unrecruited_set).to_numpy()
-    human_rate = float(np.stack(choice_df.loc[unrecruited_mask, "one_hot"].to_numpy())[:, 0].mean())
-
-    num_regimes = len(probs_by_regime)
-    fig, axes = plt.subplots(1, num_regimes, figsize=(4.5 * num_regimes, 3.6), sharey=True)
-    if num_regimes == 1:
-        axes = [axes]
-
-    bins = np.linspace(0.0, 1.0, 26)
-    for ax, (regime_name, task_probs) in zip(axes, probs_by_regime.items(), strict=True):
-        p_choose = np.asarray(task_probs, dtype=np.float64)[unrecruited_mask, 0]
-        ax.hist(p_choose, bins=bins, color="tab:blue", alpha=0.75, edgecolor="white")
-        ax.axvline(human_rate, color="black", linestyle="--", label=f"Human rate ({human_rate:.2f})")
-        ax.axvline(float(p_choose.mean()), color="tab:red", linestyle=":", label=f"Model mean ({p_choose.mean():.2f})")
-        ax.set_xlim(0.0, 1.0)
-        ax.set_xlabel("Predicted P(choose vaccine)")
-        ax.set_title(regime_name)
-        ax.legend(fontsize=8)
-        ax.grid(alpha=0.3)
-    axes[0].set_ylabel("Unseen tasks count")
-    fig.suptitle(title, y=1.02)
-    plt.tight_layout()
-    return fig
-
-
-def plot_sweep_learning_curves(sweep_summary_df: pd.DataFrame) -> plt.Figure:
-    """Plot strictly paired 2x2 learning curves across `n` (no Monte Carlo curve mixed in)."""
-    ns = sweep_summary_df["n"].to_numpy()
-    fig, axes = plt.subplots(2, 2, figsize=(13, 9))
-
-    # Top-left: Hybrid MSE vs. paired Human-only MSE (exact same n respondents)
-    ax = axes[0, 0]
-    ax.plot(ns, sweep_summary_df["human_only_mse"], color="black", linestyle="--", marker="o", label="Human only (same n respondents)")
-    ax.plot(ns, sweep_summary_df["off_the_shelf_hybrid_mse"], color="tab:red", marker="x", label="Off-the-shelf")
-    ax.plot(ns, sweep_summary_df["ensemble_hybrid_mse"], color="tab:blue", marker="s", label="Sync-Best Ensemble")
-    ax.plot(ns, sweep_summary_df["refit_hybrid_mse"], color="tab:purple", marker="D", label="Single Refit")
-    ax.set_xscale("log")
-    ax.set_yscale("log")
-    ax.set_xlabel("Recruited human respondents (n)")
-    ax.set_ylabel("Hybrid MSE (log scale)")
-    ax.set_title("1. Hybrid MSE vs. Human-only MSE (paired on exact same n)")
-    ax.legend()
-    ax.grid(alpha=0.3)
-
-    # Top-right: Held-out Model MSE on unseen U_n
-    ax = axes[0, 1]
-    ax.plot(ns, sweep_summary_df["human_only_mse"], color="black", linestyle="--", marker="o", alpha=0.5, label="Human only (same n)")
-    ax.plot(ns, sweep_summary_df["off_the_shelf_heldout_model_mse"], color="tab:red", marker="x", label="Off-the-shelf")
-    ax.plot(ns, sweep_summary_df["ensemble_heldout_model_mse"], color="tab:blue", marker="s", label="Sync-Best Ensemble")
-    ax.plot(ns, sweep_summary_df["refit_heldout_model_mse"], color="tab:purple", marker="D", label="Single Refit")
-    ax.set_xscale("log")
-    ax.set_yscale("log")
-    ax.set_xlabel("Recruited human respondents (n)")
-    ax.set_ylabel("Held-out Model MSE on U_n (log scale)")
-    ax.set_title("2. Out-of-sample synthetic part-worth recovery (U_n)")
-    ax.legend()
-    ax.grid(alpha=0.3)
-
-    # Bottom-left: Held-out Model CE (nats) on unseen U_n
-    ax = axes[1, 0]
-    ax.axhline(np.log(2.0), color="gray", linestyle=":", label="Random binary (0.693 nats)")
-    ax.plot(ns, sweep_summary_df["off_the_shelf_heldout_model_ce_nats"], color="tab:red", marker="x", label="Off-the-shelf")
-    ax.plot(ns, sweep_summary_df["ensemble_heldout_model_ce_nats"], color="tab:blue", marker="s", label="Sync-Best Ensemble")
-    ax.plot(ns, sweep_summary_df["refit_heldout_model_ce_nats"], color="tab:purple", marker="D", label="Single Refit")
-    ax.set_xscale("log")
-    ax.set_xlabel("Recruited human respondents (n)")
-    ax.set_ylabel("Cross-entropy on U_n (nats)")
-    ax.set_title("3. Out-of-sample choice probability calibration (U_n)")
-    ax.legend()
-    ax.grid(alpha=0.3)
-
-    # Bottom-right: In-sample (S_n) vs. out-of-sample (U_n) model MSE for Ensemble & Refit
-    ax = axes[1, 1]
-    ax.plot(ns, sweep_summary_df["ensemble_recruited_model_mse"], color="tab:blue", linestyle="--", marker="o", alpha=0.7, label="Ensemble in-sample (S_n)")
-    ax.plot(ns, sweep_summary_df["ensemble_heldout_model_mse"], color="tab:blue", marker="s", label="Ensemble held-out (U_n)")
-    ax.plot(ns, sweep_summary_df["refit_recruited_model_mse"], color="tab:purple", linestyle="--", marker="o", alpha=0.7, label="Refit in-sample (S_n)")
-    ax.plot(ns, sweep_summary_df["refit_heldout_model_mse"], color="tab:purple", marker="D", label="Refit held-out (U_n)")
-    ax.set_xscale("log")
-    ax.set_xlabel("Recruited human respondents (n)")
-    ax.set_ylabel("Model part-worth MSE")
-    ax.set_title("4. In-sample (S_n) vs. out-of-sample (U_n) gap")
-    ax.legend()
-    ax.grid(alpha=0.3)
-
-    plt.tight_layout()
-    return fig

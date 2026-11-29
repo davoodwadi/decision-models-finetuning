@@ -1,0 +1,1 @@
+1. Currently, our stratification is post hoc and done on persona attributes that are now known before running the pilot (trump_approval, etc.). We should create another stratification strategy that uses an approach similar to how actual researchers do stratification, using known persona attributes like gender, income, etc.  

@@ -82,7 +82,10 @@ def branch_hidden(lm, splits, pad_id, device):
     base = lm.get_base_model() if hasattr(lm, "get_base_model") else lm
     owner = [b for b, (_, _, rows) in enumerate(splits) for _ in rows]
     branches = [r for _, _, rows in splits for r in rows]
-    Ls, Lb = max(len(s) for s, _, _ in splits), max(len(r["ids"]) for r in branches)
+    # causal_conv1d_bwd (channel-last) requires dout.stride(2) % 8 == 0; when every state is empty (Ls == 1, just the
+    # <state> token), PyTorch assigns unit stride 1 to the size-1 sequence axis and the CUDA backward kernel raises.
+    # Left-padding to Ls >= 2 adds one zeroed pad slot (s_real=False) without changing any real state or branch output.
+    Ls, Lb = max(2, max(len(s) for s, _, _ in splits)), max(len(r["ids"]) for r in branches)
     s_ids = torch.full((len(splits), Ls), pad_id, device=device); s_pos = torch.zeros_like(s_ids); s_real = torch.zeros_like(s_ids, dtype=torch.bool)
     for b, (ids, pos, _) in enumerate(splits):   # left-padded
         s_ids[b, Ls - len(ids):] = torch.tensor(ids, device=device); s_pos[b, Ls - len(ids):] = torch.tensor(pos, device=device); s_real[b, Ls - len(ids):] = True

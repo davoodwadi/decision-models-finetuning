@@ -85,7 +85,7 @@ def load_or_compute_probs(
     """Load a cached 2D float64 probability matrix or compute and store it atomically.
 
     Args:
-        name: Human-readable prefix for the cache filename (e.g., `"vaccines_2020_epoch0"`).
+        name: Human-readable prefix for the cache filename (e.g., `"vaccines_2021_epoch0"`).
         cache_key: Explicit JSON-serializable dict uniquely identifying the computation.
         compute_fn: Zero-argument callable returning a finite 2D array of shape `(num_tasks, num_options)`.
         cache_dir: Directory where `.npy` and `.meta.json` files are written.
@@ -138,7 +138,7 @@ def load_or_compute_df(
     """Load a cached pandas DataFrame (`.parquet`) or compute and store it atomically.
 
     Args:
-        name: Human-readable prefix for the cache filename (e.g., `"human_baseline_curve_2021"`).
+        name: Human-readable prefix for the cache filename (e.g., `"paired_metrics_2021"`).
         cache_key: Explicit JSON-serializable dict uniquely identifying the computation.
         compute_fn: Zero-argument callable returning a `pandas.DataFrame`.
         cache_dir: Directory where `.parquet` and `.meta.json` files are written.
@@ -176,35 +176,20 @@ def load_or_compute_df(
 
 
 # ---------------------------------------------------------------------------
-# Atomic persistence & per-component reuse for synchronized K-fold runs
+# Exact-match atomic persistence for single-n epoch-based K-fold runs
 # ---------------------------------------------------------------------------
 
 DEFAULT_RUNS_DIR = EXP2_DIR / "runs"
-DEFAULT_SYNC_KFOLD_STORE = DEFAULT_RUNS_DIR / "sync_kfold"
+DEFAULT_SINGLE_N_STORE = DEFAULT_RUNS_DIR / "single_n"
 
-# Fields that must match verbatim for an existing synchronized K-fold Part A to be reused
-KFOLD_MATCH_FIELDS: tuple[str, ...] = (
-    "mode",
-    "vaccines_2021_task",
-    "include_country",
-    "persona_cols_2021",
-    "seed",
-    "num_recruited",
-    "n_folds",
-    "kev_base_checkpoint",
-    "lora_rank",
-    "weights_dtype",
-    "head_temperature",
-    "learning_rate",
-    "weight_decay",
-    "batch_size",
-    "micro_batch_size",
-    "grad_clip_norm",
-    "train_shuffle_seed",
-    "eval_every_steps",
-    "vaccines_2021_parquet_sha256",
-    "persona_spec_sha256",
-)
+
+def checkpoint_slug(checkpoint: str) -> str:
+    """Turn a HuggingFace checkpoint spec like `'jaredpalmer/kev-0.8b@bf75a6a...'` into `'kev-0.8b'`."""
+    base = checkpoint.split("@", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+    slug = "".join(ch if (ch.isalnum() or ch in "._-") else "_" for ch in base).strip("._-")
+    if not slug:
+        raise ValueError(f"Could not derive a filesystem slug from checkpoint {checkpoint!r}")
+    return slug
 
 
 def dict_hash8(payload: dict) -> str:
@@ -238,184 +223,387 @@ def save_csv_atomic(dataframe: pd.DataFrame, path: Path) -> None:
     os.replace(tmp_path, path)
 
 
-def canonical_kfold_dir(
-    kfold_identity: dict,
+def _run_model_slug(run_config: dict) -> str:
+    """Derive a filesystem-safe model slug from `kev_base_checkpoint` and optional `init_model_slug`."""
+    base_slug = checkpoint_slug(str(run_config["kev_base_checkpoint"]))
+    init_slug = run_config.get("init_model_slug")
+    if init_slug is None or not str(init_slug).strip():
+        return base_slug
+    clean_init = "".join(ch if (ch.isalnum() or ch in "._-") else "_" for ch in str(init_slug)).strip("._-")
+    if not clean_init:
+        raise ValueError(f"Invalid init_model_slug: {init_slug!r}")
+    return f"{base_slug}_{clean_init}"
+
+
+def single_n_run_dir(
+    run_config: dict,
     *,
-    store_dir: Path = DEFAULT_SYNC_KFOLD_STORE,
+    store_dir: Path = DEFAULT_SINGLE_N_STORE,
 ) -> Path:
-    """Build the content-addressed directory name for one `(n, seed, k, lora_rank, lr, hash8)` entry."""
-    kfold_hash = dict_hash8(kfold_identity)
-    return store_dir / (
-        f"n{kfold_identity['num_recruited']}_seed{kfold_identity['seed']}_"
-        f"k{kfold_identity['n_folds']}_r{kfold_identity['lora_rank']}_"
-        f"lr{kfold_identity['learning_rate']:.0e}_{kfold_hash}"
+    """Build a readable, collision-proof run directory keyed by the exact `run_config`."""
+    required = (
+        "kev_base_checkpoint",
+        "n_recruited",
+        "seed",
+        "n_folds",
+        "lora_rank",
+        "learning_rate",
+        "max_epochs",
+        "eval_every_steps",
+    )
+    missing = [field for field in required if field not in run_config]
+    if missing:
+        raise KeyError(f"run_config is missing required directory-naming fields: {missing}")
+
+    slug = _run_model_slug(run_config)
+    cfg_hash = dict_hash8(run_config)
+    max_ep = run_config["max_epochs"]
+    max_ep_str = str(int(max_ep)) if float(max_ep).is_integer() else f"{float(max_ep):g}"
+    sampling = str(run_config.get("sampling", "random"))
+    sampling_tag = (
+        ""
+        if sampling == "random"
+        else f"_{''.join(ch if (ch.isalnum() or ch in '._-') else '-' for ch in sampling)}"
+    )
+    selection_metric = str(run_config.get("selection_metric", "pooled_heldout_ce"))
+    selection_tag = (
+        ""
+        if selection_metric == "pooled_heldout_ce"
+        else f"_{''.join(ch if (ch.isalnum() or ch in '._-') else '-' for ch in selection_metric)}"
+    )
+    lr_schedule = str(run_config.get("lr_schedule", "constant"))
+    lr_schedule_tag = (
+        ""
+        if lr_schedule == "constant"
+        else f"_{''.join(ch if (ch.isalnum() or ch in '._-') else '-' for ch in lr_schedule)}"
+    )
+    group_t = int(run_config.get("group_tasks_per_respondent", 1))
+    group_tag = "" if group_t == 1 else f"_grp{group_t}"
+    full_mse_tag = "_fullmse" if run_config.get("track_full_sample_mse_every_eval") else ""
+    dataset = str(run_config.get("dataset", "vaccines_2021"))
+    if dataset == "vaccines_2021":
+        dataset_prefix = ""
+    else:
+        clean_ds = "".join(ch if (ch.isalnum() or ch in "._-") else "-" for ch in dataset)
+        persona_regime = run_config.get("persona_regime")
+        if persona_regime is not None and str(persona_regime).strip():
+            clean_pr = "".join(ch if (ch.isalnum() or ch in "._-") else "-" for ch in str(persona_regime))
+            dataset_prefix = f"{clean_ds}_{clean_pr}_"
+        else:
+            dataset_prefix = f"{clean_ds}_p{len(run_config.get('persona_cols', ()))}_"
+    return Path(store_dir) / (
+        f"{dataset_prefix}{slug}_n{int(run_config['n_recruited'])}_seed{int(run_config['seed'])}_"
+        f"k{int(run_config['n_folds'])}_r{int(run_config['lora_rank'])}_"
+        f"lr{float(run_config['learning_rate']):.0e}_e{max_ep_str}_"
+        f"ev{int(run_config['eval_every_steps'])}{sampling_tag}{selection_tag}{lr_schedule_tag}{group_tag}{full_mse_tag}_{cfg_hash}"
     )
 
 
-def load_reusable_kfold_part_a(
-    kfold_identity: dict,
+def load_saved_run(
+    run_dir: Path,
     *,
-    expected_num_tasks: int,
-    target_max_steps: int,
-    canonical_dir: Path,
-    legacy_runs_dir: Path | None = DEFAULT_RUNS_DIR,
+    expected_config: dict | None = None,
+    expected_num_tasks: int | None = None,
+    expected_num_options: int | None = None,
 ) -> dict | None:
-    """Load reusable synchronized K-fold Part A (`ensemble_probs`, `best_oof_step`, `pooled_df`) if compatible.
+    """Load a finished run from `run_dir` (`trained_probs.npy` written last), failing fast on mismatch.
 
-    Checks `canonical_dir` first, then any compatible `04-train-sync-kfold-*` run under `legacy_runs_dir`.
-    Returns `None` if no matching completed entry exists.
+    Returns `None` when `trained_probs.npy` does not exist yet. Raises `FileNotFoundError` if any
+    companion artifact (`config.json`, `cv_history.csv`, `fold_probs.npy`, `pooled_probs.npy`) is
+    missing, or `ValueError` on config mismatch or corrupt array shapes.
     """
-    missing_fields = [f for f in KFOLD_MATCH_FIELDS if f not in kfold_identity]
-    if missing_fields:
-        raise KeyError(f"kfold_identity is missing required fields: {missing_fields}")
-
-    candidate_dirs = [canonical_dir]
-    if legacy_runs_dir is not None and legacy_runs_dir.is_dir():
-        pattern = (
-            f"04-train-sync-kfold-*_seed{kfold_identity['seed']}_"
-            f"n{kfold_identity['num_recruited']}_k{kfold_identity['n_folds']}_*"
-        )
-        candidate_dirs.extend(sorted([p for p in legacy_runs_dir.glob(pattern) if p.is_dir()], reverse=True))
-
-    for cand_dir in candidate_dirs:
-        cfg_path = cand_dir / "config.json"
-        hist_path = cand_dir / "pooled_history.csv"
-        probs_path = (
-            cand_dir / "ensemble_sync_best_probs.npy"
-            if (cand_dir / "ensemble_sync_best_probs.npy").is_file()
-            else cand_dir / "ensemble_sync_best_probs_2021.npy"
-        )
-        if not (cfg_path.is_file() and hist_path.is_file() and probs_path.is_file()):
-            continue
-
-        stored_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        if any(field not in stored_cfg or stored_cfg[field] != kfold_identity[field] for field in KFOLD_MATCH_FIELDS):
-            continue
-
-        pooled_df = pd.read_csv(hist_path)
-        if len(pooled_df) < 2 or "pooled_oof_val_ce" not in pooled_df.columns:
-            continue
-
-        best_row = pooled_df.loc[pooled_df["pooled_oof_val_ce"].idxmin()]
-        best_oof_step = int(best_row["optimizer_steps"])
-        best_oof_val_ce = float(best_row["pooled_oof_val_ce"])
-        last_step = int(pooled_df["optimizer_steps"].max())
-
-        # Require either an interior minimum (curve rose after t*) or completion of target_max_steps
-        if best_oof_step >= last_step and last_step < target_max_steps:
-            continue
-
-        with probs_path.open("rb") as handle:
-            ensemble_probs = np.load(handle, allow_pickle=False).astype(np.float64, copy=False)
-        if ensemble_probs.shape != (expected_num_tasks, 2) or not np.all(np.isfinite(ensemble_probs)):
-            raise ValueError(f"Corrupt cached ensemble probabilities in {probs_path}: shape={ensemble_probs.shape}")
-
-        return {
-            "ensemble_probs": ensemble_probs,
-            "best_oof_step": best_oof_step,
-            "best_oof_val_ce": best_oof_val_ce,
-            "last_step": last_step,
-            "pooled_df": pooled_df,
-            "source_dir": cand_dir,
-        }
-    return None
-
-
-def save_kfold_part_a(
-    canonical_dir: Path,
-    kfold_identity: dict,
-    *,
-    pooled_df: pd.DataFrame,
-    ensemble_probs: np.ndarray,
-    best_oof_step: int,
-    best_oof_val_ce: float,
-    last_step: int,
-    extra_config: dict | None = None,
-) -> None:
-    """Persist Part A artifacts (`pooled_history.csv`, `ensemble_sync_best_probs.npy`, `config.json`) atomically."""
-    save_csv_atomic(pooled_df, canonical_dir / "pooled_history.csv")
-    save_npy_atomic(ensemble_probs, canonical_dir / "ensemble_sync_best_probs.npy")
-    config_payload = {
-        **kfold_identity,
-        "best_oof_step": int(best_oof_step),
-        "best_oof_val_ce": float(best_oof_val_ce),
-        "last_step": int(last_step),
-        **(extra_config or {}),
-    }
-    save_json_atomic(config_payload, canonical_dir / "config.json")
-
-
-def load_reusable_refit_part_b(
-    canonical_dir: Path,
-    expected_refit_identity: dict,
-    *,
-    expected_num_tasks: int,
-) -> np.ndarray | None:
-    """Load cached Part B (`refit_best_probs.npy`) if `refit_meta.json` matches `expected_refit_identity`."""
-    meta_path = canonical_dir / "refit_meta.json"
-    probs_path = canonical_dir / "refit_best_probs.npy"
-    if not (meta_path.is_file() and probs_path.is_file()):
+    run_dir = Path(run_dir)
+    probs_path = run_dir / "trained_probs.npy"
+    if not probs_path.is_file():
         return None
 
-    stored_meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    if stored_meta["refit_identity"] != expected_refit_identity:
-        return None
+    cfg_path = run_dir / "config.json"
+    cv_path = run_dir / "cv_history.csv"
+    fold_probs_path = run_dir / "fold_probs.npy"
+    pooled_probs_path = run_dir / "pooled_probs.npy"
+    missing_files = [
+        p.name for p in (cfg_path, cv_path, fold_probs_path, pooled_probs_path) if not p.is_file()
+    ]
+    if missing_files:
+        raise FileNotFoundError(
+            f"Incomplete or outdated run directory {run_dir}: missing {missing_files}; set RETRAIN = True"
+        )
 
+    saved_config = json.loads(cfg_path.read_text(encoding="utf-8"))
+    if expected_config is not None:
+        normalized_expected = json.loads(json.dumps(expected_config, sort_keys=True))
+        if saved_config != normalized_expected:
+            raise ValueError(
+                f"{run_dir} was trained with a different design; set RETRAIN = True or change the design"
+            )
+
+    cv_df = pd.read_csv(cv_path)
+    required_cv_cols = {"fold", "step", "epoch", "train_ce", "heldout_ce", "heldout_tasks"}
+    missing_cv_cols = required_cv_cols - set(cv_df.columns)
+    if missing_cv_cols:
+        raise ValueError(
+            f"Outdated or corrupt cv_history.csv in {run_dir}: missing columns {sorted(missing_cv_cols)}; "
+            "set RETRAIN = True"
+        )
     with probs_path.open("rb") as handle:
-        refit_probs = np.load(handle, allow_pickle=False).astype(np.float64, copy=False)
-    if refit_probs.shape != (expected_num_tasks, 2) or not np.all(np.isfinite(refit_probs)):
-        raise ValueError(f"Corrupt cached refit probabilities in {probs_path}: shape={refit_probs.shape}")
-    return refit_probs
+        trained_probs = np.load(handle, allow_pickle=False).astype(np.float64, copy=False)
+    with fold_probs_path.open("rb") as handle:
+        fold_probs = np.load(handle, allow_pickle=False).astype(np.float64, copy=False)
+    with pooled_probs_path.open("rb") as handle:
+        pooled_probs = np.load(handle, allow_pickle=False).astype(np.float64, copy=False)
+
+    num_folds = int(saved_config["n_folds"])
+    if trained_probs.ndim != 2 or trained_probs.shape[1] < 2 or not np.all(np.isfinite(trained_probs)):
+        raise ValueError(f"Corrupt trained_probs.npy in {probs_path}: shape={trained_probs.shape}")
+    num_tasks, num_options = int(trained_probs.shape[0]), int(trained_probs.shape[1])
+    if expected_num_tasks is not None and num_tasks != expected_num_tasks:
+        raise ValueError(
+            f"trained_probs.npy in {probs_path} has {num_tasks} rows, expected {expected_num_tasks}"
+        )
+    if expected_num_options is not None and num_options != expected_num_options:
+        raise ValueError(
+            f"trained_probs.npy in {probs_path} has {num_options} options, expected {expected_num_options}"
+        )
+    if fold_probs.shape != (num_folds, num_tasks, num_options) or not np.all(np.isfinite(fold_probs)):
+        raise ValueError(
+            f"Corrupt fold_probs.npy in {fold_probs_path}: shape={fold_probs.shape}, "
+            f"expected {(num_folds, num_tasks, num_options)}"
+        )
+    if pooled_probs.shape != (num_tasks, num_options) or not np.all(np.isfinite(pooled_probs)):
+        raise ValueError(
+            f"Corrupt pooled_probs.npy in {pooled_probs_path}: shape={pooled_probs.shape}, "
+            f"expected {(num_tasks, num_options)}"
+        )
+
+    return {
+        "run_dir": run_dir,
+        "config": saved_config,
+        "cv_df": cv_df,
+        "fold_probs": fold_probs,
+        "pooled_probs": pooled_probs,
+        "trained_probs": trained_probs,
+    }
 
 
-def save_refit_part_b(
-    canonical_dir: Path,
-    refit_identity: dict,
-    refit_probs: np.ndarray,
+def save_run_artifacts(
+    run_dir: Path,
+    run_config: dict,
+    cv_df: pd.DataFrame,
+    trained_probs: np.ndarray,
     *,
-    completed_at: str,
+    fold_probs: np.ndarray,
+    pooled_probs: np.ndarray,
 ) -> None:
-    """Persist Part B artifacts (`refit_best_probs.npy`, `refit_meta.json`) atomically."""
-    save_npy_atomic(refit_probs, canonical_dir / "refit_best_probs.npy")
-    save_json_atomic(
-        {"refit_identity": refit_identity, "completed_at": completed_at},
-        canonical_dir / "refit_meta.json",
+    """Persist run config, CV history, fold/pooled/retrained probabilities atomically (`trained_probs.npy` last)."""
+    run_dir = Path(run_dir)
+    trained_arr = np.asarray(trained_probs, dtype=np.float64)
+    fold_arr = np.asarray(fold_probs, dtype=np.float64)
+    pooled_arr = np.asarray(pooled_probs, dtype=np.float64)
+
+    num_folds = int(run_config["n_folds"])
+    if trained_arr.ndim != 2 or trained_arr.shape[1] < 2 or not np.all(np.isfinite(trained_arr)):
+        raise ValueError(
+            f"trained_probs must be finite with shape (num_tasks, num_options>=2), got {trained_arr.shape}"
+        )
+    num_tasks, num_options = int(trained_arr.shape[0]), int(trained_arr.shape[1])
+    if fold_arr.shape != (num_folds, num_tasks, num_options) or not np.all(np.isfinite(fold_arr)):
+        raise ValueError(
+            f"fold_probs must be finite with shape {(num_folds, num_tasks, num_options)}, got {fold_arr.shape}"
+        )
+    if pooled_arr.shape != (num_tasks, num_options) or not np.all(np.isfinite(pooled_arr)):
+        raise ValueError(
+            f"pooled_probs must be finite with shape {(num_tasks, num_options)}, got {pooled_arr.shape}"
+        )
+    if not np.allclose(pooled_arr, fold_arr.mean(axis=0), atol=1e-12, rtol=0.0):
+        raise ValueError("pooled_probs does not match fold_probs.mean(axis=0)")
+
+    save_json_atomic(run_config, run_dir / "config.json")
+    save_csv_atomic(cv_df, run_dir / "cv_history.csv")
+    save_npy_atomic(fold_arr, run_dir / "fold_probs.npy")
+    save_npy_atomic(pooled_arr, run_dir / "pooled_probs.npy")
+    save_npy_atomic(trained_arr, run_dir / "trained_probs.npy")
+
+
+def load_matching_epoch0_probs(
+    run_cfg: dict,
+    *,
+    expected_num_tasks: int | None = None,
+    expected_num_options: int | None = None,
+    cache_dir: Path = DEFAULT_EVAL_CACHE_DIR,
+) -> tuple[np.ndarray, Path]:
+    """Load the exact cached step-0 probabilities matching a saved run's `config.json`.
+
+    Supports both `vaccines_2021` (default when `'dataset'` is omitted) and `vaccines_2020`.
+    Fails fast if any identity field is missing from `run_cfg`, if the content-addressed `.npy`
+    file is absent, or if its `.meta.json` sidecar does not match verbatim.
+    """
+    dataset = str(run_cfg.get("dataset", "vaccines_2021"))
+    if dataset == "vaccines_2021":
+        task_field = "vaccines_2021_task"
+        sha_field = "vaccines_2021_parquet_sha256"
+        cache_prefix = "vaccines_2021_epoch0"
+    elif dataset == "vaccines_2020":
+        task_field = "vaccines_2020_task"
+        sha_field = "vaccines_2020_parquet_sha256"
+        cache_prefix = "vaccines_2020_epoch0"
+    else:
+        raise ValueError(f"Unsupported dataset in run_cfg: {dataset!r}")
+
+    required_fields = (
+        "kev_base_checkpoint",
+        "weights_dtype",
+        "head_temperature",
+        task_field,
+        "include_country",
+        "persona_cols",
+        sha_field,
+        "persona_spec_sha256",
+    )
+    missing = [field for field in required_fields if field not in run_cfg]
+    if missing:
+        raise KeyError(f"run_cfg is missing required off-the-shelf identity fields: {missing}")
+
+    expected_key = {
+        "checkpoint": run_cfg["kev_base_checkpoint"],
+        "weights_dtype": run_cfg["weights_dtype"],
+        "head_temperature": float(run_cfg["head_temperature"]),
+        "task": run_cfg[task_field],
+        "include_country": bool(run_cfg["include_country"]),
+        "persona_cols": list(run_cfg["persona_cols"]),
+        "parquet_sha256": run_cfg[sha_field],
+        "persona_spec_sha256": run_cfg["persona_spec_sha256"],
+    }
+    if dataset != "vaccines_2021":
+        expected_key["dataset"] = dataset
+    if run_cfg.get("init_weights_sha256") is not None:
+        if "lora_rank" not in run_cfg:
+            raise KeyError("run_cfg with init_weights_sha256 must also include 'lora_rank'")
+        expected_key["init_weights_sha256"] = str(run_cfg["init_weights_sha256"])
+        expected_key["lora_rank"] = int(run_cfg["lora_rank"])
+    normalized_key, digest = _normalize_cache_key(expected_key)
+    artifact_path = Path(cache_dir) / f"{cache_prefix}_{digest}.npy"
+    meta_path = Path(cache_dir) / f"{cache_prefix}_{digest}.meta.json"
+    if not artifact_path.is_file():
+        raise FileNotFoundError(
+            f"No cached step-0 probabilities found for dataset={dataset!r}, checkpoint={expected_key['checkpoint']!r} "
+            f"(expected {artifact_path})"
+        )
+
+    _verify_stored_key(meta_path, normalized_key)
+    with artifact_path.open("rb") as handle:
+        probabilities = np.load(handle, allow_pickle=False).astype(np.float64, copy=False)
+    if probabilities.ndim != 2 or not np.all(np.isfinite(probabilities)):
+        raise ValueError(f"Corrupt cached step-0 probabilities in {artifact_path}: shape={probabilities.shape}")
+    if expected_num_tasks is not None and probabilities.shape[0] != expected_num_tasks:
+        raise ValueError(
+            f"Cached step-0 probabilities in {artifact_path} have {probabilities.shape[0]} rows, "
+            f"expected {expected_num_tasks}"
+        )
+    if expected_num_options is not None and probabilities.shape[1] != expected_num_options:
+        raise ValueError(
+            f"Cached step-0 probabilities in {artifact_path} have {probabilities.shape[1]} options, "
+            f"expected {expected_num_options}"
+        )
+    return probabilities, artifact_path
+
+
+def load_matching_epoch0_2021_probs(
+    run_cfg: dict,
+    *,
+    expected_num_tasks: int | None = None,
+    cache_dir: Path = DEFAULT_EVAL_CACHE_DIR,
+) -> tuple[np.ndarray, Path]:
+    """Backward-compatible wrapper loading cached step-0 probabilities matching `run_cfg`."""
+    return load_matching_epoch0_probs(
+        run_cfg,
+        expected_num_tasks=expected_num_tasks,
+        cache_dir=cache_dir,
     )
 
 
-def list_saved_sync_kfold_runs(store_dir: Path = DEFAULT_SYNC_KFOLD_STORE) -> pd.DataFrame:
-    """Return an inspectable index DataFrame of all completed runs stored under `exp2/runs/sync_kfold/`."""
+def list_saved_runs(store_dir: Path = DEFAULT_SINGLE_N_STORE) -> pd.DataFrame:
+    """Return an inspectable index DataFrame of all completed runs stored under `exp2/runs/single_n/`."""
+    store_dir = Path(store_dir)
     if not store_dir.is_dir():
         return pd.DataFrame()
 
     rows: list[dict] = []
     for run_dir in sorted(store_dir.iterdir()):
         cfg_path = run_dir / "config.json"
-        if not run_dir.is_dir() or not cfg_path.is_file():
+        cv_path = run_dir / "cv_history.csv"
+        fold_probs_path = run_dir / "fold_probs.npy"
+        pooled_probs_path = run_dir / "pooled_probs.npy"
+        probs_path = run_dir / "trained_probs.npy"
+        if not (
+            run_dir.is_dir()
+            and cfg_path.is_file()
+            and cv_path.is_file()
+            and fold_probs_path.is_file()
+            and pooled_probs_path.is_file()
+            and probs_path.is_file()
+        ):
             continue
+
         cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        refit_meta_path = run_dir / "refit_meta.json"
-        refit_steps = (
-            int(json.loads(refit_meta_path.read_text(encoding="utf-8"))["refit_identity"]["refit_steps"])
-            if refit_meta_path.is_file()
-            else None
-        )
+        cv_df = pd.read_csv(cv_path)
+        if not {"fold", "step", "epoch", "heldout_ce", "heldout_tasks"}.issubset(cv_df.columns):
+            continue
+        nll_sum = cv_df["heldout_ce"].astype(float) * cv_df["heldout_tasks"].astype(float)
+        totals = pd.DataFrame(
+            {"step": cv_df["step"], "nll_sum": nll_sum, "tasks": cv_df["heldout_tasks"].astype(float)}
+        ).groupby("step", sort=True)[["nll_sum", "tasks"]].sum()
+        pooled_ce = totals["nll_sum"] / totals["tasks"]
+        selection_metric = str(cfg.get("selection_metric", "pooled_heldout_ce"))
+        if selection_metric == "pooled_heldout_ce":
+            best_step = int(pooled_ce.idxmin())
+        elif selection_metric == "mean_fold_heldout_mse" and "heldout_mse" in cv_df.columns:
+            best_step = int(cv_df.groupby("step", sort=True)["heldout_mse"].mean().idxmin())
+        elif selection_metric == "mean_fold_heldout_cosine" and "heldout_cosine" in cv_df.columns:
+            best_step = int(cv_df.groupby("step", sort=True)["heldout_cosine"].mean().idxmax())
+        else:
+            raise ValueError(
+                f"Cannot compute best_step for selection_metric={selection_metric!r} in {run_dir}"
+            )
+        best_epoch = float(cv_df.loc[cv_df["step"] == best_step, "epoch"].mean())
+
         rows.append(
             {
-                "n": int(cfg["num_recruited"]),
+                "model_slug": _run_model_slug(cfg),
+                "kev_base_checkpoint": str(cfg["kev_base_checkpoint"]),
+                "n": int(cfg["n_recruited"]),
                 "seed": int(cfg["seed"]),
+                "sampling": str(cfg.get("sampling", "random")),
+                "group_tasks_per_respondent": int(cfg.get("group_tasks_per_respondent", 1)),
+                "selection_metric": selection_metric,
                 "n_folds": int(cfg["n_folds"]),
                 "lora_rank": int(cfg["lora_rank"]),
                 "learning_rate": float(cfg["learning_rate"]),
-                "best_oof_step": int(cfg["best_oof_step"]),
-                "last_step": int(cfg["last_step"]),
-                "refit_steps": refit_steps,
-                "best_oof_val_ce": float(cfg["best_oof_val_ce"]),
-                "has_ensemble_probs": (run_dir / "ensemble_sync_best_probs.npy").is_file(),
-                "has_refit_probs": (run_dir / "refit_best_probs.npy").is_file(),
+                "max_epochs": float(cfg["max_epochs"]),
+                "eval_every_steps": int(cfg["eval_every_steps"]),
+                "refit_steps_mode": str(cfg["refit_steps_mode"]),
+                "best_step": best_step,
+                "best_epoch": best_epoch,
+                "best_pooled_heldout_ce": float(pooled_ce.loc[best_step]),
+                "has_final_model": (run_dir / "final_model").is_dir(),
                 "run_dir": str(run_dir),
             }
         )
     if not rows:
         return pd.DataFrame()
-    return pd.DataFrame(rows).sort_values(["seed", "n"]).reset_index(drop=True)
+    return (
+        pd.DataFrame(rows)
+        .sort_values(
+            [
+                "model_slug",
+                "seed",
+                "n_folds",
+                "lora_rank",
+                "learning_rate",
+                "max_epochs",
+                "eval_every_steps",
+                "refit_steps_mode",
+                "n",
+            ]
+        )
+        .reset_index(drop=True)
+    )

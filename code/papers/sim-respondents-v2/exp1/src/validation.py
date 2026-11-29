@@ -1,0 +1,446 @@
+"""Population validation and held-out test evaluation computing `ce`, `beta_mse`, and `norm_beta_mse`.
+
+Two validators share the exact same `.validate(model, progress_bar) -> (metrics, beta_df, norm_pw_df)` interface:
+  - `PopulationValidator` (`"fused"`): merges LoRA weights, runs fused Qwen3.5 kernels + CUDA graphs over
+    state-grouped respondents (fast GPU inference).
+  - `TrainingPathValidator` (`"training_path"`): runs the unmerged training forward pass in eval mode on CPU or CUDA
+    (useful for CPU unit tests, parity verification, or debugging).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+import contextlib
+from pathlib import Path
+import sys
+import time
+
+import numpy as np
+import pandas as pd
+import torch
+
+import data.base
+import data.persona_spec
+import kev.cuda_graphs
+import kev.fused_qwen35
+import kev.shared_prefix
+from data.base import (
+    EVAL_GRAPH_LIMITS,
+    _validate_graph_limits,
+    build_long_records,
+    fused_eval_context,
+    group_eval_views,
+    group_records_by_state,
+    make_view,
+    predict_probs_grouped,
+)
+from data.persona_spec import DEFAULT_SPEC_PATH
+
+import src.items
+import src.ols
+import src.studies
+from src.batching import split_into_chunks
+from src.cache import dataframe_fingerprint, file_sha256, load_or_compute, source_fingerprint
+from src.display import HtmlProgress, NullProgress, PROGRESS_INTERVAL_SEC
+from src.model_state import free_gpu, reset_trainable
+from src.ols import (
+    METRIC_NAMES,
+    build_population_eval,
+    evaluate_predictions,
+    iter_respondents,
+)
+from src.studies import Study
+
+THIS_MODULE = sys.modules[__name__]
+FORWARD_MODULES = (kev.shared_prefix, kev.fused_qwen35, kev.cuda_graphs)
+
+
+def sync_device(device: str) -> None:
+    """Synchronize CUDA kernels for accurate wall-clock timing; no-op on CPU."""
+    if device == "cuda":
+        torch.cuda.synchronize()
+    elif device != "cpu":
+        raise ValueError(f"Unsupported device {device!r}; expected 'cuda' or 'cpu'")
+
+
+def model_device_str(model) -> str:
+    """Return the device type (`'cuda'` or `'cpu'`) hosting the model's trainable parameters."""
+    trainable_params = list(model.trainable_parameters())
+    if not trainable_params:
+        raise ValueError("Model has zero trainable parameters")
+    return trainable_params[0].device.type
+
+
+def forward_chunk_logits(model, chunk: list[dict], device: str) -> torch.Tensor:
+    """Run KEV shared-prefix forward on one micro-chunk and return flat float64 option logits."""
+    encoded_batch = [item["enc"] for item in chunk]
+
+    # Run forward in bf16 on CUDA (matching KEV training precision) and upcast option logits to float64 for loss
+    if device == "cuda":
+        autocast_context = torch.autocast("cuda", dtype=torch.bfloat16)
+    elif device == "cpu":
+        autocast_context = contextlib.nullcontext()
+    else:
+        raise ValueError(f"Unsupported device {device!r}; expected 'cuda' or 'cpu'")
+    with autocast_context:
+        logits_per_item = model.forward(encoded_batch, shared_prefix=True)
+
+    if len(logits_per_item) != len(chunk):
+        raise ValueError(f"model.forward returned {len(logits_per_item)} items, expected {len(chunk)}")
+
+    # Verify per-question option counts match each item's OLS coding before flattening
+    flat_logit_parts: list[torch.Tensor] = []
+    for item, item_logits in zip(chunk, logits_per_item, strict=True):
+        observed_option_counts = [int(question_logits.shape[0]) for question_logits in item_logits]
+        if observed_option_counts != item["num_options"]:
+            raise ValueError(
+                f"{item['caseid']}: logits option counts {observed_option_counts} != expected {item['num_options']}"
+            )
+        for question_logits in item_logits:
+            flat_logit_parts.append(question_logits.to(dtype=torch.float64))
+    return torch.cat(flat_logit_parts, dim=0)
+
+
+def check_training_mode_restored(model, was_training: bool) -> None:
+    """Assert that validation left `model.training` and trainable parameter flags untouched."""
+    if model.training != was_training:
+        raise AssertionError(f"Expected model.training={was_training} after validation, got {model.training}")
+    if any((not param.requires_grad) or param.numel() == 0 for param in model.trainable_parameters()):
+        raise AssertionError("Trainable parameters were not cleanly restored after validation")
+
+
+def _forward_modules() -> tuple:
+    """Return KEV forward/inference modules whose source code is hashed into step-0 cache keys."""
+    return FORWARD_MODULES
+
+
+class PopulationValidator:
+    """Fused GPU validation of one dataset: state-grouped inference + all 3 evaluation metrics."""
+
+    KIND = "fused"
+
+    def __init__(
+        self,
+        study: Study,
+        choice_df: pd.DataFrame,
+        specs: Mapping,
+        *,
+        persona_cols: Sequence[str],
+        include_country: bool = False,
+        max_questions: int = 1024,
+        max_chars: int = 1_000_000,
+        graph_limits: Mapping[str, int] = EVAL_GRAPH_LIMITS,
+    ) -> None:
+        for budget_name, budget in (("max_questions", max_questions), ("max_chars", max_chars)):
+            if not isinstance(budget, int) or isinstance(budget, bool) or budget < 1:
+                raise ValueError(f"{budget_name} must be a positive integer, got {budget!r}")
+        _validate_graph_limits(graph_limits)
+
+        prep_start_time = time.perf_counter()
+        self.name = study.name
+        self.study = study
+        self.persona_cols = tuple(persona_cols)
+        self.include_country = bool(include_country)
+        self.choice_fingerprint = dataframe_fingerprint(choice_df)
+        self.max_questions = max_questions
+        self.max_chars = max_chars
+        self.graph_limits = dict(graph_limits)
+
+        # 1. Pack all choice records that share the same rendered persona state for shared-prefix fused eval
+        long_records = build_long_records(
+            choice_df,
+            persona_cols=list(self.persona_cols),
+            include_country=self.include_country,
+            year=study.name,
+        )
+        self.bundle = group_records_by_state(
+            long_records, view_fn=make_view, name=f"{self.name}_validation", valid=True
+        )
+
+        # 2. Extract and validate each record's one-hot human choice index (used for cross-entropy)
+        self.human_choices: list[int] = []
+        for record_index, record in enumerate(self.bundle["records"]):
+            human_distribution = [float(value) for value in record["human_dist"]]
+            if sorted(human_distribution) != [0.0] * (len(human_distribution) - 1) + [1.0]:
+                raise ValueError(
+                    f"{self.name} record {record_index}: expected one-hot human choice, got {human_distribution}"
+                )
+            self.human_choices.append(human_distribution.index(1.0))
+
+        # 3. Precompute linear OLS operators and record-to-option positions once up front
+        self.eval_ops = build_population_eval(study, choice_df, specs, self.bundle["records"])
+        self.prep_sec = time.perf_counter() - prep_start_time
+
+    def describe(self) -> dict:
+        """Return a flat summary dictionary describing this validator's size, batching, and prep time."""
+        return {
+            "validator": self.name,
+            "kind": self.KIND,
+            "tasks": len(self.bundle["records"]),
+            "packed_persona_states": len(self.bundle["packed_views"]),
+            "persona_cols": len(self.persona_cols),
+            "include_country": self.include_country,
+            "regressions": ", ".join(self.eval_ops["specs"]),
+            "max_questions": self.max_questions,
+            "max_chars": self.max_chars,
+            "graph_limits": ", ".join(f"{name}={value}" for name, value in self.graph_limits.items()),
+            "prep_sec": round(self.prep_sec, 3),
+        }
+
+    @torch.no_grad()
+    def validate(
+        self,
+        model,
+        progress_bar: HtmlProgress | NullProgress | None = None,
+    ) -> tuple[dict[str, float], pd.DataFrame, pd.DataFrame]:
+        """Run fused state-grouped inference and return `(metrics, raw_betas_df, normalized_partworths_df)`."""
+        active_bar = progress_bar if progress_bar is not None else NullProgress()
+        num_batches = len(
+            group_eval_views(
+                self.bundle["packed_views"], max_questions=self.max_questions, max_chars=self.max_chars
+            )
+        )
+        active_bar.set_description(f"validating {self.name} (fused)")
+        active_bar.reset(total=num_batches)
+
+        def on_batch_done(_done: int, total_batches: int) -> None:
+            if total_batches != num_batches:
+                raise ValueError(f"{self.name}: inference made {total_batches} batches, expected {num_batches}")
+            active_bar.update(1)
+
+        # Merge LoRA adapters inside fused_eval_context, evaluate all packed states, then restore training state
+        torch.cuda.synchronize()
+        eval_start_time = time.perf_counter()
+        was_training = model.training
+        model.eval()
+        free_gpu()
+        try:
+            with torch.autocast("cuda", dtype=torch.bfloat16), fused_eval_context(
+                model, eval_dtype=torch.bfloat16, graph_limits=self.graph_limits
+            ):
+                predictions, inference_stats = predict_probs_grouped(
+                    model,
+                    self.bundle,
+                    max_questions=self.max_questions,
+                    max_chars=self.max_chars,
+                    show_progress=False,
+                    return_stats=True,
+                    progress_fn=on_batch_done,
+                )
+        finally:
+            if was_training:
+                model.train()
+            free_gpu()
+        check_training_mode_restored(model, was_training)
+
+        core_metrics, beta_df, normalized_partworths_table = evaluate_predictions(
+            self.eval_ops, predictions, self.human_choices
+        )
+        eval_wall_sec = time.perf_counter() - eval_start_time
+        metrics = {
+            **core_metrics,
+            "eval_prep_sec": float(inference_stats["prep_sec"]),
+            "eval_gpu_sec": float(inference_stats["gpu_sec"]),
+            "eval_wall_sec": eval_wall_sec,
+            "eval_ms_per_task": (eval_wall_sec * 1000.0) / len(predictions),
+        }
+        return metrics, beta_df, normalized_partworths_table
+
+
+class TrainingPathValidator:
+    """Validation of one dataset through `model.forward(..., shared_prefix=True)` in eval mode (CPU or CUDA)."""
+
+    KIND = "training_path"
+
+    def __init__(
+        self,
+        study: Study,
+        choice_df: pd.DataFrame,
+        specs: Mapping,
+        items: list[dict],
+        *,
+        persona_cols: Sequence[str],
+        include_country: bool = False,
+        eval_chunk: int = 32,
+    ) -> None:
+        if not isinstance(eval_chunk, int) or isinstance(eval_chunk, bool) or eval_chunk < 1:
+            raise ValueError(f"eval_chunk must be a positive integer, got {eval_chunk!r}")
+
+        prep_start_time = time.perf_counter()
+        self.name = study.name
+        self.study = study
+        self.persona_cols = tuple(persona_cols)
+        self.include_country = bool(include_country)
+        self.choice_fingerprint = dataframe_fingerprint(choice_df)
+        self.items = items
+        self.eval_chunk = eval_chunk
+
+        # 1. Verify that pre-tokenized items match choice_df rows in exact respondent/task order
+        expected_row_keys = []
+        task_records = []
+        for caseid, respondent_df in iter_respondents(choice_df):
+            for qid in respondent_df["qid"]:
+                expected_row_keys.append((caseid, [str(qid)]))
+                task_records.append({"CASEID": caseid, "qid": str(qid)})
+        actual_item_keys = [(item["caseid"], item["qids"]) for item in items]
+        if actual_item_keys != expected_row_keys:
+            raise ValueError(f"{self.name}: items are not this study's rows in respondent order")
+        for item in items:
+            if item["dataset"] != self.name:
+                raise ValueError(f"{self.name}: got an item from dataset {item['dataset']!r}")
+
+        # 2. Extract chosen option indices from one-hot targets and precompute population OLS operators
+        self.human_choices: list[int] = []
+        for item in items:
+            for task_one_hot in torch.split(item["y_flat"], item["num_options"]):
+                self.human_choices.append(int(torch.argmax(task_one_hot)))
+
+        self.eval_ops = build_population_eval(study, choice_df, specs, task_records)
+        self.prep_sec = time.perf_counter() - prep_start_time
+
+    def describe(self) -> dict:
+        """Return a flat summary dictionary describing this validator's size and chunking."""
+        return {
+            "validator": self.name,
+            "kind": self.KIND,
+            "tasks": len(self.human_choices),
+            "items (rows)": len(self.items),
+            "persona_cols": len(self.persona_cols),
+            "include_country": self.include_country,
+            "regressions": ", ".join(self.eval_ops["specs"]),
+            "eval_chunk": self.eval_chunk,
+            "prep_sec": round(self.prep_sec, 3),
+        }
+
+    @torch.no_grad()
+    def validate(
+        self,
+        model,
+        progress_bar: HtmlProgress | NullProgress | None = None,
+    ) -> tuple[dict[str, float], pd.DataFrame, pd.DataFrame]:
+        """Run unmerged shared-prefix forward over all items and compute all evaluation metrics."""
+        active_bar = progress_bar if progress_bar is not None else NullProgress()
+        device = model_device_str(model)
+        sync_device(device)
+        eval_start_time = time.perf_counter()
+        was_training = model.training
+        model.eval()
+        predictions: list[np.ndarray] = []
+        item_chunks = split_into_chunks(self.items, self.eval_chunk)
+        active_bar.set_description(f"validating {self.name} (training path)")
+        active_bar.reset(total=len(item_chunks))
+        try:
+            for chunk in item_chunks:
+                flat_logits = forward_chunk_logits(model, chunk, device)
+                chunk_option_counts: list[int] = []
+                for item in chunk:
+                    chunk_option_counts.extend(item["num_options"])
+                for task_logits in torch.split(flat_logits, chunk_option_counts):
+                    predictions.append(torch.softmax(task_logits, dim=-1).cpu().numpy())
+                active_bar.update(1)
+            sync_device(device)
+        finally:
+            if was_training:
+                model.train()
+            free_gpu()
+        gpu_sec = time.perf_counter() - eval_start_time
+        check_training_mode_restored(model, was_training)
+
+        core_metrics, beta_df, normalized_partworths_table = evaluate_predictions(
+            self.eval_ops, predictions, self.human_choices
+        )
+        eval_wall_sec = time.perf_counter() - eval_start_time
+        metrics = {
+            **core_metrics,
+            "eval_prep_sec": 0.0,
+            "eval_gpu_sec": gpu_sec,
+            "eval_wall_sec": eval_wall_sec,
+            "eval_ms_per_task": (eval_wall_sec * 1000.0) / len(predictions),
+        }
+        return metrics, beta_df, normalized_partworths_table
+
+
+def validate_all(
+    model,
+    validators: Mapping[str, PopulationValidator | TrainingPathValidator],
+    progress_bar: HtmlProgress | NullProgress | None = None,
+) -> dict[str, tuple[dict[str, float], pd.DataFrame, pd.DataFrame]]:
+    """Run every validator in `validators` sequentially and return a dict of validation tuples."""
+    return {name: validator.validate(model, progress_bar) for name, validator in validators.items()}
+
+
+def validate_all_cached(
+    model,
+    validators: Mapping[str, PopulationValidator | TrainingPathValidator],
+    init_snapshot: dict[str, torch.Tensor],
+    model_key: dict,
+    cache_dir: Path,
+    *,
+    show_progress: bool = True,
+) -> tuple[dict[str, tuple[dict[str, float], pd.DataFrame, pd.DataFrame]], pd.DataFrame]:
+    """Step-0 (off-the-shelf) validation cached atomically per validator."""
+    # Always reset to the exact initial off-the-shelf snapshot so cache entries are never contaminated
+    reset_trainable(model, init_snapshot)
+    results: dict[str, tuple[dict[str, float], pd.DataFrame, pd.DataFrame]] = {}
+    report_rows = []
+    persona_spec_sha256 = file_sha256(DEFAULT_SPEC_PATH)
+    progress_bar = (
+        HtmlProgress(
+            total=0,
+            initial=0,
+            description="step-0 validation (waiting)",
+            unit="batch",
+            min_interval_sec=PROGRESS_INTERVAL_SEC,
+        )
+        if show_progress
+        else NullProgress()
+    )
+
+    for validator_name, validator in validators.items():
+        # Include every module that affects tokenization, forward pass, or OLS scoring in the cache key
+        code_modules = [
+            src.studies,
+            src.ols,
+            THIS_MODULE,
+            *src.items.encoding_modules(),
+            *_forward_modules(),
+        ]
+        if validator.KIND == "training_path":
+            code_modules.append(src.items)
+        cache_key = {
+            "kind": "exp1_step0_validation",
+            "validator": validator_name,
+            "validator_kind": validator.KIND,
+            "model": model_key,
+            "tokenizer": str(model.tok.name_or_path),
+            "option_isolation": bool(model.encoder.option_isolation),
+            "persona_cols": list(validator.persona_cols),
+            "include_country": bool(validator.include_country),
+            "persona_spec_sha256": persona_spec_sha256,
+            "choice_rows": validator.choice_fingerprint,
+            "code": source_fingerprint(*code_modules),
+        }
+
+        def _compute(target_validator=validator):
+            return target_validator.validate(model, progress_bar)
+
+        results[validator_name], loaded_from_cache = load_or_compute(
+            cache_dir, f"step0_{validator_name}", cache_key, _compute
+        )
+        report_rows.append({"validator": validator_name, "source": "cache" if loaded_from_cache else "computed"})
+    progress_bar.set_description("step-0 validation (done)")
+    progress_bar.close()
+    return results, pd.DataFrame(report_rows).set_index("validator")
+
+
+def validation_metrics_frame(
+    validation: Mapping[str, tuple[dict[str, float], pd.DataFrame, pd.DataFrame]],
+) -> pd.DataFrame:
+    """Return a clean summary table (rows = metrics, columns = datasets)."""
+    ordered_metric_keys = [*METRIC_NAMES, "eval_wall_sec", "eval_ms_per_task"]
+    columns = {}
+    for dataset_name, (metrics, _, _) in validation.items():
+        columns[dataset_name] = pd.Series(
+            {metric_key: metrics[metric_key] for metric_key in ordered_metric_keys if metric_key in metrics}
+        )
+    return pd.DataFrame(columns)

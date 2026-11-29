@@ -1,15 +1,16 @@
 """Exact OLS design matrices, Option A normalized part-worths, and Experiment 2 evaluation metrics.
 
 Profile attributes are decoded directly from `PROFILE_ID_TO_TUPLE` in `exp2/data/kreps2021/stimulus.py`
-and `exp2/data/covid/stimulus.py` rather than parsing free text.
+rather than parsing free text.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 import sys
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -19,8 +20,11 @@ EXP2_DIR = Path(__file__).resolve().parents[1]
 if str(EXP2_DIR) not in sys.path:
     sys.path.insert(0, str(EXP2_DIR))
 
-from data.covid.stimulus import PROFILE_ID_TO_TUPLE as VACCINES_2020_PROFILE_TO_TUPLE
 from data.kreps2021.stimulus import PROFILE_ID_TO_TUPLE as VACCINES_2021_PROFILE_TO_TUPLE
+from data.vaccines2020 import (
+    VACCINES_2020_AMCE_TERMS,
+    vaccines2020_design_row,
+)
 
 
 @dataclass(frozen=True)
@@ -62,22 +66,33 @@ VACCINES_2021_ATTRIBUTES: tuple[AttributeSpec, ...] = (
     ),
 )
 
-# Vaccines 2020 (paired conjoint): 7 attributes -> 11 OLS slopes -> 18 normalized part-worth levels.
-# Tuple order in VACCINES_2020_PROFILE_TO_TUPLE: (efficacy, duration, severe_se, mild_se, fda, origin, endorsed), 1-based.
+# Vaccines 2020 (3-option paired-profile conjoint, Kreps et al. 2020): 7 attributes -> 11 OLS slopes -> 18 normalized levels.
 VACCINES_2020_ATTRIBUTES: tuple[AttributeSpec, ...] = (
-    AttributeSpec("Efficacy", "Efficacy: 50%", ("Efficacy: 70%", "Efficacy: 90%")),
-    AttributeSpec("Duration", "Duration: 1y", ("Duration: 5y",)),
-    AttributeSpec("Severe side effects", "Severe side effects: 1/10k", ("Severe side effects: 1/1M",)),
-    AttributeSpec("Mild side effects", "Mild side effects: 1/10", ("Mild side effects: 1/30",)),
-    AttributeSpec("FDA", "FDA: Full approval", ("FDA: EUA",)),
-    AttributeSpec("Origin", "Origin: US", ("Origin: UK", "Origin: China")),
-    AttributeSpec("Endorsed", "Endorsed: Trump", ("Endorsed: Biden", "Endorsed: CDC", "Endorsed: WHO")),
+    AttributeSpec("Efficacy", "Efficacy: 50%", ("Efficacy: 70% vs 50%", "Efficacy: 90% vs 50%")),
+    AttributeSpec("Duration", "Duration: 1y", ("Duration: 5y vs 1y",)),
+    AttributeSpec(
+        "Severe side effects",
+        "Severe side effects: 1/10k",
+        ("Severe side effects: 1/1M vs 1/10k",),
+    ),
+    AttributeSpec(
+        "Mild side effects",
+        "Mild side effects: 1/10",
+        ("Mild side effects: 1/30 vs 1/10",),
+    ),
+    AttributeSpec("FDA approval", "FDA: Full approval", ("FDA: EUA vs Full approval",)),
+    AttributeSpec("Origin", "Origin: US", ("Origin: UK vs US", "Origin: China vs US")),
+    AttributeSpec(
+        "Endorsed by",
+        "Endorsed: Trump",
+        ("Endorsed: Biden vs Trump", "Endorsed: CDC vs Trump", "Endorsed: WHO vs Trump"),
+    ),
 )
 
 
 @dataclass(frozen=True)
 class DesignBundle:
-    """Precomputed OLS design matrix and aligned human outcome vector for one conjoint dataset."""
+    """Precomputed OLS design matrix and aligned human outcome vector for a conjoint study."""
 
     dataset_name: str
     attributes: tuple[AttributeSpec, ...]
@@ -86,8 +101,27 @@ class DesignBundle:
     level_names: tuple[str, ...]
     row_respondent_ids: np.ndarray   # shape (num_ols_rows,); respondent ID for every OLS row
     row_question_ids: np.ndarray     # shape (num_ols_rows,); question ID (qid) for every OLS row
-    human_outcomes: np.ndarray       # shape (num_ols_rows,); binary human choice outcome per OLS row
-    rows_per_task: int               # 1 for Vaccines 2021 (binary), 2 for Vaccines 2020 (paired choice)
+    human_outcomes: np.ndarray       # shape (num_ols_rows,); human choice outcome per OLS row
+    rows_per_task: int = 1
+    num_options: int = 2
+
+    def __post_init__(self) -> None:
+        if self.rows_per_task not in (1, 2):
+            raise ValueError(f"rows_per_task must be 1 or 2, got {self.rows_per_task}")
+        if self.num_options < 2:
+            raise ValueError(f"num_options must be >= 2, got {self.num_options}")
+        if self.rows_per_task == 1 and self.num_options != 2:
+            raise ValueError(f"rows_per_task=1 requires num_options=2, got {self.num_options}")
+        if self.rows_per_task == 2 and self.num_options != 3:
+            raise ValueError(f"rows_per_task=2 requires num_options=3, got {self.num_options}")
+        if self.design_matrix.shape[0] % self.rows_per_task != 0:
+            raise ValueError(
+                f"design_matrix rows ({self.design_matrix.shape[0]}) must be divisible by rows_per_task ({self.rows_per_task})"
+            )
+
+    @property
+    def num_tasks(self) -> int:
+        return int(self.design_matrix.shape[0] // self.rows_per_task)
 
     def to_dataframe(self) -> pd.DataFrame:
         """Return the design matrix as a readable pandas DataFrame for direct row-by-row inspection."""
@@ -98,29 +132,291 @@ class DesignBundle:
         return df
 
 
+@dataclass(frozen=True)
+class RespondentSplit:
+    """Validated nested `(S_n, U_n)` respondent partition and disjoint internal `K`-fold splits inside `S_n`."""
+
+    recruited_ids: tuple[str, ...]
+    unrecruited_ids: tuple[str, ...]
+    recruited_mask: np.ndarray       # boolean task mask (len == len(choice_df))
+    unrecruited_mask: np.ndarray     # boolean task mask (len == len(choice_df))
+    fold_val_id_sets: tuple[frozenset[str], ...]
+
+
+SamplingStrategy = Literal["random", "stratified_marginal", "stratified_joint"]
+VALID_SAMPLING_STRATEGIES: tuple[str, ...] = ("random", "stratified_marginal", "stratified_joint")
+_MISSING_PERSONA_TOKEN = "__MISSING__"
+
+
+def _extract_respondent_persona_frame(
+    choice_df: pd.DataFrame,
+    stratify_cols: Sequence[str],
+) -> pd.DataFrame:
+    """Return one sorted row per respondent (`CASEID`) with validated constant `stratify_cols`."""
+    cols = [str(col) for col in stratify_cols]
+    if not cols:
+        raise ValueError("stratify_cols must be non-empty when using stratified sampling")
+    if len(set(cols)) != len(cols):
+        raise ValueError(f"stratify_cols contains duplicate columns: {cols}")
+    missing_cols = [col for col in cols if col not in choice_df.columns]
+    if missing_cols:
+        raise KeyError(f"stratify_cols missing from choice_df: {missing_cols}")
+
+    work = choice_df[["CASEID", *cols]].copy()
+    work["CASEID"] = work["CASEID"].astype(str)
+    for col in cols:
+        work[col] = work[col].astype("object").where(work[col].notna(), _MISSING_PERSONA_TOKEN).astype(str)
+
+    # Verify every stratification attribute is constant within each respondent (fail-fast)
+    per_resp_nunique = work.groupby("CASEID", sort=True)[cols].nunique(dropna=False)
+    bad_cols = [col for col in cols if int(per_resp_nunique[col].max()) > 1]
+    if bad_cols:
+        raise ValueError(
+            f"Stratification columns vary within the same CASEID (must be respondent-level): {bad_cols}"
+        )
+
+    return work.drop_duplicates(subset=["CASEID"], keep="first").sort_values("CASEID").reset_index(drop=True)
+
+
+def _build_persona_onehot_matrix(resp_df: pd.DataFrame, stratify_cols: Sequence[str]) -> np.ndarray:
+    """One-hot encode respondent-level `stratify_cols` (every respondent has equal L2 norm sqrt(|cols|))."""
+    blocks: list[np.ndarray] = []
+    for col in stratify_cols:
+        values = resp_df[col].to_numpy()
+        categories = sorted(set(values.tolist()))
+        cat_to_idx = {cat: idx for idx, cat in enumerate(categories)}
+        mat = np.zeros((len(resp_df), len(categories)), dtype=np.float64)
+        for row_idx, val in enumerate(values):
+            mat[row_idx, cat_to_idx[val]] = 1.0
+        blocks.append(mat)
+    return np.hstack(blocks)
+
+
+def _select_stratified_marginal(
+    resp_df: pd.DataFrame,
+    stratify_cols: Sequence[str],
+    *,
+    n_recruited: int,
+    seed: int,
+    top_k: int,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Draw a strictly nested, persona-balanced sample via sequential top-k marginal discrepancy minimization.
+
+    Uses only respondent persona attributes (zero choice outcomes). At step `t = 1..n_recruited`,
+    scores every remaining respondent by incremental squared L2 marginal discrepancy against the
+    full-population marginal vector `target`, and draws uniformly from the `top_k` lowest-discrepancy
+    candidates (including ties). Contiguous prefixes `S_n` are strictly nested across `n` for a fixed
+    `(seed, stratify_cols, top_k)`, and contiguous slices form persona-balanced K-fold splits.
+    """
+    if top_k < 1:
+        raise ValueError(f"stratify_top_k must be >= 1, got {top_k}")
+
+    onehot = _build_persona_onehot_matrix(resp_df, stratify_cols)
+    target = onehot.mean(axis=0)
+    num_resp = len(resp_df)
+    available = np.ones(num_resp, dtype=bool)
+    counts = np.zeros(onehot.shape[1], dtype=np.float64)
+    rng = np.random.default_rng(seed)
+
+    chosen_indices: list[int] = []
+    for step_t in range(1, n_recruited + 1):
+        # Since every respondent has identical ||z_i||^2 = len(stratify_cols), minimizing
+        # ||(counts + z_i) - step_t * target||^2 reduces exactly to minimizing z_i @ (counts - step_t * target).
+        deficit = counts - float(step_t) * target
+        scores = onehot @ deficit
+        scores[~available] = np.inf
+        k_eff = min(top_k, int(available.sum()))
+        threshold = float(np.partition(scores, k_eff - 1)[k_eff - 1])
+        candidates = np.flatnonzero(available & (scores <= threshold + 1e-12))
+        pick = int(rng.choice(candidates))
+        available[pick] = False
+        counts += onehot[pick]
+        chosen_indices.append(pick)
+
+    caseids = resp_df["CASEID"].to_numpy()
+    recruited_ids = tuple(str(caseids[i]) for i in chosen_indices)
+    remaining_indices = np.flatnonzero(available)
+    unrecruited_ids = tuple(str(caseids[i]) for i in rng.permutation(remaining_indices))
+    return recruited_ids, unrecruited_ids
+
+
+def _select_stratified_joint(
+    resp_df: pd.DataFrame,
+    stratify_cols: Sequence[str],
+    *,
+    n_recruited: int,
+    seed: int,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Draw a proportional joint-cell stratified sample via largest-remainder (Hamilton) allocation."""
+    rng = np.random.default_rng(seed)
+    joint_keys = resp_df[list(stratify_cols)].agg("|".join, axis=1)
+    groups: dict[str, list[int]] = {}
+    for row_idx, key in enumerate(joint_keys):
+        groups.setdefault(str(key), []).append(row_idx)
+
+    strata = sorted(groups.keys())
+    sizes = np.array([len(groups[k]) for k in strata], dtype=np.float64)
+    exact_alloc = sizes / sizes.sum() * float(n_recruited)
+    alloc = np.floor(exact_alloc).astype(int)
+    remainder = n_recruited - int(alloc.sum())
+    if remainder > 0:
+        frac = exact_alloc - alloc
+        tie_breaker = rng.random(len(strata))
+        order = np.lexsort((-tie_breaker, -frac))
+        for stratum_idx in order:
+            if remainder == 0:
+                break
+            if alloc[stratum_idx] < len(groups[strata[stratum_idx]]):
+                alloc[stratum_idx] += 1
+                remainder -= 1
+    if int(alloc.sum()) != n_recruited:
+        raise AssertionError(f"Proportional allocation sum {int(alloc.sum())} != n_recruited={n_recruited}")
+
+    # Keep recruited respondents grouped by shuffled stratum so round-robin fold assignment balances strata
+    chosen_indices: list[int] = []
+    chosen_set: set[int] = set()
+    stratum_order = rng.permutation(len(strata))
+    for stratum_idx in stratum_order:
+        count = int(alloc[stratum_idx])
+        if count > 0:
+            picked = rng.choice(groups[strata[stratum_idx]], size=count, replace=False).tolist()
+            chosen_indices.extend(int(i) for i in picked)
+            chosen_set.update(int(i) for i in picked)
+
+    caseids = resp_df["CASEID"].to_numpy()
+    recruited_ids = tuple(str(caseids[i]) for i in chosen_indices)
+    remaining_indices = np.array([i for i in range(len(resp_df)) if i not in chosen_set], dtype=int)
+    unrecruited_ids = tuple(str(caseids[i]) for i in rng.permutation(remaining_indices))
+    return recruited_ids, unrecruited_ids
+
+
+def build_respondent_split(
+    choice_df: pd.DataFrame,
+    *,
+    n_recruited: int,
+    seed: int,
+    n_folds: int,
+    sampling: SamplingStrategy = "random",
+    stratify_cols: Sequence[str] | None = None,
+    stratify_top_k: int = 10,
+) -> RespondentSplit:
+    """Construct `(S_n, U_n)` respondent sets and disjoint `K`-fold splits strictly inside `S_n`.
+
+    Supports three respondent sampling strategies (all strictly using respondent IDs / persona
+    attributes and never choice outcomes):
+      - `"random"` (default): shuffle sorted respondents with `np.random.default_rng(seed)` and take
+        the first `n_recruited` (`S_n` is nested across `n`).
+      - `"stratified_marginal"`: sequential top-`stratify_top_k` marginal-balanced sampling across all
+        `stratify_cols` simultaneously (`S_n` is nested across `n`, and contiguous `K`-fold chunks are
+        automatically persona-balanced).
+      - `"stratified_joint"`: proportional largest-remainder (Hamilton) stratified sampling on the
+        joint cross-tabulation of `stratify_cols`, with round-robin fold assignment across strata.
+    """
+    if sampling not in VALID_SAMPLING_STRATEGIES:
+        raise ValueError(f"Unknown sampling strategy {sampling!r}; expected one of {VALID_SAMPLING_STRATEGIES}")
+    if sampling == "random" and stratify_cols is not None:
+        raise ValueError("stratify_cols must be None when sampling='random'")
+
+    all_respondent_ids = sorted(choice_df["CASEID"].astype(str).unique().tolist())
+    total_respondents = len(all_respondent_ids)
+    if n_folds < 2:
+        raise ValueError(f"n_folds must be >= 2, got {n_folds}")
+    if n_recruited < n_folds or n_recruited >= total_respondents:
+        raise ValueError(
+            f"Expected {n_folds} <= n_recruited < {total_respondents}, got n_recruited={n_recruited}"
+        )
+
+    if sampling == "random":
+        shuffled_ids = np.random.default_rng(seed).permutation(all_respondent_ids).tolist()
+        recruited_ids = tuple(shuffled_ids[:n_recruited])
+        unrecruited_ids = tuple(shuffled_ids[n_recruited:])
+        fold_val_id_sets = tuple(frozenset(chunk.tolist()) for chunk in np.array_split(recruited_ids, n_folds))
+    elif sampling == "stratified_marginal":
+        if stratify_cols is None:
+            raise ValueError("stratify_cols must be provided when sampling='stratified_marginal'")
+        resp_df = _extract_respondent_persona_frame(choice_df, stratify_cols)
+        recruited_ids, unrecruited_ids = _select_stratified_marginal(
+            resp_df,
+            stratify_cols,
+            n_recruited=n_recruited,
+            seed=seed,
+            top_k=stratify_top_k,
+        )
+        # Sequential balanced prefixes make contiguous chunks naturally balanced across folds
+        fold_val_id_sets = tuple(frozenset(chunk.tolist()) for chunk in np.array_split(recruited_ids, n_folds))
+    else:
+        if stratify_cols is None:
+            raise ValueError("stratify_cols must be provided when sampling='stratified_joint'")
+        resp_df = _extract_respondent_persona_frame(choice_df, stratify_cols)
+        recruited_ids, unrecruited_ids = _select_stratified_joint(
+            resp_df,
+            stratify_cols,
+            n_recruited=n_recruited,
+            seed=seed,
+        )
+        # Round-robin across stratum-ordered recruited_ids distributes every stratum evenly across folds
+        fold_val_id_sets = tuple(frozenset(recruited_ids[k::n_folds]) for k in range(n_folds))
+
+    recruited_set = set(recruited_ids)
+    unrecruited_set = set(unrecruited_ids)
+    if recruited_set & unrecruited_set:
+        raise AssertionError("S_n and U_n must be disjoint")
+    if len(recruited_set) != n_recruited or len(recruited_set) + len(unrecruited_set) != total_respondents:
+        raise AssertionError("S_n and U_n must form an exact partition of all respondents")
+
+    if any(len(fold_ids) == 0 for fold_ids in fold_val_id_sets):
+        raise AssertionError("Every CV fold must contain at least 1 respondent")
+    union_fold_ids = frozenset().union(*fold_val_id_sets)
+    if union_fold_ids != recruited_set or sum(len(s) for s in fold_val_id_sets) != len(recruited_set):
+        raise AssertionError("CV folds must form an exact pairwise-disjoint partition of S_n")
+
+    caseid_series = choice_df["CASEID"].astype(str)
+    recruited_mask = caseid_series.isin(recruited_set).to_numpy()
+    unrecruited_mask = ~recruited_mask
+    return RespondentSplit(
+        recruited_ids=recruited_ids,
+        unrecruited_ids=unrecruited_ids,
+        recruited_mask=recruited_mask,
+        unrecruited_mask=unrecruited_mask,
+        fold_val_id_sets=fold_val_id_sets,
+    )
+
+
+def build_respondent_split_from_config(choice_df: pd.DataFrame, run_cfg: dict) -> RespondentSplit:
+    """Reconstruct the exact `RespondentSplit` specified by a saved run's `config.json`."""
+    sampling = str(run_cfg.get("sampling", "random"))
+    stratify_cols = run_cfg.get("stratify_cols")
+    stratify_top_k = int(run_cfg.get("stratify_top_k", 10))
+    return build_respondent_split(
+        choice_df,
+        n_recruited=int(run_cfg["n_recruited"]),
+        seed=int(run_cfg["seed"]),
+        n_folds=int(run_cfg["n_folds"]),
+        sampling=sampling,  # type: ignore[arg-type]
+        stratify_cols=stratify_cols if sampling != "random" else None,
+        stratify_top_k=stratify_top_k,
+    )
+
+
 def _encode_profile_as_dummy_row(
     profile_codes: tuple[int, ...],
     attributes: tuple[AttributeSpec, ...],
-    *,
-    codes_are_one_based: bool,
 ) -> list[float]:
-    """Convert one attribute-code tuple into `[1.0 (intercept), dummy_1, ..., dummy_d]`."""
+    """Convert one 0-based attribute-code tuple into `[1.0 (intercept), dummy_1, ..., dummy_d]`."""
     if len(profile_codes) != len(attributes):
         raise ValueError(f"Profile tuple length {len(profile_codes)} != {len(attributes)} attributes")
 
     # Column 0 is always the OLS intercept
     dummy_row = [1.0]
-    code_offset = 1 if codes_are_one_based else 0
     for raw_code, attr in zip(profile_codes, attributes, strict=True):
-        zero_based_level = raw_code - code_offset
-        if zero_based_level < 0 or zero_based_level >= attr.num_levels:
+        if raw_code < 0 or raw_code >= attr.num_levels:
             raise ValueError(
                 f"Attribute {attr.attribute_name!r}: out-of-range code {raw_code} "
-                f"(expected {code_offset}..{code_offset + attr.num_levels - 1})"
+                f"(expected 0..{attr.num_levels - 1})"
             )
         # Level 0 is the omitted reference category; create indicators for levels 1..(L_a - 1)
         for non_ref_level in range(1, attr.num_levels):
-            dummy_row.append(1.0 if zero_based_level == non_ref_level else 0.0)
+            dummy_row.append(1.0 if raw_code == non_ref_level else 0.0)
     return dummy_row
 
 
@@ -149,7 +445,6 @@ def build_vaccines_2021_design(vaccines_2021_df: pd.DataFrame) -> DesignBundle:
             _encode_profile_as_dummy_row(
                 VACCINES_2021_PROFILE_TO_TUPLE[profile_id],
                 VACCINES_2021_ATTRIBUTES,
-                codes_are_one_based=False,
             )
         )
         # Option 0 is "I would choose to get this vaccine"
@@ -173,11 +468,30 @@ def build_vaccines_2021_design(vaccines_2021_df: pd.DataFrame) -> DesignBundle:
         row_question_ids=np.asarray(row_question_ids, dtype=object),
         human_outcomes=np.asarray(human_outcomes, dtype=np.float64),
         rows_per_task=1,
+        num_options=2,
     )
 
 
 def build_vaccines_2020_design(vaccines_2020_df: pd.DataFrame) -> DesignBundle:
-    """Build the OLS design bundle for Vaccines 2020 (2 profile rows per task; opt-out sets both outcomes to 0)."""
+    """Build the 2-profile-rows-per-task OLS design matrix for Vaccines 2020 (`v == 'vax_choice'`).
+
+    Matches Kreps et al. (2020, JAMA Network Open) Table 3 Model 1 and Study 1's `beta_ols/covid.py`:
+    each 3-option task (`Vaccine A`, `Vaccine B`, `neither`) contributes two profile rows whose
+    outcomes are `one_hot[0]` and `one_hot[1]` (both `0.0` when the respondent chooses neither).
+    """
+    required_columns = ("CASEID", "qid", "one_hot")
+    missing_columns = [col for col in required_columns if col not in vaccines_2020_df.columns]
+    if missing_columns:
+        raise KeyError(f"Vaccines 2020 DataFrame is missing required columns: {missing_columns}")
+    if vaccines_2020_df.empty:
+        raise ValueError("Vaccines 2020 DataFrame is empty")
+
+    expected_amce_labels = tuple(label for _, _, label in VACCINES_2020_AMCE_TERMS)
+    slope_names = tuple(label for attr in VACCINES_2020_ATTRIBUTES for label in attr.non_reference_labels)
+    level_names = tuple(label for attr in VACCINES_2020_ATTRIBUTES for label in attr.all_labels)
+    if slope_names != expected_amce_labels:
+        raise AssertionError(f"VACCINES_2020_ATTRIBUTES slope mismatch: {slope_names} != {expected_amce_labels}")
+
     design_rows: list[list[float]] = []
     human_outcomes: list[float] = []
     row_respondent_ids: list[str] = []
@@ -186,38 +500,37 @@ def build_vaccines_2020_design(vaccines_2020_df: pd.DataFrame) -> DesignBundle:
     for question_id, respondent_id, one_hot_vec in zip(
         vaccines_2020_df["qid"], vaccines_2020_df["CASEID"], vaccines_2020_df["one_hot"], strict=True
     ):
-        qid_parts = str(question_id).split(":")
-        if len(qid_parts) != 3 or qid_parts[0] != "covid" or qid_parts[1] != "vax_choice":
-            raise ValueError(f"Unexpected Vaccines 2020 qid format: {question_id!r}")
-        profile_pair = qid_parts[2].split("_")
-        if len(profile_pair) != 2:
-            raise ValueError(f"Expected two profile IDs in {question_id!r}, got {profile_pair!r}")
+        qid_str = str(question_id)
+        qid_parts = qid_str.split(":")
+        if len(qid_parts) != 3 or "_" not in qid_parts[2]:
+            raise ValueError(
+                f"Unexpected Vaccines 2020 qid format: {question_id!r} (expected 'covid:vax_choice:pXXX_pYYY')"
+            )
+        pair_parts = qid_parts[2].split("_")
+        if len(pair_parts) != 2:
+            raise ValueError(f"Expected 2 profile IDs in Vaccines 2020 qid {question_id!r}")
+        profile_a, profile_b = pair_parts
 
         one_hot = np.asarray(one_hot_vec, dtype=np.float64)
-        if one_hot.shape != (3,):
-            raise ValueError(f"{question_id}: expected length-3 one_hot, got shape {one_hot.shape}")
+        if one_hot.shape != (3,) or sorted(one_hot.tolist()) != [0.0, 0.0, 1.0]:
+            raise ValueError(f"{question_id}: expected 3-option one_hot, got {one_hot!r}")
 
-        # Expand each paired task into 2 profile rows: Vaccine A (option 0) and Vaccine B (option 1).
-        # If the respondent picked "Neither" (option 2), both profile rows get outcome 0.0.
-        for option_index, profile_id in enumerate(profile_pair):
-            if profile_id not in VACCINES_2020_PROFILE_TO_TUPLE:
-                raise KeyError(f"Unknown Vaccines 2020 profile id {profile_id!r} in qid {question_id!r}")
-            design_rows.append(
-                _encode_profile_as_dummy_row(
-                    VACCINES_2020_PROFILE_TO_TUPLE[profile_id],
-                    VACCINES_2020_ATTRIBUTES,
-                    codes_are_one_based=True,
-                )
-            )
-            human_outcomes.append(float(one_hot[option_index]))
-            row_respondent_ids.append(str(respondent_id))
-            row_question_ids.append(f"{question_id}:opt{option_index}")
+        cid_str = str(respondent_id)
+        design_rows.append(vaccines2020_design_row(profile_a))
+        design_rows.append(vaccines2020_design_row(profile_b))
+        human_outcomes.append(float(one_hot[0]))
+        human_outcomes.append(float(one_hot[1]))
+        row_respondent_ids.append(cid_str)
+        row_respondent_ids.append(cid_str)
+        row_question_ids.append(qid_str)
+        row_question_ids.append(qid_str)
 
     design_matrix = np.asarray(design_rows, dtype=np.float64)
-    slope_names = tuple(label for attr in VACCINES_2020_ATTRIBUTES for label in attr.non_reference_labels)
-    level_names = tuple(label for attr in VACCINES_2020_ATTRIBUTES for label in attr.all_labels)
-    if design_matrix.shape != (2 * len(vaccines_2020_df), 1 + len(slope_names)):
-        raise AssertionError(f"Unexpected Vaccines 2020 design_matrix shape {design_matrix.shape}")
+    expected_shape = (2 * len(vaccines_2020_df), 1 + len(slope_names))
+    if design_matrix.shape != expected_shape:
+        raise AssertionError(
+            f"Unexpected Vaccines 2020 design_matrix shape {design_matrix.shape}, expected {expected_shape}"
+        )
 
     return DesignBundle(
         dataset_name="vaccines_2020",
@@ -229,26 +542,23 @@ def build_vaccines_2020_design(vaccines_2020_df: pd.DataFrame) -> DesignBundle:
         row_question_ids=np.asarray(row_question_ids, dtype=object),
         human_outcomes=np.asarray(human_outcomes, dtype=np.float64),
         rows_per_task=2,
+        num_options=3,
     )
 
 
 def task_probs_to_ols_outcomes(task_probabilities: np.ndarray, design: DesignBundle) -> np.ndarray:
-    """Convert per-task predicted probabilities `(num_tasks, num_options)` into an OLS outcome vector."""
+    """Convert per-task choice probabilities `(num_tasks, num_options)` into an OLS outcome vector."""
     probs = np.asarray(task_probabilities, dtype=np.float64)
-    expected_num_options = 2 if design.rows_per_task == 1 else 3
-    expected_num_tasks = design.design_matrix.shape[0] // design.rows_per_task
-    if probs.shape != (expected_num_tasks, expected_num_options):
+    expected_num_tasks = design.num_tasks
+    if probs.shape != (expected_num_tasks, design.num_options):
         raise ValueError(
             f"{design.dataset_name}: expected task_probabilities shape "
-            f"{(expected_num_tasks, expected_num_options)}, got {probs.shape}"
+            f"{(expected_num_tasks, design.num_options)}, got {probs.shape}"
         )
     if not np.all(np.isfinite(probs)):
         raise ValueError(f"{design.dataset_name}: non-finite values in task_probabilities")
-
     if design.rows_per_task == 1:
-        # Binary conjoint: expected outcome is P(choose vaccine) = column 0
         return probs[:, 0].copy()
-    # Paired conjoint with opt-out: interleave [P(Vaccine A), P(Vaccine B)] for each task
     return probs[:, :2].reshape(-1).copy()
 
 
@@ -299,6 +609,118 @@ def normalized_mse(predicted_partworths: np.ndarray, reference_partworths: np.nd
     if pred.shape != ref.shape or pred.ndim != 1:
         raise ValueError(f"Shape mismatch in normalized_mse: {pred.shape} vs {ref.shape}")
     return float(np.mean((pred - ref) ** 2))
+
+
+def compute_full_sample_mse(design: DesignBundle, task_probabilities: np.ndarray) -> float:
+    """Compute model-only full-sample Option A part-worth MSE vs. the full human benchmark."""
+    human_full_partworths = normalize_partworths(
+        fit_ols_slopes(design.design_matrix, design.human_outcomes), design.attributes
+    )
+    model_outcomes = task_probs_to_ols_outcomes(task_probabilities, design)
+    model_partworths = normalize_partworths(
+        fit_ols_slopes(design.design_matrix, model_outcomes), design.attributes
+    )
+    return normalized_mse(model_partworths, human_full_partworths)
+
+
+def _subset_normalized_partworths(
+    design: DesignBundle,
+    row_indices: Sequence[int] | np.ndarray,
+    task_probabilities: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Fit Option A normalized `(model_partworths, human_partworths)` on a validated subset of tasks."""
+    idx = np.asarray(row_indices, dtype=np.int64)
+    if idx.ndim != 1 or idx.size == 0:
+        raise ValueError(f"row_indices must be a non-empty 1D sequence, got shape {idx.shape}")
+    num_total_tasks = design.num_tasks
+    if int(idx.min()) < 0 or int(idx.max()) >= num_total_tasks:
+        raise ValueError(f"row_indices out of bounds for design with {num_total_tasks} tasks")
+    if len(np.unique(idx)) != idx.size:
+        raise ValueError("row_indices contains duplicate task indices")
+
+    probs = np.asarray(task_probabilities, dtype=np.float64)
+    if probs.shape != (idx.size, design.num_options) or not np.all(np.isfinite(probs)):
+        raise ValueError(
+            f"{design.dataset_name}: expected finite task_probabilities shape "
+            f"{(idx.size, design.num_options)}, got {probs.shape}"
+        )
+
+    if design.rows_per_task == 1:
+        ols_indices = idx
+        model_outcomes = probs[:, 0]
+    else:
+        ols_indices = np.column_stack((2 * idx, 2 * idx + 1)).reshape(-1)
+        model_outcomes = probs[:, :2].reshape(-1)
+
+    sub_matrix = design.design_matrix[ols_indices]
+    human_outcomes = design.human_outcomes[ols_indices]
+    human_partworths = normalize_partworths(fit_ols_slopes(sub_matrix, human_outcomes), design.attributes)
+    model_partworths = normalize_partworths(fit_ols_slopes(sub_matrix, model_outcomes), design.attributes)
+    return model_partworths, human_partworths
+
+
+def partworth_cosine_similarity(
+    predicted_partworths: np.ndarray,
+    reference_partworths: np.ndarray,
+) -> float:
+    """Scale-invariant cosine similarity between two `P`-dimensional part-worth vectors."""
+    pred = np.asarray(predicted_partworths, dtype=np.float64)
+    ref = np.asarray(reference_partworths, dtype=np.float64)
+    if pred.shape != ref.shape or pred.ndim != 1:
+        raise ValueError(f"Shape mismatch in partworth_cosine_similarity: {pred.shape} vs {ref.shape}")
+    pred_norm = float(np.linalg.norm(pred))
+    ref_norm = float(np.linalg.norm(ref))
+    if not np.isfinite(pred_norm) or pred_norm <= 0.0:
+        raise ValueError(f"Degenerate predicted_partworths with non-positive norm: {pred_norm}")
+    if not np.isfinite(ref_norm) or ref_norm <= 0.0:
+        raise ValueError(f"Degenerate reference_partworths with non-positive norm: {ref_norm}")
+    cosine = float(np.dot(pred, ref) / (pred_norm * ref_norm))
+    if not np.isfinite(cosine) or abs(cosine) > 1.0 + 1e-9:
+        raise ValueError(f"Unexpected cosine similarity out of bounds: {cosine}")
+    return float(np.clip(cosine, -1.0, 1.0))
+
+
+def compute_subset_partworth_metrics(
+    design: DesignBundle,
+    row_indices: Sequence[int] | np.ndarray,
+    task_probabilities: np.ndarray,
+) -> tuple[float, float]:
+    """Compute `(normalized_mse, cosine_similarity)` between `task_probabilities` and human choices on `row_indices`."""
+    model_partworths, human_partworths = _subset_normalized_partworths(
+        design, row_indices, task_probabilities
+    )
+    return (
+        normalized_mse(model_partworths, human_partworths),
+        partworth_cosine_similarity(model_partworths, human_partworths),
+    )
+
+
+def compute_subset_partworth_mse(
+    design: DesignBundle,
+    row_indices: Sequence[int] | np.ndarray,
+    task_probabilities: np.ndarray,
+) -> float:
+    """Compute Option A normalized part-worth MSE between `task_probabilities` and human choices on `row_indices`.
+
+    Designed for out-of-fold CV evaluation inside `S_n`. Raises `ValueError` on shape/index
+    mismatches and `np.linalg.LinAlgError` if `design.design_matrix[row_indices]` is rank-deficient.
+    """
+    model_partworths, human_partworths = _subset_normalized_partworths(
+        design, row_indices, task_probabilities
+    )
+    return normalized_mse(model_partworths, human_partworths)
+
+
+def compute_subset_partworth_cosine(
+    design: DesignBundle,
+    row_indices: Sequence[int] | np.ndarray,
+    task_probabilities: np.ndarray,
+) -> float:
+    """Compute scale-invariant cosine similarity between model and human Option A part-worths on `row_indices`."""
+    model_partworths, human_partworths = _subset_normalized_partworths(
+        design, row_indices, task_probabilities
+    )
+    return partworth_cosine_similarity(model_partworths, human_partworths)
 
 
 def mean_attribute_range(raw_slopes: np.ndarray, attributes: tuple[AttributeSpec, ...]) -> float:
@@ -490,7 +912,7 @@ def evaluate_replacement(
         )
         human_only_mse = normalized_mse(human_recruited_partworths, human_full_partworths)
 
-    # 3. Held-out model accuracy on the unseen unrecruited pool U_n
+    # 3. Held-out accuracy on the unseen unrecruited pool U_n
     model_unrecruited_partworths = normalize_partworths(
         fit_ols_slopes(design.design_matrix[unrecruited_row_mask], model_outcomes[unrecruited_row_mask]),
         design.attributes,
@@ -500,6 +922,11 @@ def evaluate_replacement(
         design.attributes,
     )
     heldout_model_mse = normalized_mse(model_unrecruited_partworths, human_unrecruited_partworths)
+    human_vs_unrecruited_mse = (
+        float("nan")
+        if num_recruited == 0
+        else normalized_mse(human_recruited_partworths, human_unrecruited_partworths)
+    )
 
     # 4. Full-sample model accuracy across all N respondents
     model_full_partworths = normalize_partworths(
@@ -512,6 +939,7 @@ def evaluate_replacement(
         "num_unrecruited": float(num_unrecruited),
         "hybrid_mse": hybrid_mse,
         "human_only_mse": human_only_mse,
+        "human_vs_unrecruited_mse": human_vs_unrecruited_mse,
         "heldout_model_mse": heldout_model_mse,
         "full_model_mse": full_model_mse,
     }
@@ -525,30 +953,41 @@ def evaluate_split_metrics(
 ) -> dict[str, float]:
     """Compute strictly paired part-worth MSE, cross-entropy, and calibration diagnostics for one fixed split.
 
-    Every metric is evaluated on the exact same recruited (`S_n`) and unseen (`U_n`) respondent partition,
-    with zero Monte Carlo resampling mixed in.
+    Every metric is evaluated on the exact same recruited (`S_n`) and unseen (`U_n`) respondent partition.
 
     Args:
-        design: Precomputed `DesignBundle` for the full study (`N` respondents).
+        design: Precomputed `DesignBundle` for Vaccines 2021 (`N` respondents, 1 OLS row per task).
         choice_df: Task-level DataFrame aligned 1-to-1 with `task_probabilities`.
         recruited_ids: Fixed set of recruited respondent `CASEID`s (`S_n`, `0 <= n < N`).
-        task_probabilities: Array of shape `(len(choice_df), num_options)` with predicted choice probabilities.
+        task_probabilities: Array of shape `(len(choice_df), 2)` with predicted choice probabilities.
 
     Returns:
-        Dictionary of paired metrics: `num_recruited`, `num_unrecruited`, `human_only_mse`, `hybrid_mse`,
-        `heldout_model_mse`, `recruited_model_mse`, `full_model_mse`, `heldout_model_ce_nats`,
-        `recruited_model_ce_nats`, `mean_predicted_prob`, `std_predicted_prob`, `human_positive_rate`,
-        and `mean_raw_attribute_range`.
+        Dictionary of paired metrics: `num_recruited`, `num_unrecruited`, `human_only_mse`,
+        `human_vs_unrecruited_mse`, `hybrid_mse`, `heldout_model_mse`, `recruited_model_mse`,
+        `full_model_mse`, `heldout_model_ce_nats`, `recruited_model_ce_nats`,
+        `mean_predicted_prob` (on `U_n`), `std_predicted_prob` (on `U_n`),
+        `human_positive_rate` (on `U_n`), and `mean_raw_attribute_range` (full-sample `N`).
     """
     model_outcomes = task_probs_to_ols_outcomes(task_probabilities, design)
+
+    expected_caseids = np.repeat(choice_df["CASEID"].astype(str).to_numpy(), design.rows_per_task)
+    expected_qids = np.repeat(choice_df["qid"].astype(str).to_numpy(), design.rows_per_task)
+    if not (
+        np.array_equal(expected_caseids, design.row_respondent_ids)
+        and np.array_equal(expected_qids, design.row_question_ids)
+    ):
+        raise ValueError("choice_df row order does not match design (CASEID/qid alignment mismatch)")
+
     paired_ols = evaluate_replacement(design, recruited_ids, model_outcomes)
 
     recruited_id_set = {str(rid) for rid in recruited_ids}
-    recruited_ols_mask = np.isin(design.row_respondent_ids, list(recruited_id_set))
     recruited_task_mask = choice_df["CASEID"].astype(str).isin(recruited_id_set).to_numpy()
     unrecruited_task_mask = ~recruited_task_mask
     if not unrecruited_task_mask.any():
         raise ValueError("Unrecruited task mask is empty; expected 0 <= num_recruited < total_respondents")
+
+    recruited_ols_mask = np.repeat(recruited_task_mask, design.rows_per_task)
+    unrecruited_ols_mask = ~recruited_ols_mask
 
     preds_df = attach_predictions_df(choice_df, task_probabilities)
     heldout_model_ce_nats = float(preds_df.loc[unrecruited_task_mask, "task_ce_nats"].mean())
@@ -569,12 +1008,12 @@ def evaluate_split_metrics(
         recruited_model_ce_nats = float(preds_df.loc[recruited_task_mask, "task_ce_nats"].mean())
 
     full_model_raw_slopes = fit_ols_slopes(design.design_matrix, model_outcomes)
-    unrecruited_ols_mask = ~recruited_ols_mask
 
     return {
         "num_recruited": paired_ols["num_recruited"],
         "num_unrecruited": paired_ols["num_unrecruited"],
         "human_only_mse": paired_ols["human_only_mse"],
+        "human_vs_unrecruited_mse": paired_ols["human_vs_unrecruited_mse"],
         "hybrid_mse": paired_ols["hybrid_mse"],
         "heldout_model_mse": paired_ols["heldout_model_mse"],
         "recruited_model_mse": recruited_model_mse,
@@ -586,90 +1025,4 @@ def evaluate_split_metrics(
         "human_positive_rate": float(design.human_outcomes[unrecruited_ols_mask].mean()),
         "mean_raw_attribute_range": mean_attribute_range(full_model_raw_slopes, design.attributes),
     }
-
-
-def compute_human_only_baseline_curve(
-    design: DesignBundle,
-    sample_size_grid: tuple[int, ...],
-    *,
-    num_draws: int = 500,
-    master_seed: int = 20260401,
-) -> pd.DataFrame:
-    """Estimate the Monte Carlo human-only OLS error curve as a function of recruited sample size `n`."""
-    human_full_partworths = normalize_partworths(
-        fit_ols_slopes(design.design_matrix, design.human_outcomes), design.attributes
-    )
-    unique_respondent_ids = sorted(pd.unique(design.row_respondent_ids).tolist())
-    total_respondents = len(unique_respondent_ids)
-
-    # Precompute each respondent's OLS row indices once so 500 random draws run in < 1 second
-    respondent_row_indices: dict[str, np.ndarray] = {
-        respondent_id: np.flatnonzero(design.row_respondent_ids == respondent_id)
-        for respondent_id in unique_respondent_ids
-    }
-
-    rng = np.random.default_rng(master_seed)
-    summary_rows: list[dict[str, float | int]] = []
-    for num_recruited in sample_size_grid:
-        if num_recruited <= 0:
-            continue
-        if num_recruited >= total_respondents:
-            raise ValueError(f"num_recruited={num_recruited} must be < total_respondents={total_respondents}")
-
-        draw_mses: list[float] = []
-        rank_failure_count = 0
-        for _ in range(num_draws):
-            sampled_indices = rng.choice(total_respondents, size=num_recruited, replace=False)
-            selected_rows = np.concatenate(
-                [respondent_row_indices[unique_respondent_ids[int(idx)]] for idx in sampled_indices]
-            )
-            try:
-                subsample_partworths = normalize_partworths(
-                    fit_ols_slopes(design.design_matrix[selected_rows], design.human_outcomes[selected_rows]),
-                    design.attributes,
-                )
-                draw_mses.append(normalized_mse(subsample_partworths, human_full_partworths))
-            except np.linalg.LinAlgError:
-                rank_failure_count += 1
-
-        mse_array = np.asarray(draw_mses, dtype=np.float64)
-        summary_rows.append(
-            {
-                "num_recruited": int(num_recruited),
-                "num_replaced": int(total_respondents - num_recruited),
-                "pct_replaced": 100.0 * (total_respondents - num_recruited) / total_respondents,
-                "draws": int(num_draws),
-                "rank_failures": int(rank_failure_count),
-                "mean_mse": float(mse_array.mean()),
-                "median_mse": float(np.median(mse_array)),
-                "q25_mse": float(np.percentile(mse_array, 25)),
-                "q75_mse": float(np.percentile(mse_array, 75)),
-            }
-        )
-    return pd.DataFrame(summary_rows)
-
-
-def interpolate_effective_human_n(
-    target_mse: float,
-    num_recruited: int,
-    human_baseline_curve: pd.DataFrame,
-) -> tuple[float, float]:
-    """Map a replacement MSE to its equivalent human-only sample size `n_eff` and percentage saving.
-
-    Returns `(effective_human_n, sample_size_saving_pct)` when `target_mse` lies inside the
-    monotone human-only curve; returns `(nan, nan)` if outside the curve (never extrapolates silently).
-    """
-    sorted_curve = human_baseline_curve.sort_values("num_recruited").reset_index(drop=True)
-    sample_sizes = sorted_curve["num_recruited"].to_numpy(dtype=np.float64)
-    mean_mses = sorted_curve["mean_mse"].to_numpy(dtype=np.float64)
-
-    if not np.all(np.diff(mean_mses) < 0):
-        raise ValueError("human_baseline_curve mean_mse must strictly decrease with num_recruited")
-    if target_mse > mean_mses[0] or target_mse < mean_mses[-1]:
-        return float("nan"), float("nan")
-
-    # Reverse both arrays so the x-axis (mean_mse) is strictly increasing for np.interp
-    effective_human_n = float(np.interp(target_mse, mean_mses[::-1], sample_sizes[::-1]))
-    sample_size_saving_pct = ((effective_human_n - float(num_recruited)) / effective_human_n) * 100.0
-    return effective_human_n, sample_size_saving_pct
 
