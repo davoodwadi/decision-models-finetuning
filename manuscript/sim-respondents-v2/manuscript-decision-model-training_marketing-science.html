@@ -154,7 +154,8 @@ TERMINOLOGY GUIDE (enforce strictly across all sections, tables, figures, and no
 5. Generative LLM thinking/reasoning knobs -> "reasoning effort" (e.g., "higher reasoning effort", "lower (off, min, low) and higher (on, high) reasoning effort"). Avoid "reasoning settings" or "reasoning budgets".
 6. Contrast with Wang et al. (2026) and Leng et al. (2026) -> describe their methods as "post-inference adjustment" or "post-inference reweighting" of fixed model outputs using target-study human data, contrasted directly with our pre-inference "training" / "choice training" of model weights on historical studies.
 7. Field and data naming -> use "synthetic respondents" for general use and "synthetic choice data" for choice experiments in particular. Never use "silicon sampling" or "silicon samples" (non-Marketing Science terminology).
-8. Our seven empirical data collections -> "dataset" / "datasets" and "study" / "studies" are both allowed (e.g., "training datasets", "two training studies", "held-out test datasets"). Never call test datasets "test benchmarks", "benchmark studies", or "benchmark designs", and never call the validation dataset a "validation set". Reserve "benchmark" for the full-sample human slope benchmark and pretrained objective single-label benchmarks.
+8. Our ten empirical data collections -> "dataset" / "datasets" and "study" / "studies" are both allowed (e.g., "training datasets", "two validation datasets", "six held-out test datasets"). Never call test datasets "test benchmarks", "benchmark studies", or "benchmark designs", and never call validation datasets a "validation set". Reserve "benchmark" for the full-sample human slope benchmark and pretrained objective single-label benchmarks.
+9. Primary regression-error metric -> "y-standardized part-worth MSE" in prose and "Standardized part-worth MSE" (with "Standardized part-worth" for attribute slopes) in figure labels; never use "Cohen's d". Refer to the unit-average-range robustness metric as "range-normalized part-worth MSE".
 -->
 <p><strong>Abstract.</strong><br>
 Researchers increasingly use large language models (LLMs) as synthetic respondents in market research, conjoint analysis, and randomized experiments. However, synthetic choice data from off-the-shelf generative LLMs bias downstream econometric inference. We investigate decision models (System One architectures) for generating synthetic respondents. Using choice training, we update KEV model weights on historical respondent-level choice microdata by conditional maximum likelihood, before inference and without target-study data. Across three model scales, training on two discrete choice experiments lowers normalized part-worth error by 22% to 75% on four held-out datasets from new domains (vaccines, nutrition labels, consumer rights, and AI) and new response formats. A mid-sized choice-trained model (<code>KEV-4B</code>) outperforms a much larger off-the-shelf model (<code>KEV-9B</code>) on all four held-out datasets. However, minimizing cross-entropy does not align monotonically with part-worth recovery across training regimes and attribute subsets. Choice training thus complements post-inference calibration by providing a stronger starting point for estimating human preferences.</p>
@@ -185,14 +186,14 @@ Figure&nbsp;1: Choice training and unseen-study evaluation of decision models
 </figcaption>
 </figure>
 </div>
-<p><strong>Decision model parameterization.</strong> Consider a choice study composed of discrete-choice tasks indexed by <span class="math inline">\(t\)</span> (<a href="#fig-pipeline" class="quarto-xref">Figure&nbsp;1</a>, panel a). Each task pairs observed respondent covariates <span class="math inline">\(\mathbf{s}_t\)</span> (e.g., sex, age, education, income, political affiliation, and race), which vary by dataset, with a task context <span class="math inline">\(c_t\)</span> specifying the instructions and <span class="math inline">\(K_t \ge 2\)</span> discrete options. Let <span class="math inline">\(y_{t,k} \in \{0, 1\}\)</span> indicate whether the human respondent selects option <span class="math inline">\(k \in \{1, \dots, K_t\}\)</span> on task <span class="math inline">\(t\)</span>, with <span class="math inline">\(\sum_{k=1}^{K_t} y_{t,k} = 1\)</span>.</p>
-<p>Unlike LLMs that generate tokens autoregressively, a decision model replaces the vocabulary head of a pretrained language model with a pointer head that scores all <span class="math inline">\(K_t\)</span> options in one forward pass (<a href="#fig-pipeline" class="quarto-xref">Figure&nbsp;1</a>, panel b). For each option <span class="math inline">\(k\)</span>, the model computes a real-valued score <span class="math inline">\(z_{t,k}(\theta)\)</span> from <span class="math inline">\((\mathbf{s}_t, c_t)\)</span>. <span class="math inline">\(\theta\)</span> consists of trainable low-rank adaptation (LoRA) weights <span class="citation" data-cites="hu2021lora">(<a href="#ref-hu2021lora" role="doc-biblioref">Hu et al. 2021</a>)</span> on the backbone and the pointer-head parameters. Applying a softmax transformation produces the conditional choice probabilities: <span id="eq-model-pmf"><span class="math display">\[
-p_{t,k}(\theta) = P\big(y_{t,k} = 1 \mid \mathbf{s}_t, c_t; \theta\big) = \frac{\exp\!\big(z_{t,k}(\theta)\big)}{\sum_{m=1}^{K_t} \exp\!\big(z_{t,m}(\theta)\big)}.
+<p><strong>Decision model parameterization.</strong> Consider a choice study composed of discrete-choice tasks indexed by <span class="math inline">\(t\)</span> (<a href="#fig-pipeline" class="quarto-xref">Figure&nbsp;1</a>, panel a). Each task context <span class="math inline">\(c_t\)</span> specifies the instructions and <span class="math inline">\(K_t \ge 2\)</span> discrete options as presented to human respondents. Let <span class="math inline">\(y_{t,k} \in \{0, 1\}\)</span> indicate whether the human respondent selects option <span class="math inline">\(k \in \{1, \dots, K_t\}\)</span> on task <span class="math inline">\(t\)</span>, with <span class="math inline">\(\sum_{k=1}^{K_t} y_{t,k} = 1\)</span>.</p>
+<p>Unlike LLMs that generate tokens autoregressively, a decision model replaces the vocabulary head of a pretrained language model with a pointer head that scores all <span class="math inline">\(K_t\)</span> options in one forward pass (<a href="#fig-pipeline" class="quarto-xref">Figure&nbsp;1</a>, panel b). For each option <span class="math inline">\(k\)</span>, the model computes a real-valued score <span class="math inline">\(z_{t,k}(\theta)\)</span> from <span class="math inline">\(c_t\)</span>, where <span class="math inline">\(\theta\)</span> consists of trainable low-rank adaptation (LoRA) weights <span class="citation" data-cites="hu2021lora">(<a href="#ref-hu2021lora" role="doc-biblioref">Hu et al. 2021</a>)</span> on the backbone and the pointer-head parameters. Applying a softmax transformation produces the conditional choice probabilities: <span id="eq-model-pmf"><span class="math display">\[
+p_{t,k}(\theta) = P\big(y_{t,k} = 1 \mid c_t; \theta\big) = \frac{\exp\!\big(z_{t,k}(\theta)\big)}{\sum_{m=1}^{K_t} \exp\!\big(z_{t,m}(\theta)\big)}.
 \tag{1}\]</span></span> Formally, <a href="#eq-model-pmf" class="quarto-xref">Equation&nbsp;1</a> has the multinomial logit form, with <span class="math inline">\(z_{t,k}(\theta)\)</span> entering in place of systematic utility. Because <a href="#eq-model-pmf" class="quarto-xref">Equation&nbsp;1</a> normalizes directly over <span class="math inline">\(\{1, \dots, K_t\}\)</span> without text decoding, out-of-set outputs have zero probability by construction.</p>
-<p><strong>Choice training.</strong> Off-the-shelf decision models are trained on deterministic tasks with single-label answers. Therefore, the true conditional distribution of labels places all probability mass on one option. Minimizing cross-entropy on such data pushes predicted probabilities <span class="math inline">\(p_{t,k}(\theta)\)</span> toward zero and one. In contrast, in human choice studies, respondents with identical observed covariates, <span class="math inline">\(\mathbf{s}_t\)</span>, still differ in unobserved preferences. Therefore, the true conditional choice distribution <span class="math inline">\(\mathbf{q}_t = (q_{t,1}, \dots, q_{t,K_t})\)</span>, with <span class="math inline">\(q_{t,k} = P(y_{t,k} = 1 \mid \mathbf{s}_t, c_t)\)</span>, spreads probability mass across options rather than collapsing onto a single mode.</p>
-<p>Choice training updates <span class="math inline">\(\theta\)</span> before inference on historical respondent-level choice microdata (<a href="#fig-pipeline" class="quarto-xref">Figure&nbsp;1</a>, panel c). Starting from the off-the-shelf model checkpoint, we treat each task as an independent observation given the respondent’s covariates (i.e., a pooled likelihood), although each respondent may complete several tasks. We minimize empirical cross-entropy over mini-batches <span class="math inline">\(S\)</span> of historical tasks: <span id="eq-resp-ce"><span class="math display">\[
+<p><strong>Choice training.</strong> Off-the-shelf decision models are trained on deterministic tasks with single-label answers, so the true conditional distribution places all probability mass on one option and minimizing cross-entropy pushes predicted probabilities <span class="math inline">\(p_{t,k}(\theta)\)</span> toward zero and one. In contrast, respondents facing the same choice task <span class="math inline">\(c_t\)</span> in human studies differ in unobserved preferences. The true population choice distribution <span class="math inline">\(\mathbf{q}_t = (q_{t,1}, \dots, q_{t,K_t})\)</span>, with <span class="math inline">\(q_{t,k} = P(y_{t,k} = 1 \mid c_t)\)</span>, therefore spreads probability mass across options rather than collapsing onto a single mode.</p>
+<p>Choice training updates <span class="math inline">\(\theta\)</span> before inference on historical respondent-level choice microdata (<a href="#fig-pipeline" class="quarto-xref">Figure&nbsp;1</a>, panel c). Starting from the off-the-shelf model checkpoint, we treat each task as an independent observation (i.e., a pooled likelihood), although each respondent may complete several tasks. We minimize empirical cross-entropy over mini-batches <span class="math inline">\(S\)</span> of historical tasks: <span id="eq-resp-ce"><span class="math display">\[
 \mathcal{L}_{\mathrm{CE}}(\theta; S) = -\frac{1}{|S|} \sum_{t \in S} \sum_{k=1}^{K_t} y_{t,k} \log p_{t,k}(\theta).
-\tag{2}\]</span></span> Minimizing <a href="#eq-resp-ce" class="quarto-xref">Equation&nbsp;2</a> is equivalent to pooled conditional maximum likelihood estimation of <a href="#eq-model-pmf" class="quarto-xref">Equation&nbsp;1</a>. This objective is respondent-level because each term uses an individual respondent’s observed choice vector <span class="math inline">\(\mathbf{y}_t = (y_{t,1}, \dots, y_{t,K_t})\)</span>. Taking expectations over <span class="math inline">\(\mathbf{y}_t \sim \mathbf{q}_t\)</span> conditional on <span class="math inline">\((\mathbf{s}_t, c_t)\)</span> decomposes the expected task loss as</p>
+\tag{2}\]</span></span> Minimizing <a href="#eq-resp-ce" class="quarto-xref">Equation&nbsp;2</a> is equivalent to pooled conditional maximum likelihood estimation of <a href="#eq-model-pmf" class="quarto-xref">Equation&nbsp;1</a>. This objective is respondent-level because each term uses an individual respondent’s observed choice vector <span class="math inline">\(\mathbf{y}_t = (y_{t,1}, \dots, y_{t,K_t})\)</span>. Taking expectations over <span class="math inline">\(\mathbf{y}_t \sim \mathbf{q}_t\)</span> conditional on <span class="math inline">\(c_t\)</span> decomposes the expected task loss as</p>
 <p><span id="eq-ce-kl"><span class="math display">\[
 \begin{aligned}
 \mathbb{E}_{\mathbf{y}_t \sim \mathbf{q}_t}\!\left[-\sum_{k=1}^{K_t} y_{t,k} \log p_{t,k}(\theta)\right]
@@ -201,8 +202,8 @@ p_{t,k}(\theta) = P\big(y_{t,k} = 1 \mid \mathbf{s}_t, c_t; \theta\big) = \frac{
 \end{aligned}
 \tag{3}\]</span></span></p>
 <p>where <span class="math inline">\(\mathbf{p}_t(\theta) = (p_{t,1}(\theta), \dots, p_{t,K_t}(\theta))\)</span> is the predicted choice distribution from <a href="#eq-model-pmf" class="quarto-xref">Equation&nbsp;1</a>, <span class="math inline">\(H(\mathbf{q}_t) = -\sum_{k=1}^{K_t} q_{t,k} \log q_{t,k}\)</span> is the Shannon entropy of human choices, and <span class="math inline">\(D_{\mathrm{KL}}(\mathbf{q}_t \,\|\, \mathbf{p}_t(\theta)) = \sum_{k=1}^{K_t} q_{t,k} \log\big(q_{t,k} / p_{t,k}(\theta)\big)\)</span> is the Kullback-Leibler (KL) divergence. Because <span class="math inline">\(H(\mathbf{q}_t)\)</span> does not depend on <span class="math inline">\(\theta\)</span> and <span class="math inline">\(D_{\mathrm{KL}}(\mathbf{q}_t \,\|\, \mathbf{p}_t(\theta)) \ge 0\)</span> with equality if and only if <span class="math inline">\(\mathbf{p}_t(\theta) = \mathbf{q}_t\)</span>, cross-entropy is a strictly proper scoring rule (i.e., its expected value is minimized only by the true choice distribution).</p>
-<p><a href="#eq-ce-kl" class="quarto-xref">Equation&nbsp;3</a> resolves an apparent tension in our objective function. Choice training minimizes the same cross-entropy loss on the same one-hot label format as training regimes that have a single correct answer. What separates the two is the distribution of <span class="math inline">\(\mathbf{q}_t\)</span>. On objective tasks, <span class="math inline">\(\mathbf{q}_t\)</span> places all probability mass on the correct option (<span class="math inline">\(H(\mathbf{q}_t) = 0\)</span>), so minimizing the KL term pushes <span class="math inline">\(\mathbf{p}_t(\theta)\)</span> toward zero and one. On human choice data, if respondents with identical <span class="math inline">\((\mathbf{s}_t, c_t)\)</span> choose differently, <span class="math inline">\(\mathbf{q}_t\)</span> becomes interior (<span class="math inline">\(H(\mathbf{q}_t) &gt; 0\)</span>). Thus, the same loss function drives <span class="math inline">\(\mathbf{p}_t(\theta)\)</span> toward interior probabilities rather than the most common option. Each one-hot choice is a single draw from <span class="math inline">\(\mathbf{q}_t\)</span>, hence training requires no aggregate choice shares. This property is essential in randomized designs with sparse respondent covariates and task attributes, where each unique combination <span class="math inline">\((\mathbf{s}_t, c_t)\)</span> is typically observed only once and, thus, empirical choice shares cannot be estimated cell by cell. In such cases, the model recovers <span class="math inline">\(\mathbf{q}_t\)</span> by sharing parameters across respondents and tasks with similar covariates and attributes. Because this argument holds in expectation, a sufficiently flexible model could still memorize individual choices. Therefore, choice training should still select the best checkpoint on held-out validation data. Importantly, no target-study data enters <a href="#eq-resp-ce" class="quarto-xref">Equation&nbsp;2</a>, so downstream econometric evaluation measures genuine generalizability to unseen studies.</p>
-<p><strong>Econometric evaluation.</strong> On a held-out evaluation dataset, we hold <span class="math inline">\(\theta\)</span> fixed and evaluate treatment-effect recovery using ordinary least squares (OLS) regressions defined by the dataset’s experimental design (<a href="#fig-pipeline" class="quarto-xref">Figure&nbsp;1</a>, panel d). When attributes are randomized independently, additive OLS nonparametrically identifies average marginal component effects without parametric functional-form assumptions <span class="citation" data-cites="hainmueller2014causal bansak2023using">(<a href="#ref-hainmueller2014causal" role="doc-biblioref">Hainmueller et al. 2014</a>, <a href="#ref-bansak2023using" role="doc-biblioref">Bansak et al. 2023</a>)</span>, and the same identification extends to restricted designs once interactions among constrained attributes are included. Applying the same linear specification symmetrically to both human responses and model-implied expected outcomes places the human benchmark and synthetic choice data on a common estimator across binary choices, multi-option choices with an outside option, and ordinal ratings. Consider each regression <span class="math inline">\(g \in \{1, \dots, G\}\)</span> in the dataset, with full-column-rank design matrix <span class="math inline">\(\mathbf{X}^{(g)}\)</span> and human outcome vector <span class="math inline">\(\mathbf{o}^{(g)}\)</span>. The matrix <span class="math inline">\(\mathbf{X}^{(g)}\)</span> contains an intercept and <span class="math inline">\(d_g\)</span> treatment or attribute indicators from the experiment design. Across our evaluation designs, each entry of the regression outcome <span class="math inline">\(\mathbf{o}^{(g)}\)</span> is a linear function of the choice indicators <span class="math inline">\(y_{t,k}\)</span>. It is either a binary indicator <span class="math inline">\(y_{t,k}\)</span> for choosing a given profile or target option (zero across profiles when the outside option is chosen) or the numeric rating <span class="math inline">\(\sum_{k=1}^{K_t} k\,y_{t,k}\)</span> on an ordinal scale, treating adjacent rating categories as equally spaced. By linearity of expectation, replacing each realized indicator <span class="math inline">\(y_{t,k}\)</span> with its predicted probability <span class="math inline">\(p_{t,k}(\theta)\)</span> from <a href="#eq-model-pmf" class="quarto-xref">Equation&nbsp;1</a> yields the exact expected outcome vector <span class="math inline">\(\bar{\mathbf{o}}^{(g)}(\theta)\)</span> that would result from averaging over synthetic choices drawn from <span class="math inline">\(\mathbf{p}_t(\theta)\)</span>.</p>
+<p><a href="#eq-ce-kl" class="quarto-xref">Equation&nbsp;3</a> resolves an apparent tension in our objective function. Choice training minimizes the same cross-entropy loss on the same one-hot label format as training regimes with a single correct answer, yet the two differ in the distribution of <span class="math inline">\(\mathbf{q}_t\)</span>. On objective tasks, <span class="math inline">\(\mathbf{q}_t\)</span> puts all probability mass on the correct option (<span class="math inline">\(H(\mathbf{q}_t) = 0\)</span>), so minimizing the KL term drives <span class="math inline">\(\mathbf{p}_t(\theta)\)</span> toward zero and one. On human choice data, because different respondents facing the same task <span class="math inline">\(c_t\)</span> choose differently, <span class="math inline">\(\mathbf{q}_t\)</span> is interior (<span class="math inline">\(H(\mathbf{q}_t) &gt; 0\)</span>), so the same loss drives <span class="math inline">\(\mathbf{p}_t(\theta)\)</span> toward interior choice probabilities rather than the most common option. Each one-hot choice is a single draw from <span class="math inline">\(\mathbf{q}_t\)</span>, so training requires no aggregate choice shares. This property is essential in randomized conjoint designs with many attribute combinations, where each unique task <span class="math inline">\(c_t\)</span> is typically observed only once and empirical choice shares cannot be estimated cell by cell. Instead, the model recovers <span class="math inline">\(\mathbf{q}_t\)</span> by sharing parameters across tasks with related attributes and descriptions. Because this argument holds in expectation, a flexible model could still overfit individual training choices, so we select each run’s checkpoint on held-out validation datasets. When validation datasets differ in option counts, dividing each task’s cross-entropy by its uniform-guessing baseline <span class="math inline">\(\log K_t\)</span> and averaging over tasks yields chance-normalized cross-entropy (simplifying to <span class="math inline">\(\mathrm{CE}_v / \log K_v\)</span> when dataset <span class="math inline">\(v\)</span> has a fixed option count <span class="math inline">\(K_v\)</span>). This places every validation dataset on a common scale where <span class="math inline">\(1.0\)</span> equals uniform guessing, and we select the checkpoint with the lowest equal-weight average across validation datasets. Importantly, no target-study data enters <a href="#eq-resp-ce" class="quarto-xref">Equation&nbsp;2</a> or checkpoint selection, so downstream econometric evaluation measures genuine generalizability to unseen studies.</p>
+<p><strong>Econometric evaluation.</strong> On a held-out evaluation dataset, we hold <span class="math inline">\(\theta\)</span> fixed and evaluate treatment-effect recovery using ordinary least squares (OLS) regressions defined by the dataset’s experimental design (<a href="#fig-pipeline" class="quarto-xref">Figure&nbsp;1</a>, panel d). When attributes are randomized independently, additive OLS nonparametrically identifies average marginal component effects <span class="citation" data-cites="hainmueller2014causal bansak2023using">(<a href="#ref-hainmueller2014causal" role="doc-biblioref">Hainmueller et al. 2014</a>, <a href="#ref-bansak2023using" role="doc-biblioref">Bansak et al. 2023</a>)</span>, and the same identification extends to restricted designs once interactions among constrained attributes are included. Applying the same linear specification symmetrically to both human responses and model-implied expected outcomes places the human benchmark and synthetic choice data on a common estimator across binary choices, multi-option choices with or without an outside option, and ordinal ratings. Consider each regression <span class="math inline">\(g \in \{1, \dots, G\}\)</span> in the dataset, with full-column-rank design matrix <span class="math inline">\(\mathbf{X}^{(g)}\)</span> and human outcome vector <span class="math inline">\(\mathbf{o}^{(g)}\)</span>. The matrix <span class="math inline">\(\mathbf{X}^{(g)}\)</span> contains an intercept and <span class="math inline">\(d_g\)</span> treatment or attribute indicators from the experiment design. When each entry of the regression outcome <span class="math inline">\(\mathbf{o}^{(g)}\)</span> is a linear function of the choice indicators <span class="math inline">\(y_{t,k}\)</span>, such as a binary indicator for choosing a given profile or target option (zero across profiles when an outside option is chosen) or an equally spaced ordinal rating <span class="math inline">\(\sum_{k=1}^{K_t} k\,y_{t,k}\)</span>, linearity of expectation applies directly. Replacing each realized indicator <span class="math inline">\(y_{t,k}\)</span> with its predicted probability <span class="math inline">\(p_{t,k}(\theta)\)</span> from <a href="#eq-model-pmf" class="quarto-xref">Equation&nbsp;1</a> yields the exact expected outcome vector <span class="math inline">\(\bar{\mathbf{o}}^{(g)}(\theta)\)</span> that would result from averaging over synthetic choices drawn from <span class="math inline">\(\mathbf{p}_t(\theta)\)</span>.</p>
 <p>Applying the OLS operator <span class="math inline">\(\mathbf{A}^{(g)} = (\mathbf{X}^{(g)\top}\mathbf{X}^{(g)})^{-1}\mathbf{X}^{(g)\top}\)</span> to the human and model-predicted outcome vectors defines the intercepts and slopes:</p>
 <p><span id="eq-pop-ols"><span class="math display">\[
 \begin{pmatrix}
@@ -218,24 +219,25 @@ p_{t,k}(\theta) = P\big(y_{t,k} = 1 \mid \mathbf{s}_t, c_t; \theta\big) = \frac{
 = \mathbf{A}^{(g)}\bar{\mathbf{o}}^{(g)}(\theta),
 \tag{4}\]</span></span></p>
 <p>where <span class="math inline">\(\hat{\alpha}^{(g)}\)</span> and <span class="math inline">\(\bar{\alpha}^{(g)}(\theta)\)</span> are the intercepts, <span class="math inline">\(\hat{\boldsymbol{\beta}}^{(g)}\)</span> is the full-sample human slope benchmark, and <span class="math inline">\(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\)</span> is the vector of <span class="math inline">\(d_g\)</span> synthetic treatment or attribute slopes. Because <span class="math inline">\(\mathbf{X}^{(g)}\)</span> is fixed and OLS is linear in the outcome vector, <span class="math inline">\(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\)</span> equals the exact expectation of the OLS slope estimator over synthetic choices drawn from <span class="math inline">\(p_{t,k}(\theta)\)</span>, with zero Monte Carlo variance.<a href="#fn1" class="footnote-ref" id="fnref1" role="doc-noteref"><sup>1</sup></a></p>
-<p>Raw dummy-coded OLS slopes depend on the arbitrary omitted reference level within each attribute <span class="citation" data-cites="green1978conjoint leeper2020measuring">(<a href="#ref-green1978conjoint" role="doc-biblioref">Green and Srinivasan 1978</a>, <a href="#ref-leeper2020measuring" role="doc-biblioref">Leeper et al. 2020</a>)</span>. In addition, raw slope magnitudes are not directly comparable across studies because they reflect study-specific outcome units (choice probabilities versus a five-point ordinal rating scale) and task structure (the number of options, baseline choice shares, and any outside option). Even within a single study, differences in overall response sharpness between synthetic and human choices approximately stretch or compress all OLS slopes together, analogous to scale differences in discrete-choice models <span class="citation" data-cites="swait1993role louviere2000stated train2009discrete">(<a href="#ref-swait1993role" role="doc-biblioref">Swait and Louviere 1993</a>, <a href="#ref-louviere2000stated" role="doc-biblioref">Louviere et al. 2000</a>, <a href="#ref-train2009discrete" role="doc-biblioref">Train 2009</a>)</span>. To compare relative preferences independently of reference-category coding, outcome units, and overall response dispersion across studies, we normalize the estimated part-worths within each regression <span class="math inline">\(g \in \{1, \dots, G\}\)</span>. Suppose regression <span class="math inline">\(g\)</span> contains <span class="math inline">\(A_g\)</span> discrete attributes or treatment factors, where attribute <span class="math inline">\(a \in \{1, \dots, A_g\}\)</span> has <span class="math inline">\(L_{g,a}\)</span> levels and <span class="math inline">\(d_g = \sum_{a=1}^{A_g} (L_{g,a} - 1)\)</span> non-reference OLS slopes. For either the human estimates <span class="math inline">\(\hat{\boldsymbol{\beta}}^{(g)}\)</span> or the synthetic estimates <span class="math inline">\(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\)</span>, let <span class="math inline">\(u_{a,1}^{(g)} = 0\)</span> denote the omitted reference level of attribute <span class="math inline">\(a\)</span> and let <span class="math inline">\(u_{a,\ell}^{(g)}\)</span> for <span class="math inline">\(\ell \in \{2, \dots, L_{g,a}\}\)</span> denote the corresponding slope entry in <span class="math inline">\(\hat{\boldsymbol{\beta}}^{(g)}\)</span> or <span class="math inline">\(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\)</span>. We zero-center the <span class="math inline">\(L_{g,a}\)</span> part-worths within each attribute and divide all attributes in regression <span class="math inline">\(g\)</span> jointly by the mean attribute range so that every regression has zero within-attribute sums and unit average attribute range:</p>
-<p><span id="eq-norm-partworth"><span class="math display">\[
-\tilde{u}_{a,\ell}^{(g)} = \frac{u_{a,\ell}^{(g)} - \bar{u}_a^{(g)}}{\frac{1}{A_g} \sum_{a'=1}^{A_g} \left(\max_{\ell'} u_{a',\ell'}^{(g)} - \min_{\ell'} u_{a',\ell'}^{(g)}\right)},
+<p>Raw dummy-coded OLS slopes depend on the arbitrary omitted reference level within each attribute <span class="citation" data-cites="green1978conjoint leeper2020measuring">(<a href="#ref-green1978conjoint" role="doc-biblioref">Green and Srinivasan 1978</a>, <a href="#ref-leeper2020measuring" role="doc-biblioref">Leeper et al. 2020</a>)</span>. In addition, raw slope magnitudes are not directly comparable across designs whose outcome scales and outcome dispersion differ markedly across ordinal ratings and multi-option choice tasks. Suppose regression <span class="math inline">\(g\)</span> contains <span class="math inline">\(A_g\)</span> discrete attributes or treatment factors, where attribute <span class="math inline">\(a \in \{1, \dots, A_g\}\)</span> has <span class="math inline">\(L_{g,a}\)</span> levels and <span class="math inline">\(d_g = \sum_{a=1}^{A_g} (L_{g,a} - 1)\)</span> non-reference OLS slopes. For either the human estimates <span class="math inline">\(\hat{\boldsymbol{\beta}}^{(g)}\)</span> or the synthetic estimates <span class="math inline">\(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\)</span>, let <span class="math inline">\(u_{a,1}^{(g)} = 0\)</span> denote the omitted reference level of attribute <span class="math inline">\(a\)</span> and let <span class="math inline">\(u_{a,\ell}^{(g)}\)</span> for <span class="math inline">\(\ell \in \{2, \dots, L_{g,a}\}\)</span> denote the corresponding slope entry in <span class="math inline">\(\hat{\boldsymbol{\beta}}^{(g)}\)</span> or <span class="math inline">\(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\)</span>. To remove reference-category dependence while placing all designs in common outcome standard-deviation units, we zero-center the <span class="math inline">\(L_{g,a}\)</span> part-worths within each attribute and divide by the marginal human outcome standard deviation <span class="math inline">\(\sigma_{y,g} = \mathrm{SD}(\mathbf{o}^{(g)})\)</span>:</p>
+<p><span id="eq-std-partworth"><span class="math display">\[
+\tilde{u}_{a,\ell}^{(g)} = \frac{u_{a,\ell}^{(g)} - \bar{u}_a^{(g)}}{\sigma_{y,g}},
 \qquad
 \bar{u}_a^{(g)} = \frac{1}{L_{g,a}} \sum_{\ell=1}^{L_{g,a}} u_{a,\ell}^{(g)}.
 \tag{5}\]</span></span></p>
-<p>Applying <a href="#eq-norm-partworth" class="quarto-xref">Equation&nbsp;5</a> independently to <span class="math inline">\(\hat{\boldsymbol{\beta}}^{(g)}\)</span> and <span class="math inline">\(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\)</span> preserves within-attribute contrasts up to a common positive scale factor per regression, leaving relative attribute importance weights and trade-off ratios unchanged while placing binary choices and five-point ordinal ratings on a common dimensionless scale <span class="citation" data-cites="green1978conjoint">(<a href="#ref-green1978conjoint" role="doc-biblioref">Green and Srinivasan 1978</a>)</span>. When a regression contains a single treatment factor (<span class="math inline">\(A_g = 1\)</span>), <a href="#eq-norm-partworth" class="quarto-xref">Equation&nbsp;5</a> scales the treatment-arm effects to unit total range so that evaluation compares the ordering and relative spacing of the arms. Within each regression <span class="math inline">\(g\)</span>, stacking the <span class="math inline">\(P_g = \sum_{a=1}^{A_g} L_{g,a}\)</span> normalized part-worth levels yields the human benchmark vector <span class="math inline">\(\tilde{\boldsymbol{\beta}}^{(g)}\)</span> and the synthetic vector <span class="math inline">\(\tilde{\boldsymbol{\beta}}^{(g)}(\theta)\)</span>. Across all <span class="math inline">\(G\)</span> regressions, totaling <span class="math inline">\(P = \sum_{g=1}^G P_g\)</span> normalized part-worth levels, we compare the two via normalized mean squared error <span class="citation" data-cites="wang2026large">(<a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span>:</p>
+<p>By linearity of OLS, dividing by <span class="math inline">\(\sigma_{y,g}\)</span> in <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a> is algebraically identical to running <a href="#eq-pop-ols" class="quarto-xref">Equation&nbsp;4</a> on y-standardized outcomes <span class="math inline">\(\mathbf{o}^{(g)} / \sigma_{y,g}\)</span> and <span class="math inline">\(\bar{\mathbf{o}}^{(g)}(\theta) / \sigma_{y,g}\)</span> before zero-centering within each attribute. Crucially, because <span class="math inline">\(\sigma_{y,g}\)</span> depends only on the human outcome distribution and not on <span class="math inline">\(\theta\)</span>, y-standardization preserves both relative attribute trade-offs and effect magnitudes on a fixed, <span class="math inline">\(\theta\)</span>-independent scale, penalizing over-sharp models with inflated slopes and over-flat models with attenuated slopes alike.</p>
+<p>Within each regression <span class="math inline">\(g\)</span>, stacking the <span class="math inline">\(P_g = \sum_{a=1}^{A_g} L_{g,a}\)</span> y-standardized part-worth levels yields the human benchmark vector <span class="math inline">\(\tilde{\boldsymbol{\beta}}^{(g)}\)</span> and the synthetic vector <span class="math inline">\(\tilde{\boldsymbol{\beta}}^{(g)}(\theta)\)</span>. Across all <span class="math inline">\(G\)</span> regressions, totaling <span class="math inline">\(P = \sum_{g=1}^G P_g\)</span> part-worth levels, we measure econometric recovery via part-worth mean squared error <span class="citation" data-cites="wang2026large">(cf.; <a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span>, evaluated on the y-standardized levels:</p>
 <p><span id="eq-eval-mse"><span class="math display">\[
 \mathrm{MSE}_{\beta}(\theta) = \frac{1}{P} \sum_{g=1}^G \left\lVert \tilde{\boldsymbol{\beta}}^{(g)}(\theta) - \tilde{\boldsymbol{\beta}}^{(g)} \right\rVert_2^2.
 \tag{6}\]</span></span></p>
-<p>Alongside <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>, we evaluate <a href="#eq-resp-ce" class="quarto-xref">Equation&nbsp;2</a> across all tasks in each dataset to report held-out cross-entropy in nats (<a href="#tbl-results-mse" class="quarto-xref">Table&nbsp;2</a>). Because <a href="#eq-norm-partworth" class="quarto-xref">Equation&nbsp;5</a> rescales each regression to unit average range, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a> evaluates relative part-worth patterns regardless of raw effect magnitude. Uniformly attenuated or inflated slopes therefore receive no penalty under <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>, whereas cross-entropy strictly penalizes miscalibration in response sharpness and baseline choice probabilities given <span class="math inline">\((\mathbf{s}_t, c_t)\)</span> (<a href="#eq-ce-kl" class="quarto-xref">Equation&nbsp;3</a>).</p>
+<p>Because differences in overall response sharpness can stretch or compress all slopes together <span class="citation" data-cites="swait1993role louviere2000stated train2009discrete">(<a href="#ref-swait1993role" role="doc-biblioref">Swait and Louviere 1993</a>, <a href="#ref-louviere2000stated" role="doc-biblioref">Louviere et al. 2000</a>, <a href="#ref-train2009discrete" role="doc-biblioref">Train 2009</a>)</span>, we also report range-normalized part-worth MSE in the Web Appendix as a scale-invariant complement, defining <span class="math inline">\(\tilde{u}_{a,\ell}^{(g),\mathrm{range}}\)</span> by dividing all zero-centered part-worths in regression <span class="math inline">\(g\)</span> jointly by their mean attribute range, computed separately for human and synthetic estimates <span class="citation" data-cites="green1978conjoint">(<a href="#ref-green1978conjoint" role="doc-biblioref">Green and Srinivasan 1978</a>)</span>. Alongside <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>, we report held-out chance-normalized cross-entropy (<span class="math inline">\(\mathrm{CE} / \log K\)</span>; <a href="#tbl-results-mse" class="quarto-xref">Table&nbsp;2</a>), which evaluates choice-probability calibration on a common scale across heterogeneous option counts (<a href="#eq-ce-kl" class="quarto-xref">Equation&nbsp;3</a>).</p>
 </section>
 <section id="sec-setup" class="level1">
 <h1>Experimental setup</h1>
 <section id="datasets" class="level2">
 <h2 class="anchored" data-anchor-id="datasets">Datasets</h2>
-<p>For choice training, we use seven datasets from distinct product and policy domains (<a href="#tbl-datasets" class="quarto-xref">Table&nbsp;1</a>). Two datasets provide the respondent-level training microdata: a paired electricity-plan conjoint <span class="citation" data-cites="wu2025partisan">(<code>Electricity</code>; <a href="#ref-wu2025partisan" role="doc-biblioref">Wu 2025</a>)</span> and a discrete-choice experiment on drone versus ground delivery across four vendor contexts <span class="citation" data-cites="berke2023drone">(<code>Drones</code>; <a href="#ref-berke2023drone" role="doc-biblioref">Berke et al. 2023</a>)</span>. Both training datasets vary price (monthly bill or delivery fee) alongside non-price attributes. A separate airline conjoint <span class="citation" data-cites="goldfarb2026comfort">(<code>Flights</code>; <a href="#ref-goldfarb2026comfort" role="doc-biblioref">Goldfarb et al. 2026</a>)</span> dataset serves as our validation dataset, which we use to tune hyperparameters and select the best checkpoint (lowest <code>Flights</code> <span class="math inline">\(\mathrm{MSE}_\beta\)</span>). Finally, we use four held-out test datasets to evaluate generalizability to new studies, domains, and choice format.</p>
-<p>Two test datasets include prices on products with price ranges absent from training (<code>Consumer rights</code> and <code>AI &amp; offshoring</code>), whereas the other two share no attributes with the training datasets (<code>Food labels</code> and <code>Vaccines</code>). Response formats in the test sets are also different from the binary choices used in training (<a href="#tbl-datasets" class="quarto-xref">Table&nbsp;1</a>). The test datasets have a three-option conjoint with an outside option (<code>Vaccines</code>), a three-option identification task (<code>Food labels</code>), and a five-point ordinal rating (<code>AI &amp; offshoring</code>). Across all seven datasets, each choice task conditions on the respondent’s observed covariates <span class="math inline">\(\mathbf{s}_t\)</span> in a standardized text format (<a href="#fig-pipeline" class="quarto-xref">Figure&nbsp;1</a>, panel a). To support reproducibility and reuse across future choice studies, we also release our standalone, CPU-only data standardization pipeline (canonical Parquet schema, cross-study covariate harmonization rules, verbatim stimulus reconstructors, curated question audit metadata, and archive verification checks) so researchers can rebuild every standardized table directly from the original public replication archives without redistributing respondent microdata.</p>
+<p>For choice training and evaluation, we assemble ten empirical datasets spanning distinct product, transportation, labor, health, and nutrition domains (<a href="#tbl-datasets" class="quarto-xref">Table&nbsp;1</a>). Two datasets provide the respondent-level training microdata: a paired electricity-plan conjoint <span class="citation" data-cites="wu2025partisan">(<code>Electricity</code>; <a href="#ref-wu2025partisan" role="doc-biblioref">Wu 2025</a>)</span> and a discrete-choice experiment on drone versus ground delivery across four vendor contexts <span class="citation" data-cites="berke2023drone">(<code>Drones</code>; <a href="#ref-berke2023drone" role="doc-biblioref">Berke et al. 2023</a>)</span>, both using binary choices (<span class="math inline">\(K = 2\)</span>). Two separate conjoint studies serve as our validation datasets: an airline conjoint <span class="citation" data-cites="goldfarb2026comfort">(<code>Flights</code>; <a href="#ref-goldfarb2026comfort" role="doc-biblioref">Goldfarb et al. 2026</a>)</span> and an electric-vehicle conjoint spanning car and SUV buyers <span class="citation" data-cites="forsythe2023technology">(<code>EV adoption</code>; <a href="#ref-forsythe2023technology" role="doc-biblioref">Forsythe et al. 2023</a>)</span>. We use these two validation datasets jointly for checkpoint selection via lowest equal-weight average chance-normalized cross-entropy (<a href="#sec-methodology" class="quarto-xref">Section&nbsp;3</a>), dividing by <span class="math inline">\(\log 2\)</span> on <code>Flights</code> and <span class="math inline">\(\log 3\)</span> on <code>EV adoption</code> so both datasets enter on equal footing. Finally, six held-out test datasets never enter training or checkpoint selection and evaluate unseen-study transfer across new domains, attributes, and response formats.</p>
+<p>Both domains and response formats in the validation and held-out test datasets extend well beyond the binary tasks used in training (<a href="#tbl-datasets" class="quarto-xref">Table&nbsp;1</a>). Alongside binary choices (<code>Flights</code>, <code>Consumer rights</code>, and <code>Vaccine incentives</code>), evaluation covers three-option vehicle choices (<code>EV adoption</code>), a three-option vaccine conjoint with an outside option (<code>Vaccine attributes</code>), three-option food-label selection (<code>Food labels</code>), five-point ordinal policy-support ratings (<code>AI &amp; offshoring</code>), and sixteen-option beverage and snack selection (<code>Vending choice</code>). Each choice task is serialized from its verbatim task instructions, profile attributes, and choice options in a standardized text format (<a href="#fig-pipeline" class="quarto-xref">Figure&nbsp;1</a>, panel a). We release our standalone data standardization pipeline so future work can train and evaluate models directly on these datasets.</p>
 <div id="tbl-datasets" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-datasets-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -244,10 +246,9 @@ Table&nbsp;1: Summary of training, validation, and held-out test datasets
 <div aria-describedby="tbl-datasets-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table" data-custom-style="APATable">
 <colgroup>
-<col style="width: 24%">
-<col style="width: 24%">
-<col style="width: 25%">
-<col style="width: 4%">
+<col style="width: 30%">
+<col style="width: 43%">
+<col style="width: 5%">
 <col style="width: 7%">
 <col style="width: 8%">
 <col style="width: 5%">
@@ -255,8 +256,7 @@ Table&nbsp;1: Summary of training, validation, and held-out test datasets
 <thead>
 <tr class="header">
 <th style="text-align: left;">Dataset</th>
-<th style="text-align: left;">Price attributes</th>
-<th style="text-align: left;">Non-price attributes</th>
+<th style="text-align: left;">Attributes</th>
 <th style="text-align: right;"><span class="math inline">\(K\)</span></th>
 <th style="text-align: right;"><span class="math inline">\(N\)</span></th>
 <th style="text-align: right;">Tasks</th>
@@ -267,7 +267,6 @@ Table&nbsp;1: Summary of training, validation, and held-out test datasets
 <tr class="odd">
 <td style="text-align: left;"><em>Training</em></td>
 <td style="text-align: left;"></td>
-<td style="text-align: left;"></td>
 <td style="text-align: right;"></td>
 <td style="text-align: right;"></td>
 <td style="text-align: right;"></td>
@@ -275,8 +274,7 @@ Table&nbsp;1: Summary of training, validation, and held-out test datasets
 </tr>
 <tr class="even">
 <td style="text-align: left;">Electricity <span class="citation" data-cites="wu2025partisan">(<a href="#ref-wu2025partisan" role="doc-biblioref">Wu 2025</a>)</span></td>
-<td style="text-align: left;">Monthly bill ($105 to $125)</td>
-<td style="text-align: left;">Renewable share (10% to 100%), local renewables</td>
+<td style="text-align: left;">Monthly bill, renewable share, local renewables</td>
 <td style="text-align: right;">2</td>
 <td style="text-align: right;">1,861</td>
 <td style="text-align: right;">18,591</td>
@@ -284,8 +282,7 @@ Table&nbsp;1: Summary of training, validation, and held-out test datasets
 </tr>
 <tr class="odd">
 <td style="text-align: left;">Drones <span class="citation" data-cites="berke2023drone">(<a href="#ref-berke2023drone" role="doc-biblioref">Berke et al. 2023</a>)</span></td>
-<td style="text-align: left;">Delivery fee ($0 to $10)</td>
-<td style="text-align: left;">Wait time, drone privacy</td>
+<td style="text-align: left;">Delivery fee, wait time, drone privacy</td>
 <td style="text-align: right;">2</td>
 <td style="text-align: right;">3,625</td>
 <td style="text-align: right;">36,297</td>
@@ -294,7 +291,6 @@ Table&nbsp;1: Summary of training, validation, and held-out test datasets
 <tr class="even">
 <td style="text-align: left;"><em>Validation</em></td>
 <td style="text-align: left;"></td>
-<td style="text-align: left;"></td>
 <td style="text-align: right;"></td>
 <td style="text-align: right;"></td>
 <td style="text-align: right;"></td>
@@ -302,57 +298,75 @@ Table&nbsp;1: Summary of training, validation, and held-out test datasets
 </tr>
 <tr class="odd">
 <td style="text-align: left;">Flights <span class="citation" data-cites="goldfarb2026comfort">(<a href="#ref-goldfarb2026comfort" role="doc-biblioref">Goldfarb et al. 2026</a>)</span></td>
-<td style="text-align: left;">Ticket price ($250 to $325)</td>
-<td style="text-align: left;">Sustainable aviation fuel, airline, baggage, legroom, seat</td>
+<td style="text-align: left;">Ticket price, sustainable aviation fuel, airline, baggage, legroom, seat</td>
 <td style="text-align: right;">2</td>
 <td style="text-align: right;">1,000</td>
 <td style="text-align: right;">5,000</td>
 <td style="text-align: right;">12</td>
 </tr>
 <tr class="even">
+<td style="text-align: left;">EV adoption <span class="citation" data-cites="forsythe2023technology">(<a href="#ref-forsythe2023technology" role="doc-biblioref">Forsythe et al. 2023</a>)</span></td>
+<td style="text-align: left;">Vehicle price, operating cost, powertrain and range, brand origin, fast charging, acceleration</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">1,626</td>
+<td style="text-align: right;">24,390</td>
+<td style="text-align: right;">46</td>
+</tr>
+<tr class="odd">
 <td style="text-align: left;"><em>Test</em></td>
-<td style="text-align: left;"></td>
 <td style="text-align: left;"></td>
 <td style="text-align: right;"></td>
 <td style="text-align: right;"></td>
 <td style="text-align: right;"></td>
 <td style="text-align: right;"></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;">Consumer rights <span class="citation" data-cites="kantorowicz2026consumers">(<a href="#ref-kantorowicz2026consumers" role="doc-biblioref">Kantorowicz-Reznichenko et al. 2026</a>)</span></td>
-<td style="text-align: left;">Laptop ($500 to $2,000) and laundry ($400 to $1,400) price</td>
-<td style="text-align: left;">Brand, specs, warranty, privacy, liability, conflict resolution</td>
+<td style="text-align: left;">Laptop and laundry price, brand, specs, warranty, privacy, liability, conflict resolution</td>
 <td style="text-align: right;">2</td>
 <td style="text-align: right;">2,242</td>
 <td style="text-align: right;">26,823</td>
 <td style="text-align: right;">38</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;">AI &amp; offshoring <span class="citation" data-cites="magistro2026attitudes">(<a href="#ref-magistro2026attitudes" role="doc-biblioref">Magistro et al. 2026</a>)</span></td>
-<td style="text-align: left;">Smartphone price ($300 to $600)</td>
-<td style="text-align: left;">Customer service, factory, and data science jobs</td>
+<td style="text-align: left;">Smartphone price, customer service, factory, and data science jobs</td>
 <td style="text-align: right;">5</td>
 <td style="text-align: right;">5,525</td>
 <td style="text-align: right;">21,005</td>
 <td style="text-align: right;">32</td>
 </tr>
+<tr class="even">
+<td style="text-align: left;">Vaccine incentives <span class="citation" data-cites="kreps2021public">(<a href="#ref-kreps2021public" role="doc-biblioref">Kreps et al. 2021</a>)</span></td>
+<td style="text-align: left;">Co-pay or cash incentive, efficacy, mild side effects, FDA approval, manufacturer</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">1,096</td>
+<td style="text-align: right;">7,672</td>
+<td style="text-align: right;">11</td>
+</tr>
 <tr class="odd">
+<td style="text-align: left;">Vaccine attributes <span class="citation" data-cites="kreps2020factors">(<a href="#ref-kreps2020factors" role="doc-biblioref">Kreps et al. 2020</a>)</span></td>
+<td style="text-align: left;">Efficacy, duration, side effects, FDA approval, origin, endorsements</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">1,971</td>
+<td style="text-align: right;">9,855</td>
+<td style="text-align: right;">11</td>
+</tr>
+<tr class="even">
 <td style="text-align: left;">Food labels <span class="citation" data-cites="grummon2025nutrition">(<a href="#ref-grummon2025nutrition" role="doc-biblioref">Grummon et al. 2025</a>)</span></td>
-<td style="text-align: left;">None</td>
 <td style="text-align: left;">Front-of-package warning labels (6 arms)</td>
 <td style="text-align: right;">3</td>
 <td style="text-align: right;">5,633</td>
 <td style="text-align: right;">33,798</td>
 <td style="text-align: right;">5</td>
 </tr>
-<tr class="even">
-<td style="text-align: left;">Vaccines <span class="citation" data-cites="kreps2020factors">(<a href="#ref-kreps2020factors" role="doc-biblioref">Kreps et al. 2020</a>)</span></td>
-<td style="text-align: left;">None</td>
-<td style="text-align: left;">Efficacy, duration, side effects, FDA, origin, endorsements</td>
-<td style="text-align: right;">3</td>
-<td style="text-align: right;">1,971</td>
-<td style="text-align: right;">9,855</td>
-<td style="text-align: right;">11</td>
+<tr class="odd">
+<td style="text-align: left;">Vending choice <span class="citation" data-cites="grummon2023effects">(<a href="#ref-grummon2023effects" role="doc-biblioref">Grummon et al. 2023</a>)</span></td>
+<td style="text-align: left;">Front-of-package beverage and snack labels (4 systems)</td>
+<td style="text-align: right;">16</td>
+<td style="text-align: right;">7,943</td>
+<td style="text-align: right;">15,886</td>
+<td style="text-align: right;">10</td>
 </tr>
 </tbody>
 </table>
@@ -360,14 +374,13 @@ Table&nbsp;1: Summary of training, validation, and held-out test datasets
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Shorthand labels in the Dataset column are used throughout the paper. <span class="math inline">\(K\)</span> is the number of response options per choice task. <span class="math inline">\(N\)</span> is the number of respondents. <span class="math inline">\(d\)</span> reports the total number of non-reference treatment or attribute slopes across each dataset’s experimental design (<a href="#sec-methodology" class="quarto-xref">Section&nbsp;3</a>). Specifically, <code>Consumer rights</code> spans two product conjoints of 19 slopes each (38 total), and <code>AI &amp; offshoring</code> spans four country-by-arm regressions of 8 slopes each (32 total) on a five-point support scale (1 to 5). Restoring each attribute’s omitted reference level yields <span class="math inline">\(P = 18\)</span> normalized part-worth levels for <code>Flights</code>, <span class="math inline">\(56\)</span> for <code>Consumer rights</code>, <span class="math inline">\(48\)</span> for <code>AI &amp; offshoring</code>, <span class="math inline">\(6\)</span> for <code>Food labels</code>, and <span class="math inline">\(18\)</span> for <code>Vaccines</code>.</p>
+<p><em>Note.</em> Shorthand labels in the Dataset column are used throughout the paper. <span class="math inline">\(K\)</span> is the number of response options per choice task, <span class="math inline">\(N\)</span> is the number of respondents, and <span class="math inline">\(d\)</span> is the total number of non-reference treatment or attribute slopes across each dataset’s experimental design (<a href="#sec-methodology" class="quarto-xref">Section&nbsp;3</a>). Multi-regression designs include <code>Drones</code> (four vendor contexts of 7 slopes each, 28 total), <code>EV adoption</code> (car and SUV segments of 23 slopes each, 46 total), <code>Consumer rights</code> (laptop and washing-machine conjoints of 19 slopes each, 38 total), <code>AI &amp; offshoring</code> (four country-by-arm regressions of 8 slopes each on a five-point support scale from 1 to 5, 32 total), and <code>Vending choice</code> (beverage and snack selections of 5 label slopes each across four labeling systems, 10 total). Restoring each attribute’s omitted reference level yields <span class="math inline">\(P = 18\)</span> y-standardized part-worth levels (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for <code>Flights</code>, <span class="math inline">\(58\)</span> for <code>EV adoption</code>, <span class="math inline">\(56\)</span> for <code>Consumer rights</code>, <span class="math inline">\(48\)</span> for <code>AI &amp; offshoring</code>, <span class="math inline">\(16\)</span> for <code>Vaccine incentives</code>, <span class="math inline">\(18\)</span> for <code>Vaccine attributes</code>, <span class="math inline">\(6\)</span> for <code>Food labels</code>, and <span class="math inline">\(18\)</span> for <code>Vending choice</code>.</p>
 </div>
 </section>
 <section id="choice-training-regimes-and-protocol" class="level2">
 <h2 class="anchored" data-anchor-id="choice-training-regimes-and-protocol">Choice-training regimes and protocol</h2>
-<p>At each model scale, we use a <span class="math inline">\(2 \times 2\)</span> design crossing the inclusion of <code>Electricity</code> (excluded vs.&nbsp;included) with the inclusion of <code>Drones</code> (excluded vs.&nbsp;included) studies. This forms four choice-training regimes: <code>Off-the-shelf</code> (neither dataset), <code>Electricity</code> (18,591 tasks), <code>Drones</code> (36,297 tasks), and <code>Drones + Electricity</code> (54,888 tasks). <code>Off-the-shelf</code> evaluates the unmodified decision model without choice training. This design tests whether single-dataset training transfers to unseen datasets and whether pooling both choice datasets improves the model beyond each individual dataset.</p>
-<p>We evaluate the <code>KEV-0.8B</code>, <code>KEV-4B</code>, and <code>KEV-9B</code> open-weight decision models <span class="citation" data-cites="palmer2026kev">(<a href="#ref-palmer2026kev" role="doc-biblioref">Palmer 2026</a>)</span>, each loaded in <code>bfloat16</code> precision. Choice training updates LoRA adapters (rank <span class="math inline">\(r = 64\)</span>, scaling <span class="math inline">\(\alpha_{\mathrm{LoRA}} = 128\)</span>, dropout <span class="math inline">\(0.05\)</span>) across all linear backbone projections jointly with the trainable pointer head via <a href="#eq-resp-ce" class="quarto-xref">Equation&nbsp;2</a>. Every trained run uses AdamW with a <span class="math inline">\(5 \times 10^{-6}\)</span> peak learning rate, a OneCycle schedule (<span class="math inline">\(10\%\)</span> warmup and cosine decay), weight decay <span class="math inline">\(0.01\)</span>, and gradient-norm clipping at <span class="math inline">\(1.0\)</span>, for <span class="math inline">\(3\)</span> epochs with mini-batch size <span class="math inline">\(|S| = 40\)</span> and random seed <span class="math inline">\(42\)</span>. Within each epoch, tasks are shuffled by dataset (and by vendor context in <code>Drones</code>), partitioned into single-dataset mini-batches, and interleaved randomly.</p>
-<p>The Web Appendix details the choice-training hyperparameters (<a href="#apptbl-hyperparameters" class="quarto-xref">Table W2</a>), training curves (<a href="#appfig-training-curves" class="quarto-xref">Figure W2</a>), and attribute-level tables and diagnostics (<a href="#appfig-flights-slopes" class="quarto-xref">Figure W3</a>; <a href="#apptbl-vaccines-slopes" class="quarto-xref">Table W3</a> through <a href="#apptbl-magistro-subsets" class="quarto-xref">Table W8</a>).</p>
+<p>At each model scale, we use a <span class="math inline">\(2 \times 2\)</span> design crossing the inclusion of <code>Electricity</code> (excluded vs.&nbsp;included) with the inclusion of <code>Drones</code> (excluded vs.&nbsp;included). This design defines four choice-training regimes: <code>Off-the-shelf</code> (neither dataset), <code>Electricity</code> (18,591 tasks), <code>Drones</code> (36,297 tasks), and <code>Drones + Electricity</code> (54,888 tasks). <code>Off-the-shelf</code> evaluates the released decision model without choice training. Comparing the four regimes tests whether single-dataset choice training transfers to unseen datasets and whether pooling both choice datasets improves transfer beyond either dataset alone.</p>
+<p>We evaluate the <code>KEV-0.8B</code>, <code>KEV-4B</code>, and <code>KEV-9B</code> open-weight decision models <span class="citation" data-cites="palmer2026kev">(<a href="#ref-palmer2026kev" role="doc-biblioref">Palmer 2026</a>)</span>. Choice training updates low-rank backbone adapters (LoRA) jointly with the trainable decision head via <a href="#eq-resp-ce" class="quarto-xref">Equation&nbsp;2</a> under identical optimization settings across all scales and regimes. During training, we evaluate checkpoints periodically on both validation datasets (<code>Flights</code> and <code>EV adoption</code>) and retain the checkpoint with the lowest equal-weight average chance-normalized cross-entropy. The Web Appendix reports full optimization hyperparameters (<a href="#apptbl-hyperparameters" class="quarto-xref">Table W2</a>), validation training curves (<a href="#appfig-training-curves" class="quarto-xref">Figure W2</a>), and attribute-level diagnostics (<a href="#appfig-flights-slopes" class="quarto-xref">Figure W3</a>; <a href="#apptbl-vaccines-slopes" class="quarto-xref">Table W3</a> through <a href="#apptbl-magistro-subsets" class="quarto-xref">Table W8</a>).</p>
 </section>
 </section>
 <section id="sec-results" class="level1">
@@ -395,205 +408,308 @@ Table&nbsp;2: Normalized part-worth error and empirical cross-entropy across dat
 <div aria-describedby="tbl-results-mse-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table" data-custom-style="APATable">
 <colgroup>
-<col style="width: 15%">
+<col style="width: 16%">
 <col style="width: 8%">
-<col style="width: 7%">
+<col style="width: 11%">
 <col style="width: 8%">
-<col style="width: 7%">
+<col style="width: 11%">
 <col style="width: 8%">
-<col style="width: 7%">
+<col style="width: 11%">
 <col style="width: 8%">
-<col style="width: 7%">
-<col style="width: 8%">
-<col style="width: 7%">
+<col style="width: 11%">
 </colgroup>
 <thead>
 <tr class="header">
-<th rowspan="2" style="text-align: left;">Regime</th>
-<th colspan="2" style="text-align: center;">Flights</th>
-<th colspan="2" style="text-align: center;">Consumer rights</th>
-<th colspan="2" style="text-align: center;">AI &amp; offshoring</th>
-<th colspan="2" style="text-align: center;">Food labels</th>
-<th colspan="2" style="text-align: center;">Vaccines</th>
+<th rowspan="2" style="text-align: left;">Dataset</th>
+<th colspan="2" style="text-align: center;">Off-the-shelf</th>
+<th colspan="2" style="text-align: center;">Electricity</th>
+<th colspan="2" style="text-align: center;">Drones</th>
+<th colspan="2" style="text-align: center;">Drones + Electricity</th>
 </tr>
 <tr class="even">
 <th style="text-align: right;"><span class="math inline">\(\mathrm{MSE}_\beta\)</span></th>
-<th style="text-align: right;">CE</th>
+<th style="text-align: right;"><span class="math inline">\(\mathrm{CE}/\log K\)</span></th>
 <th style="text-align: right;"><span class="math inline">\(\mathrm{MSE}_\beta\)</span></th>
-<th style="text-align: right;">CE</th>
+<th style="text-align: right;"><span class="math inline">\(\mathrm{CE}/\log K\)</span></th>
 <th style="text-align: right;"><span class="math inline">\(\mathrm{MSE}_\beta\)</span></th>
-<th style="text-align: right;">CE</th>
+<th style="text-align: right;"><span class="math inline">\(\mathrm{CE}/\log K\)</span></th>
 <th style="text-align: right;"><span class="math inline">\(\mathrm{MSE}_\beta\)</span></th>
-<th style="text-align: right;">CE</th>
-<th style="text-align: right;"><span class="math inline">\(\mathrm{MSE}_\beta\)</span></th>
-<th style="text-align: right;">CE</th>
+<th style="text-align: right;"><span class="math inline">\(\mathrm{CE}/\log K\)</span></th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td colspan="11" style="text-align: center;"><em>KEV-0.8B</em></td>
+<td colspan="9" style="text-align: center;"><em>KEV-0.8B</em></td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">Off-the-shelf</td>
-<td style="text-align: right;">0.569</td>
-<td style="text-align: right;">1.086</td>
-<td style="text-align: right;">0.471</td>
-<td style="text-align: right;">1.418</td>
-<td style="text-align: right;">0.168</td>
-<td style="text-align: right;">2.283</td>
-<td style="text-align: right;">0.118</td>
-<td style="text-align: right;">1.059</td>
-<td style="text-align: right;">0.660</td>
-<td style="text-align: right;">1.185</td>
+<td style="text-align: left;">Flights (val.)</td>
+<td style="text-align: right;">0.0207</td>
+<td style="text-align: right;">1.576</td>
+<td style="text-align: right;"><strong>0.0059</strong></td>
+<td style="text-align: right;"><strong>0.889</strong></td>
+<td style="text-align: right;">0.0103</td>
+<td style="text-align: right;">0.930</td>
+<td style="text-align: right;">0.0072</td>
+<td style="text-align: right;">0.901</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;">Electricity</td>
-<td style="text-align: right;"><strong>0.248</strong></td>
-<td style="text-align: right;">0.693</td>
-<td style="text-align: right;">0.272</td>
-<td style="text-align: right;">0.821</td>
-<td style="text-align: right;">0.134</td>
-<td style="text-align: right;">1.689</td>
-<td style="text-align: right;">0.047</td>
-<td style="text-align: right;">0.915</td>
-<td style="text-align: right;">0.288</td>
-<td style="text-align: right;">1.082</td>
+<td style="text-align: left;">EV adoption (val.)</td>
+<td style="text-align: right;">0.0300</td>
+<td style="text-align: right;">1.206</td>
+<td style="text-align: right;">0.0172</td>
+<td style="text-align: right;">0.930</td>
+<td style="text-align: right;">0.0177</td>
+<td style="text-align: right;">0.916</td>
+<td style="text-align: right;"><strong>0.0153</strong></td>
+<td style="text-align: right;"><strong>0.897</strong></td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">Drones</td>
-<td style="text-align: right;">0.267</td>
-<td style="text-align: right;">0.709</td>
-<td style="text-align: right;">0.299</td>
-<td style="text-align: right;">0.806</td>
-<td style="text-align: right;">0.162</td>
-<td style="text-align: right;">1.630</td>
-<td style="text-align: right;">0.052</td>
-<td style="text-align: right;">0.953</td>
-<td style="text-align: right;">0.369</td>
-<td style="text-align: right;">1.105</td>
+<td style="text-align: left;">Consumer rights</td>
+<td style="text-align: right;">0.0098</td>
+<td style="text-align: right;">2.046</td>
+<td style="text-align: right;">0.0055</td>
+<td style="text-align: right;"><strong>0.943</strong></td>
+<td style="text-align: right;">0.0069</td>
+<td style="text-align: right;">0.975</td>
+<td style="text-align: right;"><strong>0.0049</strong></td>
+<td style="text-align: right;">0.945</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;">Drones + Electricity</td>
-<td style="text-align: right;">0.335</td>
-<td style="text-align: right;"><strong>0.647</strong></td>
-<td style="text-align: right;"><strong>0.133</strong></td>
-<td style="text-align: right;"><strong>0.695</strong></td>
-<td style="text-align: right;"><strong>0.105</strong></td>
-<td style="text-align: right;"><strong>1.558</strong></td>
-<td style="text-align: right;"><strong>0.044</strong></td>
-<td style="text-align: right;"><strong>0.879</strong></td>
-<td style="text-align: right;"><strong>0.199</strong></td>
-<td style="text-align: right;"><strong>1.067</strong></td>
+<td style="text-align: left;">AI &amp; offshoring</td>
+<td style="text-align: right;">0.0077</td>
+<td style="text-align: right;">1.447</td>
+<td style="text-align: right;"><strong>0.0060</strong></td>
+<td style="text-align: right;">0.996</td>
+<td style="text-align: right;">0.0105</td>
+<td style="text-align: right;"><strong>0.984</strong></td>
+<td style="text-align: right;">0.0068</td>
+<td style="text-align: right;">0.997</td>
 </tr>
 <tr class="even">
-<td colspan="11" style="text-align: center;"><em>KEV-4B</em></td>
+<td style="text-align: left;">Vaccine incentives</td>
+<td style="text-align: right;">0.0132</td>
+<td style="text-align: right;">1.727</td>
+<td style="text-align: right;"><strong>0.0061</strong></td>
+<td style="text-align: right;">1.012</td>
+<td style="text-align: right;">0.0063</td>
+<td style="text-align: right;"><strong>0.982</strong></td>
+<td style="text-align: right;"><strong>0.0061</strong></td>
+<td style="text-align: right;">0.996</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;">Off-the-shelf</td>
-<td style="text-align: right;">0.072</td>
-<td style="text-align: right;">0.811</td>
-<td style="text-align: right;">0.121</td>
-<td style="text-align: right;">0.779</td>
-<td style="text-align: right;">0.067</td>
-<td style="text-align: right;">2.434</td>
-<td style="text-align: right;">0.052</td>
-<td style="text-align: right;">1.100</td>
-<td style="text-align: right;">0.120</td>
-<td style="text-align: right;">1.525</td>
+<td style="text-align: left;">Vaccine attributes</td>
+<td style="text-align: right;">0.0101</td>
+<td style="text-align: right;">1.070</td>
+<td style="text-align: right;"><strong>0.0031</strong></td>
+<td style="text-align: right;"><strong>0.944</strong></td>
+<td style="text-align: right;">0.0062</td>
+<td style="text-align: right;">0.987</td>
+<td style="text-align: right;">0.0039</td>
+<td style="text-align: right;">0.951</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">Electricity</td>
-<td style="text-align: right;">0.032</td>
-<td style="text-align: right;">0.625</td>
-<td style="text-align: right;">0.048</td>
-<td style="text-align: right;">0.650</td>
-<td style="text-align: right;">0.065</td>
-<td style="text-align: right;">1.886</td>
-<td style="text-align: right;"><strong>0.027</strong></td>
-<td style="text-align: right;">0.887</td>
-<td style="text-align: right;">0.062</td>
-<td style="text-align: right;">1.120</td>
+<td style="text-align: left;">Food labels</td>
+<td style="text-align: right;">0.0623</td>
+<td style="text-align: right;">0.877</td>
+<td style="text-align: right;">0.0109</td>
+<td style="text-align: right;">0.867</td>
+<td style="text-align: right;"><strong>0.0072</strong></td>
+<td style="text-align: right;">0.871</td>
+<td style="text-align: right;">0.0091</td>
+<td style="text-align: right;"><strong>0.856</strong></td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;">Drones</td>
-<td style="text-align: right;">0.022</td>
-<td style="text-align: right;">0.623</td>
-<td style="text-align: right;"><strong>0.035</strong></td>
-<td style="text-align: right;">0.663</td>
-<td style="text-align: right;"><strong>0.049</strong></td>
-<td style="text-align: right;">1.797</td>
-<td style="text-align: right;">0.044</td>
-<td style="text-align: right;">0.959</td>
-<td style="text-align: right;">0.050</td>
-<td style="text-align: right;">1.195</td>
+<td style="text-align: left;">Vending choice</td>
+<td style="text-align: right;">0.0254</td>
+<td style="text-align: right;">1.096</td>
+<td style="text-align: right;"><strong>0.0010</strong></td>
+<td style="text-align: right;"><strong>0.992</strong></td>
+<td style="text-align: right;">0.0040</td>
+<td style="text-align: right;">1.013</td>
+<td style="text-align: right;">0.0029</td>
+<td style="text-align: right;">1.014</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">Drones + Electricity</td>
-<td style="text-align: right;"><strong>0.015</strong></td>
-<td style="text-align: right;"><strong>0.588</strong></td>
-<td style="text-align: right;">0.040</td>
-<td style="text-align: right;"><strong>0.629</strong></td>
-<td style="text-align: right;">0.052</td>
-<td style="text-align: right;"><strong>1.636</strong></td>
-<td style="text-align: right;">0.030</td>
+<td colspan="9" style="text-align: center;"><em>KEV-4B</em></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Flights (val.)</td>
+<td style="text-align: right;">0.0078</td>
+<td style="text-align: right;">1.174</td>
+<td style="text-align: right;"><strong>0.0023</strong></td>
+<td style="text-align: right;">0.849</td>
+<td style="text-align: right;">0.0048</td>
+<td style="text-align: right;">0.874</td>
+<td style="text-align: right;">0.0025</td>
+<td style="text-align: right;"><strong>0.848</strong></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">EV adoption (val.)</td>
+<td style="text-align: right;">0.0353</td>
+<td style="text-align: right;">1.814</td>
+<td style="text-align: right;">0.0153</td>
+<td style="text-align: right;">0.905</td>
+<td style="text-align: right;">0.0109</td>
+<td style="text-align: right;">0.865</td>
+<td style="text-align: right;"><strong>0.0099</strong></td>
 <td style="text-align: right;"><strong>0.854</strong></td>
-<td style="text-align: right;"><strong>0.030</strong></td>
-<td style="text-align: right;"><strong>1.046</strong></td>
 </tr>
 <tr class="odd">
-<td colspan="11" style="text-align: center;"><em>KEV-9B</em></td>
+<td style="text-align: left;">Consumer rights</td>
+<td style="text-align: right;">0.0032</td>
+<td style="text-align: right;">1.007</td>
+<td style="text-align: right;">0.0036</td>
+<td style="text-align: right;">0.920</td>
+<td style="text-align: right;">0.0032</td>
+<td style="text-align: right;">0.909</td>
+<td style="text-align: right;"><strong>0.0025</strong></td>
+<td style="text-align: right;"><strong>0.900</strong></td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">Off-the-shelf</td>
-<td style="text-align: right;">0.073</td>
-<td style="text-align: right;">0.833</td>
-<td style="text-align: right;">0.056</td>
-<td style="text-align: right;">0.804</td>
-<td style="text-align: right;">0.084</td>
-<td style="text-align: right;">2.437</td>
-<td style="text-align: right;">0.043</td>
-<td style="text-align: right;">1.238</td>
-<td style="text-align: right;">0.066</td>
-<td style="text-align: right;">1.422</td>
+<td style="text-align: left;">AI &amp; offshoring</td>
+<td style="text-align: right;">0.0232</td>
+<td style="text-align: right;">1.465</td>
+<td style="text-align: right;"><strong>0.0023</strong></td>
+<td style="text-align: right;">0.980</td>
+<td style="text-align: right;">0.0045</td>
+<td style="text-align: right;"><strong>0.979</strong></td>
+<td style="text-align: right;">0.0058</td>
+<td style="text-align: right;">1.001</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;">Electricity</td>
-<td style="text-align: right;">0.038</td>
-<td style="text-align: right;">0.647</td>
-<td style="text-align: right;">0.043</td>
-<td style="text-align: right;">0.694</td>
-<td style="text-align: right;">0.063</td>
-<td style="text-align: right;">1.873</td>
-<td style="text-align: right;">0.043</td>
-<td style="text-align: right;">0.972</td>
-<td style="text-align: right;">0.035</td>
-<td style="text-align: right;">1.203</td>
+<td style="text-align: left;">Vaccine incentives</td>
+<td style="text-align: right;">0.0064</td>
+<td style="text-align: right;">3.989</td>
+<td style="text-align: right;"><strong>0.0036</strong></td>
+<td style="text-align: right;">1.054</td>
+<td style="text-align: right;">0.0041</td>
+<td style="text-align: right;"><strong>1.009</strong></td>
+<td style="text-align: right;">0.0051</td>
+<td style="text-align: right;">1.015</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">Drones</td>
-<td style="text-align: right;">0.035</td>
-<td style="text-align: right;">0.646</td>
-<td style="text-align: right;">0.043</td>
-<td style="text-align: right;">0.674</td>
-<td style="text-align: right;">0.064</td>
-<td style="text-align: right;">2.000</td>
-<td style="text-align: right;"><strong>0.003</strong></td>
-<td style="text-align: right;">0.963</td>
-<td style="text-align: right;">0.062</td>
-<td style="text-align: right;">1.165</td>
+<td style="text-align: left;">Vaccine attributes</td>
+<td style="text-align: right;">0.0372</td>
+<td style="text-align: right;">1.681</td>
+<td style="text-align: right;"><strong>0.0020</strong></td>
+<td style="text-align: right;">0.946</td>
+<td style="text-align: right;">0.0029</td>
+<td style="text-align: right;"><strong>0.940</strong></td>
+<td style="text-align: right;">0.0026</td>
+<td style="text-align: right;">0.945</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;">Drones + Electricity</td>
-<td style="text-align: right;"><strong>0.018</strong></td>
-<td style="text-align: right;"><strong>0.604</strong></td>
-<td style="text-align: right;"><strong>0.039</strong></td>
-<td style="text-align: right;"><strong>0.665</strong></td>
-<td style="text-align: right;"><strong>0.044</strong></td>
-<td style="text-align: right;"><strong>1.658</strong></td>
-<td style="text-align: right;">0.016</td>
-<td style="text-align: right;"><strong>0.808</strong></td>
-<td style="text-align: right;"><strong>0.031</strong></td>
-<td style="text-align: right;"><strong>1.100</strong></td>
+<td style="text-align: left;">Food labels</td>
+<td style="text-align: right;">0.0439</td>
+<td style="text-align: right;">0.857</td>
+<td style="text-align: right;">0.0082</td>
+<td style="text-align: right;"><strong>0.792</strong></td>
+<td style="text-align: right;"><strong>0.0067</strong></td>
+<td style="text-align: right;">0.797</td>
+<td style="text-align: right;">0.0119</td>
+<td style="text-align: right;">0.806</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Vending choice</td>
+<td style="text-align: right;">0.0405</td>
+<td style="text-align: right;">1.171</td>
+<td style="text-align: right;"><strong>0.0006</strong></td>
+<td style="text-align: right;">1.001</td>
+<td style="text-align: right;">0.0018</td>
+<td style="text-align: right;"><strong>0.996</strong></td>
+<td style="text-align: right;">0.0019</td>
+<td style="text-align: right;">1.009</td>
+</tr>
+<tr class="odd">
+<td colspan="9" style="text-align: center;"><em>KEV-9B</em></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Flights (val.)</td>
+<td style="text-align: right;">0.0085</td>
+<td style="text-align: right;">1.085</td>
+<td style="text-align: right;">0.0022</td>
+<td style="text-align: right;">0.847</td>
+<td style="text-align: right;">0.0023</td>
+<td style="text-align: right;">0.849</td>
+<td style="text-align: right;"><strong>0.0018</strong></td>
+<td style="text-align: right;"><strong>0.839</strong></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">EV adoption (val.)</td>
+<td style="text-align: right;">0.0385</td>
+<td style="text-align: right;">1.866</td>
+<td style="text-align: right;">0.0127</td>
+<td style="text-align: right;">0.881</td>
+<td style="text-align: right;"><strong>0.0085</strong></td>
+<td style="text-align: right;">0.854</td>
+<td style="text-align: right;">0.0086</td>
+<td style="text-align: right;"><strong>0.844</strong></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Consumer rights</td>
+<td style="text-align: right;">0.0037</td>
+<td style="text-align: right;">1.246</td>
+<td style="text-align: right;">0.0032</td>
+<td style="text-align: right;">0.914</td>
+<td style="text-align: right;"><strong>0.0026</strong></td>
+<td style="text-align: right;"><strong>0.906</strong></td>
+<td style="text-align: right;">0.0028</td>
+<td style="text-align: right;">0.908</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">AI &amp; offshoring</td>
+<td style="text-align: right;">0.0123</td>
+<td style="text-align: right;">1.583</td>
+<td style="text-align: right;">0.0021</td>
+<td style="text-align: right;"><strong>0.990</strong></td>
+<td style="text-align: right;"><strong>0.0019</strong></td>
+<td style="text-align: right;">1.001</td>
+<td style="text-align: right;">0.0027</td>
+<td style="text-align: right;">1.009</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Vaccine incentives</td>
+<td style="text-align: right;">0.0040</td>
+<td style="text-align: right;">2.382</td>
+<td style="text-align: right;">0.0016</td>
+<td style="text-align: right;"><strong>1.004</strong></td>
+<td style="text-align: right;"><strong>0.0012</strong></td>
+<td style="text-align: right;">1.017</td>
+<td style="text-align: right;">0.0024</td>
+<td style="text-align: right;">1.012</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Vaccine attributes</td>
+<td style="text-align: right;">0.0252</td>
+<td style="text-align: right;">1.541</td>
+<td style="text-align: right;">0.0013</td>
+<td style="text-align: right;"><strong>0.931</strong></td>
+<td style="text-align: right;"><strong>0.0010</strong></td>
+<td style="text-align: right;">0.932</td>
+<td style="text-align: right;">0.0011</td>
+<td style="text-align: right;">0.937</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Food labels</td>
+<td style="text-align: right;">0.0907</td>
+<td style="text-align: right;">1.154</td>
+<td style="text-align: right;">0.0049</td>
+<td style="text-align: right;">0.772</td>
+<td style="text-align: right;">0.0079</td>
+<td style="text-align: right;"><strong>0.716</strong></td>
+<td style="text-align: right;"><strong>0.0036</strong></td>
+<td style="text-align: right;">0.730</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Vending choice</td>
+<td style="text-align: right;">0.0998</td>
+<td style="text-align: right;">1.557</td>
+<td style="text-align: right;">0.0007</td>
+<td style="text-align: right;"><strong>1.008</strong></td>
+<td style="text-align: right;"><strong>0.0006</strong></td>
+<td style="text-align: right;">1.022</td>
+<td style="text-align: right;">0.0008</td>
+<td style="text-align: right;">1.026</td>
 </tr>
 </tbody>
 </table>
@@ -670,6 +786,9 @@ Brand J, Israeli A, Ngwe D (2023) <em>Using <span>LLMs</span> for market researc
 <div id="ref-deusser2026evaluatingbenchmarkingmodeljev" class="csl-entry" role="listitem">
 Deußer T, Sparrenberg L, Sifa R (2026) <a href="https://arxiv.org/abs/2609.37647">Evaluating and benchmarking the system one model <span>Jev</span></a>. <em>arXiv preprint arXiv:2609.37647</em>.
 </div>
+<div id="ref-forsythe2023technology" class="csl-entry" role="listitem">
+Forsythe CR, Gillingham KT, Michalek JJ, Whitefoot KS (2023) Technology advancement is driving electric vehicle adoption. <em>Proceedings of the National Academy of Sciences</em> 120(23):e2219396120. <a href="https://doi.org/10.1073/pnas.2219396120">https://doi.org/10.1073/pnas.2219396120</a>.
+</div>
 <div id="ref-gao2026choicesfewerdecisionsordinalscale" class="csl-entry" role="listitem">
 Gao T, Li J, Li Z, Chang Y, Wu Y (2026) <a href="https://arxiv.org/abs/2609.38827">More choices, fewer decisions: Ordinal-scale bias in <span>JEV</span>-like direct-decision models</a>. <em>arXiv preprint arXiv:2609.38827</em>.
 </div>
@@ -684,6 +803,9 @@ Goli A, Singh A (2024) Frontiers: Can large language models capture human prefer
 </div>
 <div id="ref-green1978conjoint" class="csl-entry" role="listitem">
 Green PE, Srinivasan V (1978) Conjoint analysis in consumer research: Issues and outlook. <em>Journal of consumer research</em> 5(2):103–123.
+</div>
+<div id="ref-grummon2023effects" class="csl-entry" role="listitem">
+Grummon AH, Gibson LA, Musicus AA, Stephens-Shields AJ, Hua SV, Roberto CA (2023) Effects of 4 interpretive front-of-package labeling systems on hypothetical beverage and snack selections: A randomized clinical trial. <em>JAMA Network Open</em> 6(9):e2333515.
 </div>
 <div id="ref-grummon2025nutrition" class="csl-entry" role="listitem">
 Grummon AH, O’Sullivan K, Petimar J, Lee CJY, Zeitlin AB, Cleveland LP, Collis C, et al. (2025) Nutrition info and other front-of-package labels and simulated food and beverage purchases: A randomized clinical trial. <em>JAMA Network Open</em> 8(10):e2537389. <a href="https://doi.org/10.1001/jamanetworkopen.2025.37389">https://doi.org/10.1001/jamanetworkopen.2025.37389</a>.
@@ -711,6 +833,9 @@ Kantorowicz-Reznichenko E, Van Heusden A, Kantorowicz J (2026) Consumers’ righ
 </div>
 <div id="ref-kolluri2025finetuning" class="csl-entry" role="listitem">
 Kolluri A, Wu S, Park JS, Bernstein MS (2025) Finetuning llms for human behavior prediction in social science experiments. <em>Proceedings of the 2025 conference on empirical methods in natural language processing</em>, 30084–30099.
+</div>
+<div id="ref-kreps2021public" class="csl-entry" role="listitem">
+Kreps S, Dasgupta N, Brownstein JS, Hswen Y, Kriner DL (2021) Public attitudes toward COVID-19 vaccination: The role of vaccine attributes, incentives, and misinformation. <em>npj Vaccines</em> 6(1):73.
 </div>
 <div id="ref-kreps2020factors" class="csl-entry" role="listitem">
 Kreps S, Prasad S, Brownstein JS, Hswen Y, Garibaldi BT, Zhang B, Kriner DL (2020) Factors associated with <span>US</span> adults’ likelihood of accepting COVID-19 vaccination. <em>JAMA Network Open</em> 3(10):e2025594.
@@ -1495,7 +1620,7 @@ Table W3: Vaccines (held-out test) normalized part-worths by attribute
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Human reports zero-centered, unit-average-range normalized part-worths estimated from full-sample OLS (<a href="#eq-norm-partworth" class="quarto-xref">Equation&nbsp;5</a>) on observed respondent choices in <code>Vaccines</code> <span class="citation" data-cites="kreps2020factors">(<a href="#ref-kreps2020factors" role="doc-biblioref">Kreps et al. 2020</a>)</span>. Off-the-shelf denotes the unmodified decision model; Pooled denotes choice training on <code>Drones + Electricity</code>. Values back <a href="#fig-results-vaccines-slopes" class="quarto-xref">Figure&nbsp;4</a>.</p>
+<p><em>Note.</em> Human reports zero-centered, unit-average-range normalized part-worths estimated from full-sample OLS (<strong>?@eq-norm-partworth</strong>) on observed respondent choices in <code>Vaccines</code> <span class="citation" data-cites="kreps2020factors">(<a href="#ref-kreps2020factors" role="doc-biblioref">Kreps et al. 2020</a>)</span>. Off-the-shelf denotes the unmodified decision model; Pooled denotes choice training on <code>Drones + Electricity</code>. Values back <a href="#fig-results-vaccines-slopes" class="quarto-xref">Figure&nbsp;4</a>.</p>
 </div>
 <div id="apptbl-food-slopes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-apptbl figure">
@@ -1603,7 +1728,7 @@ Table W4: Food labels (held-out test) normalized part-worths by arm
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Human reports zero-centered, unit-average-range normalized part-worths estimated from full-sample OLS (<a href="#eq-norm-partworth" class="quarto-xref">Equation&nbsp;5</a>) on observed choices in <code>Food labels</code> <span class="citation" data-cites="grummon2025nutrition">(<a href="#ref-grummon2025nutrition" role="doc-biblioref">Grummon et al. 2025</a>)</span>. Off-the-shelf denotes the unmodified decision model; Pooled denotes choice training on <code>Drones + Electricity</code>.</p>
+<p><em>Note.</em> Human reports zero-centered, unit-average-range normalized part-worths estimated from full-sample OLS (<strong>?@eq-norm-partworth</strong>) on observed choices in <code>Food labels</code> <span class="citation" data-cites="grummon2025nutrition">(<a href="#ref-grummon2025nutrition" role="doc-biblioref">Grummon et al. 2025</a>)</span>. Off-the-shelf denotes the unmodified decision model; Pooled denotes choice training on <code>Drones + Electricity</code>.</p>
 </div>
 <div id="apptbl-consumer-rights-slopes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-apptbl figure">
@@ -2231,7 +2356,7 @@ Table W5: Consumer rights (held-out test) normalized part-worths by attribute
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Human reports zero-centered, unit-average-range normalized part-worths (<a href="#eq-norm-partworth" class="quarto-xref">Equation&nbsp;5</a>) across the 28 laptop (<code>Computers</code>) and 28 laundry-machine (<code>Laundry</code>) attribute levels (56 total) in <code>Consumer rights</code> <span class="citation" data-cites="kantorowicz2026consumers">(<a href="#ref-kantorowicz2026consumers" role="doc-biblioref">Kantorowicz-Reznichenko et al. 2026</a>)</span>. Off-the-shelf denotes the unmodified decision model; Pooled denotes choice training on <code>Drones + Electricity</code>. Laptop part-worths back <a href="#fig-results-laptops-slopes" class="quarto-xref">Figure&nbsp;3</a>.</p>
+<p><em>Note.</em> Human reports zero-centered, unit-average-range normalized part-worths (<strong>?@eq-norm-partworth</strong>) across the 28 laptop (<code>Computers</code>) and 28 laundry-machine (<code>Laundry</code>) attribute levels (56 total) in <code>Consumer rights</code> <span class="citation" data-cites="kantorowicz2026consumers">(<a href="#ref-kantorowicz2026consumers" role="doc-biblioref">Kantorowicz-Reznichenko et al. 2026</a>)</span>. Off-the-shelf denotes the unmodified decision model; Pooled denotes choice training on <code>Drones + Electricity</code>. Laptop part-worths back <a href="#fig-results-laptops-slopes" class="quarto-xref">Figure&nbsp;3</a>.</p>
 </div>
 <div id="apptbl-ai-offshoring-slopes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-apptbl figure">
@@ -2779,7 +2904,7 @@ Table W6: AI &amp; offshoring (held-out test) normalized part-worths by attribut
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Human reports zero-centered, unit-average-range normalized part-worths (<a href="#eq-norm-partworth" class="quarto-xref">Equation&nbsp;5</a>) on the five-point ordinal support scale across four country-by-arm regressions (12 attribute levels each, 48 total) in <code>AI &amp; offshoring</code> <span class="citation" data-cites="magistro2026attitudes">(<a href="#ref-magistro2026attitudes" role="doc-biblioref">Magistro et al. 2026</a>)</span>. Off-the-shelf denotes the unmodified decision model; Pooled denotes choice training on <code>Drones + Electricity</code>.</p>
+<p><em>Note.</em> Human reports zero-centered, unit-average-range normalized part-worths (<strong>?@eq-norm-partworth</strong>) on the five-point ordinal support scale across four country-by-arm regressions (12 attribute levels each, 48 total) in <code>AI &amp; offshoring</code> <span class="citation" data-cites="magistro2026attitudes">(<a href="#ref-magistro2026attitudes" role="doc-biblioref">Magistro et al. 2026</a>)</span>. Off-the-shelf denotes the unmodified decision model; Pooled denotes choice training on <code>Drones + Electricity</code>.</p>
 </div>
 <div id="apptbl-flights-slopes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-apptbl figure">
@@ -3007,7 +3132,7 @@ Table W7: Flights (validation) normalized part-worths by attribute
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Human reports zero-centered, unit-average-range normalized part-worths estimated from full-sample OLS (<a href="#eq-norm-partworth" class="quarto-xref">Equation&nbsp;5</a>) on observed respondent choices in <code>Flights</code> <span class="citation" data-cites="goldfarb2026comfort">(<a href="#ref-goldfarb2026comfort" role="doc-biblioref">Goldfarb et al. 2026</a>)</span>, the validation dataset used to select each run’s checkpoint. Off-the-shelf denotes the unmodified decision model; Pooled denotes choice training on <code>Drones + Electricity</code>. Values back <a href="#appfig-flights-slopes" class="quarto-xref">Figure W3</a>.</p>
+<p><em>Note.</em> Human reports zero-centered, unit-average-range normalized part-worths estimated from full-sample OLS (<strong>?@eq-norm-partworth</strong>) on observed respondent choices in <code>Flights</code> <span class="citation" data-cites="goldfarb2026comfort">(<a href="#ref-goldfarb2026comfort" role="doc-biblioref">Goldfarb et al. 2026</a>)</span>, the validation dataset used to select each run’s checkpoint. Off-the-shelf denotes the unmodified decision model; Pooled denotes choice training on <code>Drones + Electricity</code>. Values back <a href="#appfig-flights-slopes" class="quarto-xref">Figure W3</a>.</p>
 </div>
 <div id="apptbl-magistro-subsets" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-apptbl figure">

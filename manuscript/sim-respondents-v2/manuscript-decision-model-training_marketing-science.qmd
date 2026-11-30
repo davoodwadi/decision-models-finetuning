@@ -100,7 +100,8 @@ TERMINOLOGY GUIDE (enforce strictly across all sections, tables, figures, and no
 5. Generative LLM thinking/reasoning knobs -> "reasoning effort" (e.g., "higher reasoning effort", "lower (off, min, low) and higher (on, high) reasoning effort"). Avoid "reasoning settings" or "reasoning budgets".
 6. Contrast with Wang et al. (2026) and Leng et al. (2026) -> describe their methods as "post-inference adjustment" or "post-inference reweighting" of fixed model outputs using target-study human data, contrasted directly with our pre-inference "training" / "choice training" of model weights on historical studies.
 7. Field and data naming -> use "synthetic respondents" for general use and "synthetic choice data" for choice experiments in particular. Never use "silicon sampling" or "silicon samples" (non-Marketing Science terminology).
-8. Our seven empirical data collections -> "dataset" / "datasets" and "study" / "studies" are both allowed (e.g., "training datasets", "two training studies", "held-out test datasets"). Never call test datasets "test benchmarks", "benchmark studies", or "benchmark designs", and never call the validation dataset a "validation set". Reserve "benchmark" for the full-sample human slope benchmark and pretrained objective single-label benchmarks.
+8. Our ten empirical data collections -> "dataset" / "datasets" and "study" / "studies" are both allowed (e.g., "training datasets", "two validation datasets", "six held-out test datasets"). Never call test datasets "test benchmarks", "benchmark studies", or "benchmark designs", and never call validation datasets a "validation set". Reserve "benchmark" for the full-sample human slope benchmark and pretrained objective single-label benchmarks.
+9. Primary regression-error metric -> "y-standardized part-worth MSE" in prose and "Standardized part-worth MSE" (with "Standardized part-worth" for attribute slopes) in figure labels; never use "Cohen's d". Refer to the unit-average-range robustness metric as "range-normalized part-worth MSE".
 -->
 
 **Abstract.**  
@@ -183,41 +184,39 @@ Dedicated decision models address this sensitivity by scoring candidate options 
 However, because this architecture is new, it remains open whether pre-inference choice training can adapt decision models for unseen-study econometric inference without using target-study human data. 
 In the following section, we formalize our training and evaluation methodology for these models.
 
+
 # Methodology {#sec-methodology}
 
 ![Choice training and unseen-study evaluation of decision models](diagrams-tikz/fig_pipeline_v8.png){#fig-pipeline width=90%}
 
 **Decision model parameterization.**
 Consider a choice study composed of discrete-choice tasks indexed by $t$ (@fig-pipeline, panel a).
-Each task pairs observed respondent covariates $\mathbf{s}_t$ (e.g., sex, age, education, income, political affiliation, and race), which vary by dataset, with a task context $c_t$ specifying the instructions and $K_t \ge 2$ discrete options.
+Each task context $c_t$ specifies the instructions and $K_t \ge 2$ discrete options as presented to human respondents.
 Let $y_{t,k} \in \{0, 1\}$ indicate whether the human respondent selects option $k \in \{1, \dots, K_t\}$ on task $t$, with $\sum_{k=1}^{K_t} y_{t,k} = 1$.
 
 Unlike LLMs that generate tokens autoregressively, a decision model replaces the vocabulary head of a pretrained language model with a pointer head that scores all $K_t$ options in one forward pass (@fig-pipeline, panel b).
-For each option $k$, the model computes a real-valued score $z_{t,k}(\theta)$ from $(\mathbf{s}_t, c_t)$. 
-$\theta$ consists of trainable low-rank adaptation (LoRA) weights [@hu2021lora] on the backbone and the pointer-head parameters.
+For each option $k$, the model computes a real-valued score $z_{t,k}(\theta)$ from $c_t$, where $\theta$ consists of trainable low-rank adaptation (LoRA) weights [@hu2021lora] on the backbone and the pointer-head parameters.
 Applying a softmax transformation produces the conditional choice probabilities:
 $$
-p_{t,k}(\theta) = P\big(y_{t,k} = 1 \mid \mathbf{s}_t, c_t; \theta\big) = \frac{\exp\!\big(z_{t,k}(\theta)\big)}{\sum_{m=1}^{K_t} \exp\!\big(z_{t,m}(\theta)\big)}.
+p_{t,k}(\theta) = P\big(y_{t,k} = 1 \mid c_t; \theta\big) = \frac{\exp\!\big(z_{t,k}(\theta)\big)}{\sum_{m=1}^{K_t} \exp\!\big(z_{t,m}(\theta)\big)}.
 $$ {#eq-model-pmf}
 Formally, @eq-model-pmf has the multinomial logit form, with $z_{t,k}(\theta)$ entering in place of systematic utility.
 Because @eq-model-pmf normalizes directly over $\{1, \dots, K_t\}$ without text decoding, out-of-set outputs have zero probability by construction.
 
 **Choice training.**
-Off-the-shelf decision models are trained on deterministic tasks with single-label answers. 
-Therefore, the true conditional distribution of labels places all probability mass on one option. 
-Minimizing cross-entropy on such data pushes predicted probabilities $p_{t,k}(\theta)$ toward zero and one.
-In contrast, in human choice studies, respondents with identical observed covariates, $\mathbf{s}_t$, still differ in unobserved preferences.
-Therefore, the true conditional choice distribution $\mathbf{q}_t = (q_{t,1}, \dots, q_{t,K_t})$, with $q_{t,k} = P(y_{t,k} = 1 \mid \mathbf{s}_t, c_t)$, spreads probability mass across options rather than collapsing onto a single mode.
+Off-the-shelf decision models are trained on deterministic tasks with single-label answers, so the true conditional distribution places all probability mass on one option and minimizing cross-entropy pushes predicted probabilities $p_{t,k}(\theta)$ toward zero and one.
+In contrast, respondents facing the same choice task $c_t$ in human studies differ in unobserved preferences.
+The true population choice distribution $\mathbf{q}_t = (q_{t,1}, \dots, q_{t,K_t})$, with $q_{t,k} = P(y_{t,k} = 1 \mid c_t)$, therefore spreads probability mass across options rather than collapsing onto a single mode.
 
 Choice training updates $\theta$ before inference on historical respondent-level choice microdata (@fig-pipeline, panel c).
-Starting from the off-the-shelf model checkpoint, we treat each task as an independent observation given the respondent's covariates (i.e., a pooled likelihood), although each respondent may complete several tasks. 
+Starting from the off-the-shelf model checkpoint, we treat each task as an independent observation (i.e., a pooled likelihood), although each respondent may complete several tasks.
 We minimize empirical cross-entropy over mini-batches $S$ of historical tasks:
 $$
 \mathcal{L}_{\mathrm{CE}}(\theta; S) = -\frac{1}{|S|} \sum_{t \in S} \sum_{k=1}^{K_t} y_{t,k} \log p_{t,k}(\theta).
 $$ {#eq-resp-ce}
 Minimizing @eq-resp-ce is equivalent to pooled conditional maximum likelihood estimation of @eq-model-pmf [@mcfadden1972conditional; @train2009discrete].
 This objective is respondent-level because each term uses an individual respondent's observed choice vector $\mathbf{y}_t = (y_{t,1}, \dots, y_{t,K_t})$.
-Taking expectations over $\mathbf{y}_t \sim \mathbf{q}_t$ conditional on $(\mathbf{s}_t, c_t)$ decomposes the expected task loss as
+Taking expectations over $\mathbf{y}_t \sim \mathbf{q}_t$ conditional on $c_t$ decomposes the expected task loss as
 
 $$
 \begin{aligned}
@@ -230,28 +229,26 @@ $$ {#eq-ce-kl}
 where $\mathbf{p}_t(\theta) = (p_{t,1}(\theta), \dots, p_{t,K_t}(\theta))$ is the predicted choice distribution from @eq-model-pmf, $H(\mathbf{q}_t) = -\sum_{k=1}^{K_t} q_{t,k} \log q_{t,k}$ is the Shannon entropy of human choices, and $D_{\mathrm{KL}}(\mathbf{q}_t \,\|\, \mathbf{p}_t(\theta)) = \sum_{k=1}^{K_t} q_{t,k} \log\big(q_{t,k} / p_{t,k}(\theta)\big)$ is the Kullback-Leibler (KL) divergence.
 Because $H(\mathbf{q}_t)$ does not depend on $\theta$ and $D_{\mathrm{KL}}(\mathbf{q}_t \,\|\, \mathbf{p}_t(\theta)) \ge 0$ with equality if and only if $\mathbf{p}_t(\theta) = \mathbf{q}_t$, cross-entropy is a strictly proper scoring rule (i.e., its expected value is minimized only by the true choice distribution).
 
-@eq-ce-kl resolves an apparent tension in our objective function. 
-Choice training minimizes the same cross-entropy loss on the same one-hot label format as training regimes that have a single correct answer.
-What separates the two is the distribution of $\mathbf{q}_t$.
-On objective tasks, $\mathbf{q}_t$ places all probability mass on the correct option ($H(\mathbf{q}_t) = 0$), so minimizing the KL term pushes $\mathbf{p}_t(\theta)$ toward zero and one.
-On human choice data, if respondents with identical $(\mathbf{s}_t, c_t)$ choose differently, $\mathbf{q}_t$ becomes interior ($H(\mathbf{q}_t) > 0$). 
-Thus, the same loss function drives $\mathbf{p}_t(\theta)$ toward interior probabilities rather than the most common option.
-Each one-hot choice is a single draw from $\mathbf{q}_t$, hence training requires no aggregate choice shares.
-This property is essential in randomized designs with sparse respondent covariates and task attributes, where each unique combination $(\mathbf{s}_t, c_t)$ is typically observed only once and, thus, empirical choice shares cannot be estimated cell by cell.
-In such cases, the model recovers $\mathbf{q}_t$ by sharing parameters across respondents and tasks with similar covariates and attributes.
-Because this argument holds in expectation, a sufficiently flexible model could still memorize individual choices. 
-Therefore, choice training should still select the best checkpoint on held-out validation data.
-Importantly, no target-study data enters @eq-resp-ce, so downstream econometric evaluation measures genuine generalizability to unseen studies.
+@eq-ce-kl resolves an apparent tension in our objective function.
+Choice training minimizes the same cross-entropy loss on the same one-hot label format as training regimes with a single correct answer, yet the two differ in the distribution of $\mathbf{q}_t$.
+On objective tasks, $\mathbf{q}_t$ puts all probability mass on the correct option ($H(\mathbf{q}_t) = 0$), so minimizing the KL term drives $\mathbf{p}_t(\theta)$ toward zero and one.
+On human choice data, because different respondents facing the same task $c_t$ choose differently, $\mathbf{q}_t$ is interior ($H(\mathbf{q}_t) > 0$), so the same loss drives $\mathbf{p}_t(\theta)$ toward interior choice probabilities rather than the most common option.
+Each one-hot choice is a single draw from $\mathbf{q}_t$, so training requires no aggregate choice shares.
+This property is essential in randomized conjoint designs with many attribute combinations, where each unique task $c_t$ is typically observed only once and empirical choice shares cannot be estimated cell by cell.
+Instead, the model recovers $\mathbf{q}_t$ by sharing parameters across tasks with related attributes and descriptions.
+Because this argument holds in expectation, a flexible model could still overfit individual training choices, so we select each run's checkpoint on held-out validation datasets.
+When validation datasets differ in option counts, dividing each task's cross-entropy by its uniform-guessing baseline $\log K_t$ and averaging over tasks yields chance-normalized cross-entropy (simplifying to $\mathrm{CE}_v / \log K_v$ when dataset $v$ has a fixed option count $K_v$).
+This places every validation dataset on a common scale where $1.0$ equals uniform guessing, and we select the checkpoint with the lowest equal-weight average across validation datasets.
+Importantly, no target-study data enters @eq-resp-ce or checkpoint selection, so downstream econometric evaluation measures genuine generalizability to unseen studies.
 
 **Econometric evaluation.**
 On a held-out evaluation dataset, we hold $\theta$ fixed and evaluate treatment-effect recovery using ordinary least squares (OLS) regressions defined by the dataset's experimental design (@fig-pipeline, panel d).
-When attributes are randomized independently, additive OLS nonparametrically identifies average marginal component effects without parametric functional-form assumptions [@hainmueller2014causal; @bansak2023using], and the same identification extends to restricted designs once interactions among constrained attributes are included.
-Applying the same linear specification symmetrically to both human responses and model-implied expected outcomes places the human benchmark and synthetic choice data on a common estimator across binary choices, multi-option choices with an outside option, and ordinal ratings.
+When attributes are randomized independently, additive OLS nonparametrically identifies average marginal component effects [@hainmueller2014causal; @bansak2023using], and the same identification extends to restricted designs once interactions among constrained attributes are included.
+Applying the same linear specification symmetrically to both human responses and model-implied expected outcomes places the human benchmark and synthetic choice data on a common estimator across binary choices, multi-option choices with or without an outside option, and ordinal ratings.
 Consider each regression $g \in \{1, \dots, G\}$ in the dataset, with full-column-rank design matrix $\mathbf{X}^{(g)}$ and human outcome vector $\mathbf{o}^{(g)}$.
 The matrix $\mathbf{X}^{(g)}$ contains an intercept and $d_g$ treatment or attribute indicators from the experiment design.
-Across our evaluation designs, each entry of the regression outcome $\mathbf{o}^{(g)}$ is a linear function of the choice indicators $y_{t,k}$. 
-It is either a binary indicator $y_{t,k}$ for choosing a given profile or target option (zero across profiles when the outside option is chosen) or the numeric rating $\sum_{k=1}^{K_t} k\,y_{t,k}$ on an ordinal scale, treating adjacent rating categories as equally spaced.
-By linearity of expectation, replacing each realized indicator $y_{t,k}$ with its predicted probability $p_{t,k}(\theta)$ from @eq-model-pmf yields the exact expected outcome vector $\bar{\mathbf{o}}^{(g)}(\theta)$ that would result from averaging over synthetic choices drawn from $\mathbf{p}_t(\theta)$.
+When each entry of the regression outcome $\mathbf{o}^{(g)}$ is a linear function of the choice indicators $y_{t,k}$, such as a binary indicator for choosing a given profile or target option (zero across profiles when an outside option is chosen) or an equally spaced ordinal rating $\sum_{k=1}^{K_t} k\,y_{t,k}$, linearity of expectation applies directly.
+Replacing each realized indicator $y_{t,k}$ with its predicted probability $p_{t,k}(\theta)$ from @eq-model-pmf yields the exact expected outcome vector $\bar{\mathbf{o}}^{(g)}(\theta)$ that would result from averaging over synthetic choices drawn from $\mathbf{p}_t(\theta)$.
 
 Applying the OLS operator $\mathbf{A}^{(g)} = (\mathbf{X}^{(g)\top}\mathbf{X}^{(g)})^{-1}\mathbf{X}^{(g)\top}$ to the human and model-predicted outcome vectors defines the intercepts and slopes:
 
@@ -275,75 +272,68 @@ Because $\mathbf{X}^{(g)}$ is fixed and OLS is linear in the outcome vector, $\b
 [^standard-errors]: Note that @eq-pop-ols evaluates point estimates rather than OLS standard errors, because replacing random choices with expected outcomes removes choice-level variance.
 
 Raw dummy-coded OLS slopes depend on the arbitrary omitted reference level within each attribute [@green1978conjoint; @leeper2020measuring].
-In addition, raw slope magnitudes are not directly comparable across studies because they reflect study-specific outcome units (choice probabilities versus a five-point ordinal rating scale) and task structure (the number of options, baseline choice shares, and any outside option).
-Even within a single study, differences in overall response sharpness between synthetic and human choices approximately stretch or compress all OLS slopes together, analogous to scale differences in discrete-choice models [@swait1993role; @louviere2000stated; @train2009discrete].
-To compare relative preferences independently of reference-category coding, outcome units, and overall response dispersion across studies, we normalize the estimated part-worths within each regression $g \in \{1, \dots, G\}$.
+In addition, raw slope magnitudes are not directly comparable across designs whose outcome scales and outcome dispersion differ markedly across ordinal ratings and multi-option choice tasks.
 Suppose regression $g$ contains $A_g$ discrete attributes or treatment factors, where attribute $a \in \{1, \dots, A_g\}$ has $L_{g,a}$ levels and $d_g = \sum_{a=1}^{A_g} (L_{g,a} - 1)$ non-reference OLS slopes.
 For either the human estimates $\hat{\boldsymbol{\beta}}^{(g)}$ or the synthetic estimates $\bar{\boldsymbol{\beta}}^{(g)}(\theta)$, let $u_{a,1}^{(g)} = 0$ denote the omitted reference level of attribute $a$ and let $u_{a,\ell}^{(g)}$ for $\ell \in \{2, \dots, L_{g,a}\}$ denote the corresponding slope entry in $\hat{\boldsymbol{\beta}}^{(g)}$ or $\bar{\boldsymbol{\beta}}^{(g)}(\theta)$.
-We zero-center the $L_{g,a}$ part-worths within each attribute and divide all attributes in regression $g$ jointly by the mean attribute range so that every regression has zero within-attribute sums and unit average attribute range:
+To remove reference-category dependence while placing all designs in common outcome standard-deviation units, we zero-center the $L_{g,a}$ part-worths within each attribute and divide by the marginal human outcome standard deviation $\sigma_{y,g} = \mathrm{SD}(\mathbf{o}^{(g)})$:
 
 $$
-\tilde{u}_{a,\ell}^{(g)} = \frac{u_{a,\ell}^{(g)} - \bar{u}_a^{(g)}}{\frac{1}{A_g} \sum_{a'=1}^{A_g} \left(\max_{\ell'} u_{a',\ell'}^{(g)} - \min_{\ell'} u_{a',\ell'}^{(g)}\right)},
+\tilde{u}_{a,\ell}^{(g)} = \frac{u_{a,\ell}^{(g)} - \bar{u}_a^{(g)}}{\sigma_{y,g}},
 \qquad
 \bar{u}_a^{(g)} = \frac{1}{L_{g,a}} \sum_{\ell=1}^{L_{g,a}} u_{a,\ell}^{(g)}.
-$$ {#eq-norm-partworth}
+$$ {#eq-std-partworth}
 
-Applying @eq-norm-partworth independently to $\hat{\boldsymbol{\beta}}^{(g)}$ and $\bar{\boldsymbol{\beta}}^{(g)}(\theta)$ preserves within-attribute contrasts up to a common positive scale factor per regression, leaving relative attribute importance weights and trade-off ratios unchanged while placing binary choices and five-point ordinal ratings on a common dimensionless scale [@green1978conjoint].
-When a regression contains a single treatment factor ($A_g = 1$), @eq-norm-partworth scales the treatment-arm effects to unit total range so that evaluation compares the ordering and relative spacing of the arms.
-Within each regression $g$, stacking the $P_g = \sum_{a=1}^{A_g} L_{g,a}$ normalized part-worth levels yields the human benchmark vector $\tilde{\boldsymbol{\beta}}^{(g)}$ and the synthetic vector $\tilde{\boldsymbol{\beta}}^{(g)}(\theta)$.
-Across all $G$ regressions, totaling $P = \sum_{g=1}^G P_g$ normalized part-worth levels, we compare the two via normalized mean squared error [@wang2026large]:
+By linearity of OLS, dividing by $\sigma_{y,g}$ in @eq-std-partworth is algebraically identical to running @eq-pop-ols on y-standardized outcomes $\mathbf{o}^{(g)} / \sigma_{y,g}$ and $\bar{\mathbf{o}}^{(g)}(\theta) / \sigma_{y,g}$ before zero-centering within each attribute.
+Crucially, because $\sigma_{y,g}$ depends only on the human outcome distribution and not on $\theta$, y-standardization preserves both relative attribute trade-offs and effect magnitudes on a fixed, $\theta$-independent scale, penalizing over-sharp models with inflated slopes and over-flat models with attenuated slopes alike.
+
+Within each regression $g$, stacking the $P_g = \sum_{a=1}^{A_g} L_{g,a}$ y-standardized part-worth levels yields the human benchmark vector $\tilde{\boldsymbol{\beta}}^{(g)}$ and the synthetic vector $\tilde{\boldsymbol{\beta}}^{(g)}(\theta)$.
+Across all $G$ regressions, totaling $P = \sum_{g=1}^G P_g$ part-worth levels, we measure econometric recovery via part-worth mean squared error [cf.\; @wang2026large], evaluated on the y-standardized levels:
 
 $$
 \mathrm{MSE}_{\beta}(\theta) = \frac{1}{P} \sum_{g=1}^G \left\lVert \tilde{\boldsymbol{\beta}}^{(g)}(\theta) - \tilde{\boldsymbol{\beta}}^{(g)} \right\rVert_2^2.
 $$ {#eq-eval-mse}
 
-Alongside @eq-eval-mse, we evaluate @eq-resp-ce across all tasks in each dataset to report held-out cross-entropy in nats (@tbl-results-mse).
-Because @eq-norm-partworth rescales each regression to unit average range, @eq-eval-mse evaluates relative part-worth patterns regardless of raw effect magnitude.
-Uniformly attenuated or inflated slopes therefore receive no penalty under @eq-eval-mse, whereas cross-entropy strictly penalizes miscalibration in response sharpness and baseline choice probabilities given $(\mathbf{s}_t, c_t)$ (@eq-ce-kl).
+Because differences in overall response sharpness can stretch or compress all slopes together [@swait1993role; @louviere2000stated; @train2009discrete], we also report range-normalized part-worth MSE in the Web Appendix as a scale-invariant complement, defining $\tilde{u}_{a,\ell}^{(g),\mathrm{range}}$ by dividing all zero-centered part-worths in regression $g$ jointly by their mean attribute range, computed separately for human and synthetic estimates [@green1978conjoint].
+Alongside @eq-eval-mse, we report held-out chance-normalized cross-entropy ($\mathrm{CE} / \log K$; @tbl-results-mse), which evaluates choice-probability calibration on a common scale across heterogeneous option counts (@eq-ce-kl).
 
 # Experimental setup {#sec-setup}
 
 ## Datasets
 
-For choice training, we use seven datasets from distinct product and policy domains (@tbl-datasets).
-Two datasets provide the respondent-level training microdata: a paired electricity-plan conjoint [`Electricity`\; @wu2025partisan] and a discrete-choice experiment on drone versus ground delivery across four vendor contexts [`Drones`\; @berke2023drone].
-Both training datasets vary price (monthly bill or delivery fee) alongside non-price attributes.
-A separate airline conjoint [`Flights`\; @goldfarb2026comfort] dataset serves as our validation dataset, which we use to tune hyperparameters and select the best checkpoint (lowest `Flights` $\mathrm{MSE}_\beta$). 
-Finally, we use four held-out test datasets to evaluate generalizability to new studies, domains, and choice format.
+For choice training and evaluation, we assemble ten empirical datasets spanning distinct product, transportation, labor, health, and nutrition domains (@tbl-datasets).
+Two datasets provide the respondent-level training microdata: a paired electricity-plan conjoint [`Electricity`\; @wu2025partisan] and a discrete-choice experiment on drone versus ground delivery across four vendor contexts [`Drones`\; @berke2023drone], both using binary choices ($K = 2$).
+Two separate conjoint studies serve as our validation datasets: an airline conjoint [`Flights`\; @goldfarb2026comfort] and an electric-vehicle conjoint spanning car and SUV buyers [`EV adoption`\; @forsythe2023technology].
+We use these two validation datasets jointly for checkpoint selection via lowest equal-weight average chance-normalized cross-entropy (@sec-methodology), dividing by $\log 2$ on `Flights` and $\log 3$ on `EV adoption` so both datasets enter on equal footing.
+Finally, six held-out test datasets never enter training or checkpoint selection and evaluate unseen-study transfer across new domains, attributes, and response formats.
 
-Two test datasets include prices on products with price ranges absent from training (`Consumer rights` and `AI & offshoring`), whereas the other two share no attributes with the training datasets (`Food labels` and `Vaccines`).
-Response formats in the test sets are also different from the binary choices used in training (@tbl-datasets). 
-The test datasets have a three-option conjoint with an outside option (`Vaccines`), a three-option identification task (`Food labels`), and a five-point ordinal rating (`AI & offshoring`).
-Across all seven datasets, each choice task conditions on the respondent's observed covariates $\mathbf{s}_t$ in a standardized text format (@fig-pipeline, panel a).
-To support reproducibility and reuse across future choice studies, we also release our standalone, CPU-only data standardization pipeline (canonical Parquet schema, cross-study covariate harmonization rules, verbatim stimulus reconstructors, curated question audit metadata, and archive verification checks) so researchers can rebuild every standardized table directly from the original public replication archives without redistributing respondent microdata.
+Both domains and response formats in the validation and held-out test datasets extend well beyond the binary tasks used in training (@tbl-datasets).
+Alongside binary choices (`Flights`, `Consumer rights`, and `Vaccine incentives`), evaluation covers three-option vehicle choices (`EV adoption`), a three-option vaccine conjoint with an outside option (`Vaccine attributes`), three-option food-label selection (`Food labels`), five-point ordinal policy-support ratings (`AI & offshoring`), and sixteen-option beverage and snack selection (`Vending choice`).
+Each choice task is serialized from its verbatim task instructions, profile attributes, and choice options in a standardized text format (@fig-pipeline, panel a).
+We release our standalone data standardization pipeline so future work can train and evaluate models directly on these datasets.
 
 {{< include manuscript-training-assets/tbl-datasets.md >}}
 
 : Summary of training, validation, and held-out test datasets {#tbl-datasets}
 
 ::: {custom-style="Table Note"}
-*Note.* 
-Shorthand labels in the Dataset column are used throughout the paper. 
-$K$ is the number of response options per choice task. 
-$N$ is the number of respondents. 
-$d$ reports the total number of non-reference treatment or attribute slopes across each dataset's experimental design (@sec-methodology). 
-Specifically, `Consumer rights` spans two product conjoints of 19 slopes each (38 total), and `AI & offshoring` spans four country-by-arm regressions of 8 slopes each (32 total) on a five-point support scale (1 to 5). 
-Restoring each attribute's omitted reference level yields $P = 18$ normalized part-worth levels for `Flights`, $56$ for `Consumer rights`, $48$ for `AI & offshoring`, $6$ for `Food labels`, and $18$ for `Vaccines`. 
+*Note.*
+Shorthand labels in the Dataset column are used throughout the paper.
+$K$ is the number of response options per choice task, $N$ is the number of respondents, and $d$ is the total number of non-reference treatment or attribute slopes across each dataset's experimental design (@sec-methodology).
+Multi-regression designs include `Drones` (four vendor contexts of 7 slopes each, 28 total), `EV adoption` (car and SUV segments of 23 slopes each, 46 total), `Consumer rights` (laptop and washing-machine conjoints of 19 slopes each, 38 total), `AI & offshoring` (four country-by-arm regressions of 8 slopes each on a five-point support scale from 1 to 5, 32 total), and `Vending choice` (beverage and snack selections of 5 label slopes each across four labeling systems, 10 total).
+Restoring each attribute's omitted reference level yields $P = 18$ y-standardized part-worth levels (@eq-std-partworth) for `Flights`, $58$ for `EV adoption`, $56$ for `Consumer rights`, $48$ for `AI & offshoring`, $16$ for `Vaccine incentives`, $18$ for `Vaccine attributes`, $6$ for `Food labels`, and $18$ for `Vending choice`.
 :::
 
 ## Choice-training regimes and protocol
 
-At each model scale, we use a $2 \times 2$ design crossing the inclusion of `Electricity` (excluded vs. included) with the inclusion of `Drones` (excluded vs. included) studies.
-This forms four choice-training regimes: `Off-the-shelf` (neither dataset), `Electricity` (18,591 tasks), `Drones` (36,297 tasks), and `Drones + Electricity` (54,888 tasks).
-`Off-the-shelf` evaluates the unmodified decision model without choice training.
-This design tests whether single-dataset training transfers to unseen datasets and whether pooling both choice datasets improves the model beyond each individual dataset.
+At each model scale, we use a $2 \times 2$ design crossing the inclusion of `Electricity` (excluded vs. included) with the inclusion of `Drones` (excluded vs. included).
+This design defines four choice-training regimes: `Off-the-shelf` (neither dataset), `Electricity` (18,591 tasks), `Drones` (36,297 tasks), and `Drones + Electricity` (54,888 tasks).
+`Off-the-shelf` evaluates the released decision model without choice training.
+Comparing the four regimes tests whether single-dataset choice training transfers to unseen datasets and whether pooling both choice datasets improves transfer beyond either dataset alone.
 
-We evaluate the `KEV-0.8B`, `KEV-4B`, and `KEV-9B` open-weight decision models [@palmer2026kev], each loaded in `bfloat16` precision.
-Choice training updates LoRA adapters (rank $r = 64$, scaling $\alpha_{\mathrm{LoRA}} = 128$, dropout $0.05$) across all linear backbone projections jointly with the trainable pointer head via @eq-resp-ce.
-Every trained run uses AdamW with a $5 \times 10^{-6}$ peak learning rate, a OneCycle schedule ($10\%$ warmup and cosine decay), weight decay $0.01$, and gradient-norm clipping at $1.0$, for $3$ epochs with mini-batch size $|S| = 40$ and random seed $42$.
-Within each epoch, tasks are shuffled by dataset (and by vendor context in `Drones`), partitioned into single-dataset mini-batches, and interleaved randomly.
-
-The Web Appendix details the choice-training hyperparameters (@apptbl-hyperparameters), training curves (@appfig-training-curves), and attribute-level tables and diagnostics (@appfig-flights-slopes; @apptbl-vaccines-slopes through @apptbl-magistro-subsets).
+We evaluate the `KEV-0.8B`, `KEV-4B`, and `KEV-9B` open-weight decision models [@palmer2026kev].
+Choice training updates low-rank backbone adapters (LoRA) jointly with the trainable decision head via @eq-resp-ce under identical optimization settings across all scales and regimes.
+During training, we evaluate checkpoints periodically on both validation datasets (`Flights` and `EV adoption`) and retain the checkpoint with the lowest equal-weight average chance-normalized cross-entropy.
+The Web Appendix reports full optimization hyperparameters (@apptbl-hyperparameters), validation training curves (@appfig-training-curves), and attribute-level diagnostics (@appfig-flights-slopes; @apptbl-vaccines-slopes through @apptbl-magistro-subsets).
 
 # Results {#sec-results}
 

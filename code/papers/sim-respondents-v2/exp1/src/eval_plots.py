@@ -89,24 +89,21 @@ DATASET_DISPLAY_LABELS: dict[str, str] = {
     "kantorowicz2026": "Consumer rights",
     "magistro2025": "AI & offshoring",
     "grummon2025": "Food labels",
-    "covid": "Vaccines (2020)",
-    "kreps2021": "Vaccines (2021)",
+    "covid": "Vaccine attributes",
+    "kreps2021": "Vaccine incentives",
     "grummon2023": "Vending calories",
     "grummon2023_labels": "Vending choice",
 }
 
 DEFAULT_ROW_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Validation", ("kriner2026", "forsythe2023")),
-    ("Test\n(price datasets)", ("kantorowicz2026", "magistro2025")),
-    ("Test\n(non-price datasets)", ("grummon2025", "covid")),
-    ("Test\n(additional datasets)", ("kreps2021", "grummon2023", "grummon2023_labels")),
+    ("Test", ("kantorowicz2026", "magistro2025", "kreps2021", "covid", "grummon2025", "grummon2023_labels")),
 )
 
-# Manuscript grouping consolidates all held-out non-price test datasets into one block
+# Manuscript grouping organizes datasets strictly by role (Validation vs. Test)
 MANUSCRIPT_ROW_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Validation", ("kriner2026", "forsythe2023")),
-    ("Test\n(price datasets)", ("kantorowicz2026", "magistro2025")),
-    ("Test\n(non-price datasets)", ("grummon2025", "covid", "kreps2021", "grummon2023_labels")),
+    ("Test", ("kantorowicz2026", "magistro2025", "kreps2021", "covid", "grummon2025", "grummon2023_labels")),
 )
 
 
@@ -416,6 +413,8 @@ def plot_metric_dumbbell(
     primary_trained_regime: str = "drones-electricity",
     fallback_trained_regime: str = "electricity",
     include_summary_rows: bool | None = None,
+    bracket_x: float | None = None,
+    xlabel: str | None = None,
     title: str | None = None,
     show_title: bool = True,
 ) -> Figure:
@@ -470,10 +469,7 @@ def plot_metric_dumbbell(
     all_plot_values = plot_df[metric].dropna().to_numpy(dtype=float)
 
     for ax, size_slug in zip(axes_list, sizes, strict=True):
-        # Alternating group bands and dashed dividers between dataset groups
-        for group_idx, (_, group_start, group_end) in enumerate(group_spans):
-            if group_idx % 2 == 1:
-                ax.axhspan(group_start - 0.45, group_end + 0.45, color=GRID_COLOR, alpha=0.18, zorder=0, linewidth=0)
+        # Dashed dividers separate dataset groups without tinting the main test rows
         for divider_y in divider_ys:
             ax.axhline(divider_y, color=REF_LINE_COLOR, linestyle="--", linewidth=0.85, alpha=0.65, zorder=0)
         if spec.reference_value is not None:
@@ -560,13 +556,14 @@ def plot_metric_dumbbell(
             ax.grid(axis="x", color=GRID_COLOR, alpha=0.6)
 
         ax.set_title(SIZE_DISPLAY_LABELS.get(size_slug, size_slug), fontsize=11, fontweight="bold", color=TEXT_COLOR)
-        ax.set_xlabel(spec.xlabel, fontsize=9.5, color=TEXT_COLOR)
+        ax.set_xlabel(spec.xlabel if xlabel is None else xlabel, fontsize=9.5, color=TEXT_COLOR)
 
     axes_list[0].set_yticks(y_positions)
     axes_list[0].set_yticklabels([display_labels.get(k, k) for k in ordered_keys], fontsize=9.2, color=TEXT_COLOR)
     axes_list[0].set_ylim(y_min, y_max)
     axes_list[0].invert_yaxis()
-    _draw_group_brackets(axes_list[0], group_spans, bracket_x=-0.62)
+    resolved_bracket_x = bracket_x if bracket_x is not None else (-0.62 if add_summaries else -0.47)
+    _draw_group_brackets(axes_list[0], group_spans, bracket_x=resolved_bracket_x)
 
     # Consistent legend across all panels (even if a regime is only cached on 0.8B so far)
     legend_handles = []
@@ -601,9 +598,11 @@ def plot_metric_dumbbell(
                 )
             )
 
+    left_margin = 0.15 if add_summaries else 0.11
+    legend_x = 0.57 if add_summaries else 0.56
     if show_title:
         fig_title = title if title is not None else f"{spec.short_title} across datasets and model sizes (lower is better)"
-        fig.suptitle(fig_title, x=0.57, y=1.01, fontsize=12, fontweight="bold", color=TEXT_COLOR)
+        fig.suptitle(fig_title, x=legend_x, y=1.01, fontsize=12, fontweight="bold", color=TEXT_COLOR)
         legend_y = 0.965
         top_margin = 0.92
     else:
@@ -613,14 +612,14 @@ def plot_metric_dumbbell(
     fig.legend(
         handles=legend_handles,
         loc="upper center",
-        bbox_to_anchor=(0.57, legend_y),
+        bbox_to_anchor=(legend_x, legend_y),
         ncol=len(legend_handles),
         fontsize=9.2,
         frameon=False,
     )
     if used_fallback_connector:
         fig.text(
-            0.57,
+            legend_x,
             0.005,
             "Note: Solid connector joins Off-the-shelf to Drones + Electricity; dashed connector joins Off-the-shelf to Electricity where pooled runs are still training.",
             ha="center",
@@ -629,9 +628,9 @@ def plot_metric_dumbbell(
             color=MUTED_COLOR,
             style="italic",
         )
-        fig.tight_layout(rect=(0.15, 0.03, 1.0, top_margin))
+        fig.tight_layout(rect=(left_margin, 0.03, 1.0, top_margin))
     else:
-        fig.tight_layout(rect=(0.15, 0.0, 1.0, top_margin))
+        fig.tight_layout(rect=(left_margin, 0.0, 1.0, top_margin))
     return fig
 
 

@@ -4,54 +4,57 @@
 % Example: Electricity task wu2025:plan_choice:p14_p36_o6 (code/data/base.py:make_view, include_country=False as in the paper's runs).
 % No respondent covariates (the runs use no persona): the state is empty, so <state> is followed directly by <q>. Tokens: role names from
 % code/kev/kev/model.py:encode. Backbone: Qwen3.5 block (3 Gated DeltaNet + 1 gated attention) repeated L/4 times.
-% Notation follows manuscript-training.qmd: hat beta = OLS on human outcomes, bar beta(theta) = OLS on expected outcomes.
-% Bars and dots are illustrative values. Equation numbers: (1) eq-model-pmf, (2) eq-resp-ce, (4) eq-pop-ols, (6) eq-eval-mse.
+% Notation follows the Methods: hat beta = OLS on human outcomes, bar beta(theta) = OLS on expected outcomes;
+% tilde beta = zero-centred part-worths divided by the human outcome SD sigma_{y,g} (eq-std-partworth), compared by MSE_beta.
+% Bars and dots are illustrative values. Equation numbers: (1) eq-model-pmf, (2) eq-resp-ce, (4) eq-pop-ols, (5) eq-std-partworth, (6) eq-eval-mse.
 % Build: pdflatex fig_pipeline_v8.tex
 \documentclass[tikz,border=2pt]{standalone}
 \input{style_v6}
+% Serif text (Latin Modern Roman) so labels share one face with the math and with the manuscript body;
+% overrides style_v6's sans-serif default for this figure only.
+\renewcommand{\familydefault}{\rmdefault}
 \definecolor{ctok}{HTML}{6F5091}  % v8: tokens in purple (Drones regime colour)
 
 \begin{document}
 \begin{tikzpicture}
 
 % ---------------------------------------------------------------- frames, titles, subtitles
-\draw[panel] (0,0) rectangle (9.4,-5.7);
-\draw[panel] (9.75,0) rectangle (16.5,-5.7);
-\draw[panel] (0,-6.05) rectangle (5.5,-8.85);
-\draw[panel] (5.85,-6.05) rectangle (16.5,-8.85);
+% Top row (a, b) ends at \toprowbottom; the bottom row (c, d) is drawn at its original coordinates and shifted up by
+% \bottomshift so the gap between the rows stays 0.35 cm (original layout: top row ended at -5.7, bottom row began at -6.05).
+\def\toprowbottom{-5.05}
+\def\bottomshift{0.65}
+\draw[panel] (0,0) rectangle (9.9,\toprowbottom);
+\draw[panel] (10.25,0) rectangle (16.5,\toprowbottom);
 
 \node[ptitle] at (0.15,-0.15) {(a) Choice task};
-\node[ptitle] at (9.9,-0.15) {(b) Decision model};
-\node[ptitle] (tc) at (0.15,-6.2) {(c) Choice training};
-\node[ptitle] (td) at (6.0,-6.2) {(d) Unseen-study evaluation};
-\node[note, font=\scriptsize\itshape, anchor=base west] at ($(tc.base east)+(0.35,0)$) {training datasets};
-\node[note, font=\scriptsize\itshape, anchor=base west] at ($(td.base east)+(0.35,0)$) {test datasets};
+\node[ptitle] at (10.4,-0.15) {(b) Decision model};
 
 \newcommand{\eqtag}[1]{\textcolor{cline}{\fontsize{6}{7}\selectfont Eq.~(#1)}}
 
 % ================================================================ (a)
-\node[note, font=\scriptsize\itshape] at (0.56,-0.6) {Choice task};
-\node[note, font=\scriptsize\itshape] at (5.12,-0.6) {Decision model input};
 
-\coordinate (inx) at (7.16,0);
-\node[rawtxt, text width=4.05cm, anchor=north west] (ri) at (0.56,-1.6) {%
+\coordinate (inx) at (7.64,0);
+\node[rawtxt, text width=4.5cm, anchor=north west] (ri) at (0.56,-1.0) {%
   \textit{Instructions}\\
   \ldots\ ``Which of these choices do you prefer?''};
 \node[fieldtxt, text width=3.9cm, anchor=north] (fi) at (ri.north -| inx) {%
   \tok{<state>} \tok{<q>} \ldots\ Which of these choices do you prefer?};
 \rowboxes{ri}{fi}{b2}
+\node[note, font=\scriptsize\itshape] at (ri.north west |- 0,-0.6) {As shown to human respondents};
+\node[note, font=\scriptsize\itshape] at (fi.north west |- 0,-0.6) {Decision model input};
 
-\node[rawtxt, text width=4.05cm, anchor=north west] (rc) at ($(b2)+(0.56,-0.14)$) {%
+\node[rawtxt, text width=4.5cm, anchor=north west] (rc) at ($(b2)+(0.56,-0.14)$) {%
   \textit{Options} ($K_t = 2$)\\[1pt]
-  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{1.85cm}@{\hspace{3pt}}c@{\hspace{5pt}}c@{}}
+  \renewcommand{\arraystretch}{1.2}%
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.15cm}@{\hspace{3pt}}c@{\hspace{4pt}}c@{}}
                               & Choice 1 & Choice 2 \\ \hline
   Locally produced renewables & Yes   & Yes   \\
   Percentage of renewables    & 30\%  & 100\% \\
   Monthly bill                & \$110 & \$125 \\
   \end{tabular}};
 \node[fieldtxt, text width=3.9cm, anchor=north] (fc) at (rc.north -| inx) {%
-  \tok{<opt>} Choice 1: \ldots; Percentage of renewables: 30\%; Monthly bill: \$110 \tok{</opt>}\\[1pt]
-  \tok{<opt>} Choice 2: \ldots; Percentage of renewables: 100\%; Monthly bill: \$125 \tok{</opt>}\\[1pt]
+  \tok{<opt>} Choice 1: \ldots; Percentage of renewables: 30\%; Monthly bill: \$110 \tok{</opt>}\\[6pt]
+  \tok{<opt>} Choice 2: \ldots; Percentage of renewables: 100\%; Monthly bill: \$125 \tok{</opt>}\\[6pt]
   \tok{<decide>}};
 \rowboxes{rc}{fc}{b3}
 
@@ -62,13 +65,13 @@
 
 % ================================================================ (b)
 % backbone -> pointer head in one row; the output drops below the head
-\coordinate (bbtop) at (10.55,-1.45);
+\coordinate (bbtop) at (10.6,-1.0);
 \tikzset{
   layerbox/.style={draw=cline, fill=white, rounded corners=1.5pt, inner sep=0pt},
   mixer/.style={draw=cline, fill=cgrid!50, rounded corners=1pt, align=center, font=\scriptsize,
-                text width=0.98cm, minimum height=0.62cm, inner sep=1pt},
+                text width=1.12cm, minimum height=0.62cm, inner sep=1pt},
   mlp/.style={draw=cline, fill=cgrid!50, rounded corners=1pt, align=center, font=\scriptsize,
-              text width=0.98cm, minimum height=0.34cm, inner sep=1pt},
+              text width=1.12cm, minimum height=0.34cm, inner sep=1pt},
 }
 \newcommand{\loratab}[1]{\fill[ctrain] ($(#1.east)+(0.015,-0.06)$) rectangle ($(#1.east)+(0.115,0.06)$);}
 
@@ -91,7 +94,7 @@
 \node[font=\footnotesize, anchor=south west, inner sep=2pt] at (bbtop) {Pretrained LLM backbone};
 \coordinate (bbE) at (bbse |- L1.west);
 
-\node[trainbox, text width=0.93cm, minimum height=1.0cm, anchor=west] (ph) at ($(bbE)+(0.32,0)$) {Pointer head $\theta$};
+\node[trainbox, text width=0.98cm, minimum height=1.0cm, anchor=west] (ph) at ($(bbE)+(0.28,0)$) {Pointer head $\theta$};
 \draw[flow] (bbE) -- (ph.west) node[midway, above, font=\scriptsize, inner sep=1.5pt] {$\mathbf{h}$};
 
 \draw[flow] (ph.south) -- ++(0,-0.88)
@@ -126,6 +129,15 @@
 \draw[flow] (plus.east) -- ($(lc)+(2.4,0)$);
 \node[font=\scriptsize, text=ctrain, anchor=west, inner sep=1pt] at ($(lc)+(2.08,-0.3)$) {LoRA $\theta$};
 
+% ================================================================ bottom row: (c) and (d)
+\begin{scope}[yshift=\bottomshift cm]
+\draw[panel] (0,-6.05) rectangle (5.6,-8.85);
+\draw[panel] (5.95,-6.05) rectangle (16.5,-8.85);
+\node[ptitle] (tc) at (0.15,-6.2) {(c) Choice training};
+\node[ptitle] (td) at (6.1,-6.2) {(d) Unseen-study evaluation};
+\node[note, font=\scriptsize\itshape, anchor=base west] at ($(tc.base east)+(0.2,0)$) {training datasets};
+\node[note, font=\scriptsize\itshape, anchor=base west] at ($(td.base east)+(0.2,0)$) {test datasets};
+
 % ================================================================ (c)
 % horizontal legend on top of the bar chart, matching the style of (d)
 \fill[cpred] (0.42,-7.14) rectangle (0.54,-7.02);
@@ -149,34 +161,38 @@
 
 % ================================================================ (d)
 % the p glyph opens (d): same blue bars and label that close (b)
-\coordinate (gb) at (6.12,-7.45);
+\coordinate (gb) at (6.22,-7.45);
 \fill[cpred] (gb) rectangle ($(gb)+(0.18,0.52)$);
 \fill[cpred] ($(gb)+(0.23,0)$) rectangle ($(gb)+(0.41,0.28)$);
 \draw[cline, line width=0.4pt] ($(gb)+(-0.05,0)$) -- ($(gb)+(0.46,0)$);
 \node[font=\scriptsize, text=cpred, anchor=north, inner sep=1.5pt] at ($(gb)+(0.2,0)$) {$p_{t,k}(\theta)$};
 
-\node[predbox, text width=1.5cm] (ob) at (7.9,-7.2) {$\bar{\mathbf{o}}^{(g)}(\theta)$\\[-1pt]{\scriptsize model}};
-\node[humanbox, text width=1.5cm] (oh) at (7.9,-8.25) {$\mathbf{o}^{(g)}$\\[-1pt]{\scriptsize human}};
+\node[predbox, text width=1.5cm, anchor=north] (ob) at (7.9,-6.795) {$\bar{\mathbf{o}}^{(g)}(\theta)$\\[-1pt]{\scriptsize model}};
+\node[humanbox, text width=1.5cm, anchor=south] (oh) at (7.9,-8.645) {$\mathbf{o}^{(g)}$\\[-1pt]{\scriptsize human}};
 \draw[flow] ($(gb)+(0.55,0.25)$) -- (ob.west |- {$(gb)+(0,0.25)$});
-\node[box, text width=1.65cm, inner sep=4pt, minimum height=1.85cm] (ols) at (10.1,-7.72) {OLS on $\mathbf{X}^{(g)}$\\[2pt]\eqtag{4}};
+\node[box, text width=2.0cm, inner sep=3pt, minimum height=1.85cm] (ols) at (10.12,-7.72) {OLS on $\mathbf{X}^{(g)}$\\[0pt]\eqtag{4}\\[5pt]center, $\div\,\sigma_{y,g}$\\[0pt]\eqtag{5}};
 \node[box, text width=1.3cm, minimum height=1.85cm] (mse) at (15.52,-7.72) {$\mathrm{MSE}_\beta(\theta)$\\[1pt]\eqtag{6}};
 \draw[flow] (ob.east) -- (ob.east -| ols.west);
 \draw[flow] (oh.east) -- (oh.east -| ols.west);
 
-% slope-by-slope comparison; illustrative values (cm from the zero line)
+% slope-by-slope comparison; illustrative values (cm from the zero line); shifted 0.15 cm right of its original place
+\begin{scope}[xshift=0.15cm]
 \draw[draw=cframe, fill=white, rounded corners=2pt] (11.4,-6.8) rectangle (14.3,-8.65);
 \fill[cpred] (11.65,-7.05) circle (1.7pt);
-\node[font=\scriptsize, text=cpred, anchor=west, inner sep=1pt] at (11.75,-7.05) {$\bar{\boldsymbol{\beta}}^{(g)}(\theta)$};
+\node[font=\scriptsize, text=cpred, anchor=west, inner sep=1pt] at (11.75,-7.05) {$\tilde{\boldsymbol{\beta}}^{(g)}(\theta)$};
 \fill[chuman] (13.12,-7.10) rectangle (13.22,-7.00);
-\node[font=\scriptsize, text=chuman, anchor=west, inner sep=1pt] at (13.27,-7.05) {$\hat{\boldsymbol{\beta}}^{(g)}$};
+\node[font=\scriptsize, text=chuman, anchor=west, inner sep=1pt] at (13.27,-7.05) {$\tilde{\boldsymbol{\beta}}^{(g)}$};
 \draw[cframe, dash pattern=on 2pt off 1.5pt] (11.55,-7.95) -- (14.15,-7.95);
 \foreach \i/\bh/\bm in {0/0.40/0.10, 1/-0.20/0.15, 2/0.10/0.45, 3/-0.05/-0.40, 4/-0.42/-0.12} {
   \draw[cline!60, line width=0.6pt] (11.85+0.55*\i,-7.95+\bh) -- (11.85+0.55*\i,-7.95+\bm);
   \fill[chuman] (11.80+0.55*\i,-8.00+\bh) rectangle (11.90+0.55*\i,-7.90+\bh);
   \fill[cpred] (11.85+0.55*\i,-7.95+\bm) circle (1.7pt);
 }
-\draw[flow] (ols.east) -- (11.4,0 |- ols.east);
-\draw[flow] (14.3,0 |- mse.west) -- (mse.west);
+\end{scope}
+\draw[flow] (ols.east) -- (11.55,0 |- ols.east);
+\draw[flow] (14.45,0 |- mse.west) -- (mse.west);
+
+\end{scope}
 
 \end{tikzpicture}
 \end{document}
