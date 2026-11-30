@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import html
 import math
 import time
@@ -18,7 +19,7 @@ BEST_ROW_STYLE = "background-color: rgba(0, 160, 0, 0.18)"
 BEST_CELL_STYLE = "background-color: rgba(0, 160, 0, 0.40); font-weight: bold"
 
 VALIDATION_PANELS: tuple[tuple[str, str], ...] = (
-    ("ce", "validation CE (nats)"),
+    ("ce_over_null", "validation CE / uniform null (1.0 = chance)"),
     ("norm_beta_mse", "validation normalized part-worth MSE"),
     ("beta_mse", "validation raw OLS beta MSE"),
     ("partworth_cosine", "validation part-worth cosine"),
@@ -167,24 +168,45 @@ def make_val_row(
     validation: dict[str, tuple[dict[str, float], pd.DataFrame, pd.DataFrame]],
     lr: float,
     train_elapsed_sec: float,
+    null_ce_by_validator: Mapping[str, float],
 ) -> dict:
-    """Assemble one flat row for `val_history.csv` across all configured validators."""
+    """Assemble one flat row for `val_history.csv` across all configured validators, including `val/ce_over_null`."""
+    if set(null_ce_by_validator) != set(validator_names):
+        raise ValueError(
+            f"null_ce_by_validator keys {sorted(null_ce_by_validator)} != validator_names {sorted(validator_names)}"
+        )
+    for validator_name in validator_names:
+        null_ce = float(null_ce_by_validator[validator_name])
+        if not math.isfinite(null_ce) or null_ce <= 0.0:
+            raise ValueError(f"{validator_name}: null_ce must be finite and positive, got {null_ce!r}")
+
     nan = float("nan")
     row: dict[str, float | int] = {
         "step": step,
         "epoch": epoch,
         "rows_seen": rows_seen,
         "train_ce": train_ce,
+        "val/ce_over_null": nan,
     }
-    # Record every primary & diagnostic metric per validator (NaN when a staggered validator was not due)
+    # Record chance-normalized CE and every primary & diagnostic metric per validator (NaN if not due)
+    ce_over_null_values: list[float] = []
     for validator_name in validator_names:
         if validator_name in validation:
             validator_metrics = validation[validator_name][0]
+            ce_over_null = float(validator_metrics["ce"]) / float(null_ce_by_validator[validator_name])
+            row[f"{validator_name}/ce_over_null"] = ce_over_null
+            ce_over_null_values.append(ce_over_null)
             for metric_name in METRIC_NAMES:
                 row[f"{validator_name}/{metric_name}"] = validator_metrics[metric_name]
         else:
+            row[f"{validator_name}/ce_over_null"] = nan
             for metric_name in METRIC_NAMES:
                 row[f"{validator_name}/{metric_name}"] = nan
+
+    # Populate composite macro-average strictly when every configured validator ran at this step
+    if len(ce_over_null_values) == len(validator_names) and len(validator_names) > 0:
+        row["val/ce_over_null"] = float(sum(ce_over_null_values) / len(ce_over_null_values))
+
     row["lr"] = lr
     for validator_name in validator_names:
         row[f"{validator_name}/eval_wall_sec"] = (
@@ -264,7 +286,7 @@ class LiveDisplay:
         train_axis.set_title("train CE by dataset")
         lr_axis.set_title("learning rate")
 
-        # 2. Four validation panels: CE, Option A normalized part-worth MSE, raw OLS MSE, and cosine similarity
+        # 2. Four validation panels: chance-normalized CE (+ composite mean), normalized part-worth MSE, raw OLS MSE, cosine
         validation_axes = [self.axes[0, 1], self.axes[0, 2], self.axes[1, 0], self.axes[1, 1]]
         for axis, (metric_name, panel_title) in zip(validation_axes, VALIDATION_PANELS, strict=True):
             for validator_name in self.validator_names:
@@ -276,6 +298,25 @@ class LiveDisplay:
                         plotted_steps.append(row["step"])
                         plotted_values.append(metric_value)
                 axis.plot(plotted_steps, plotted_values, marker="o", label=validator_name)
+            if metric_name == "ce_over_null":
+                if len(self.validator_names) > 1:
+                    comp_steps = []
+                    comp_values = []
+                    for row in val_rows:
+                        comp_val = row["val/ce_over_null"]
+                        if not math.isnan(comp_val):
+                            comp_steps.append(row["step"])
+                            comp_values.append(comp_val)
+                    axis.plot(
+                        comp_steps,
+                        comp_values,
+                        color="black",
+                        linewidth=2.0,
+                        marker="o",
+                        markersize=4.5,
+                        label="val/ce_over_null (mean)",
+                    )
+                axis.axhline(1.0, color="crimson", linestyle="--", linewidth=1.0, label="uniform chance (1.0)")
             axis.axvline(
                 best["step"],
                 color="green",

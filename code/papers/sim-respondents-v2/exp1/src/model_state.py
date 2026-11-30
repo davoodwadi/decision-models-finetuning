@@ -1,4 +1,4 @@
-"""Trainable-weight snapshots, gradient checkpointing toggle, and GPU cleanup."""
+"""Trainable-weight snapshots, LoRA configuration guards, model builder, and GPU cleanup."""
 
 from __future__ import annotations
 
@@ -6,12 +6,87 @@ import gc
 
 import torch
 
+from src.config import Exp1TrainConfig
+
 
 def free_gpu() -> None:
     """Run Python GC and release unused cached CUDA memory back to the allocator."""
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
+
+
+def get_model_lora_config(model) -> tuple[int, int] | None:
+    """Return `(lora_rank, lora_alpha)` from the model's active PEFT adapter, or `None` if no PEFT adapter is attached."""
+    net = getattr(model, "net", None)
+    lm = getattr(net, "lm", None)
+    peft_config = getattr(lm, "peft_config", None)
+    if not peft_config:
+        return None
+    if "default" not in peft_config:
+        raise ValueError(f"Expected 'default' PEFT adapter in peft_config, found {sorted(peft_config)}")
+    adapter_cfg = peft_config["default"]
+    return int(adapter_cfg.r), int(adapter_cfg.lora_alpha)
+
+
+def assert_model_lora_config(model, config: Exp1TrainConfig) -> None:
+    """Fail fast if a PEFT-adapted model's `(r, lora_alpha)` disagrees with `config` (blocks reverting to `2 * r`)."""
+    actual = get_model_lora_config(model)
+    if actual is None:
+        return
+    actual_rank, actual_alpha = actual
+    if actual_rank != config.lora_rank or actual_alpha != config.lora_alpha:
+        raise ValueError(
+            f"Model PEFT LoRA config (r={actual_rank}, lora_alpha={actual_alpha}) does not match "
+            f"Exp1TrainConfig (lora_rank={config.lora_rank}, lora_alpha={config.lora_alpha}). "
+            "Experiment 1 uses fixed lora_alpha (default FIXED_LORA_ALPHA=128, scaling s=alpha/r) rather than "
+            "2 * lora_rank; build the model via build_exp1_kev_model(base_checkpoint, config, ...)."
+        )
+
+
+def assert_matches_shipped_adapter(base_checkpoint: str, config: Exp1TrainConfig) -> None:
+    """Fail fast unless `config` uses the published checkpoint's own LoRA rank and alpha (its adapter_config.json).
+
+    The off-the-shelf model must compute exactly what was shipped: each adapted layer adds (alpha / r) * B @ A, and the
+    shipped B and A were trained at the shipped alpha / r. Reading the values from the checkpoint (instead of assuming
+    16 and 32) keeps this correct if a checkpoint ships different ones.
+    """
+    from kev.checkpoint import Checkpoint
+
+    adapter_config = Checkpoint(base_checkpoint).adapter_config()
+    shipped_rank = int(adapter_config["r"])
+    shipped_alpha = int(adapter_config["lora_alpha"])
+    if config.lora_rank != shipped_rank or config.lora_alpha != shipped_alpha:
+        raise ValueError(
+            f"{base_checkpoint} ships LoRA rank {shipped_rank} with alpha {shipped_alpha}, but the off-the-shelf config "
+            f"has lora_rank={config.lora_rank}, lora_alpha={config.lora_alpha}"
+        )
+
+
+def build_exp1_kev_model(
+    base_checkpoint: str,
+    config: Exp1TrainConfig,
+    *,
+    device: str = "cuda",
+    weights_dtype: str = "bf16",
+    head_temperature: float = 1.0,
+):
+    """Build a `KevPointerModel` configured strictly from `config.lora_rank` and `config.lora_alpha`."""
+    from models.kev_pointer import KevPointerModel
+
+    model = KevPointerModel.build(
+        base_checkpoint,
+        device=device,
+        lora_rank=config.lora_rank,
+        lora_alpha=config.lora_alpha,
+        weights_dtype=weights_dtype,
+    )
+    assert model.meta.lora == config.lora_rank, f"Expected LoRA rank {config.lora_rank}, got {model.meta.lora}"
+    assert_model_lora_config(model, config)
+    model.net.head.temperature = head_temperature
+    model.train()
+    set_checkpointing(model, config.gradient_checkpointing)
+    return model
 
 
 def snapshot_trainable(model) -> dict[str, torch.Tensor]:

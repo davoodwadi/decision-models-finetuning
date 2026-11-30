@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # One-way Laptop -> Compute Canada push for Experiment 1 (`sim-respondents-v2/exp1`).
 #
-# Pushes ONLY code, frozen data, notebooks, and Experiment 1's own vendored copies of `kev/` and `models/`
+# Pushes code, frozen data, notebooks, Experiment 1's own vendored copies of `kev/` and `models/`, and any
+# missing `step0_*.pkl` baseline caches (`--ignore-existing`, never deleting or overwriting remote cache files)
 # into `~/links/projects/def-yuma/wadi/experiments/sim-respondents-v2-exp1/`.
-# Each owned subfolder is synced individually with `--checksum`, so cluster `runs/` and `.cache/` can
-# NEVER be touched, overwritten, or deleted by this script.
+# Each owned code subfolder is synced individually with `--checksum`, so cluster `runs/` and `items_*.pkl`
+# caches can NEVER be touched, overwritten, or deleted by this script.
 #
 # Usage:
 #   cluster/push.sh rorqual -n    # dry-run preview (makes no remote changes)
@@ -78,7 +79,7 @@ out_path.write_text(json.dumps({
 PY
 
 echo "[push] cluster=${CLUSTER} bundle=$(du -sh "${STAGE_DIR}" | awk '{print $1}')"
-echo "[push] destination=${CLUSTER}:${REMOTE_ROOT}/ (runs/ and .cache/ are NEVER touched)"
+echo "[push] destination=${CLUSTER}:${REMOTE_ROOT}/ (runs/ is NEVER touched; step0_*.pkl caches are add-only)"
 
 if [[ "${IS_DRY_RUN}" -eq 1 ]]; then
     if ! ssh "${CLUSTER}" "test -d '${REMOTE_ROOT}/src'"; then
@@ -87,13 +88,22 @@ if [[ "${IS_DRY_RUN}" -eq 1 ]]; then
         exit 0
     fi
 else
-    ssh "${CLUSTER}" "mkdir -p '${REMOTE_ROOT}'/{src,data,notebooks,cluster,tests,vendor,runs,.cache} \"${SCRATCH_ROOT}\"/{executed,logs}"
+    ssh "${CLUSTER}" "mkdir -p '${REMOTE_ROOT}'/{src,data,notebooks,cluster,tests,vendor,runs,.cache/persona_study} \"${SCRATCH_ROOT}\"/{executed,logs}"
 fi
 
-# Sync each owned code subfolder individually so runs/ and .cache/ can never be touched
+# Sync each owned code subfolder individually so runs/ and .cache/ can never be deleted
 for sub in src data notebooks cluster tests vendor; do
     rsync -av --checksum --delete "${STAGE_DIR}/${sub}/" "${CLUSTER}:${REMOTE_ROOT}/${sub}/" "$@"
 done
 rsync -av --checksum "${STAGE_DIR}/PUSH_MANIFEST.json" "${CLUSTER}:${REMOTE_ROOT}/PUSH_MANIFEST.json" "$@"
+
+# Copy missing step0_*.pkl baseline caches (off-the-shelf + step-0 validation/test evals, ~5-16 KB each).
+# Safe: filenames hash the full content-addressed key (code, data, persona, model), keys are re-verified on load,
+# --ignore-existing never overwrites remote files, no --delete is used, and items_*.pkl / *.tmp are excluded.
+LOCAL_STEP0_CACHE="${EXP1_DIR}/.cache/persona_study"
+if [[ -d "${LOCAL_STEP0_CACHE}" ]]; then
+    echo "[push] syncing missing step0_*.pkl files into ${CLUSTER}:${REMOTE_ROOT}/.cache/persona_study/ (existing remote files are kept)"
+    rsync -av --ignore-existing --include='step0_*.pkl' --exclude='*' "${LOCAL_STEP0_CACHE}/" "${CLUSTER}:${REMOTE_ROOT}/.cache/persona_study/" "$@"
+fi
 
 echo "[push] done."

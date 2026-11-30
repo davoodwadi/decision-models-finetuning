@@ -77,9 +77,11 @@ class KevPointerModel(SurveyModel):
         self.net, self.tok, self.meta, self.mode = net, tok, meta, mode
 
     @classmethod
-    def build(cls, base, device, lora_rank=None, full_finetune=False, weights_dtype="fp32"):
+    def build(cls, base, device, lora_rank=None, full_finetune=False, weights_dtype="fp32", lora_alpha=None):
         """The Kev checkpoint `base` ready to train (module docstring: default, lora_rank or full_finetune). weights_dtype:
         the frozen backbone's dtype (bf16 only with an adapter); recorded in head.pt, so kev.checkpoint loads it the same way."""
+        if full_finetune and lora_alpha is not None:
+            raise ValueError(f"lora_alpha={lora_alpha!r} cannot be combined with full_finetune=True")
         checkpoint = Checkpoint(base)
         meta = dataclasses.replace(checkpoint.meta, weights_dtype=weights_dtype)
         if lora_rank:
@@ -87,7 +89,7 @@ class KevPointerModel(SurveyModel):
         if full_finetune:   # what Kev's loader reads as a full-weight checkpoint: the whole fp32 backbone, no adapter
             meta = dataclasses.replace(meta, lora=0, weights="full", weights_dtype="fp32")
         tok = load_tokenizer(meta.base, revision=meta.base_revision)
-        net = DecisionModel(meta.base, tok, device, lora=meta.lora or None, revision=meta.base_revision,
+        net = DecisionModel(meta.base, tok, device, lora=meta.lora or None, lora_alpha=lora_alpha, revision=meta.base_revision,
                             head_dim=meta.head_dim, option_isolation=meta.option_isolation,
                             special_embeddings=meta.special_embeddings,
                             lora_targets=meta.extra.get("args", {}).get("lora_targets", "all"),

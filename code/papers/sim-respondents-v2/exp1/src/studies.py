@@ -26,6 +26,18 @@ from data.base import CORE_PERSONA_ATTRS
 from data.berke2023 import load_berke2023_df
 from data.berke2023.stimulus import CHOICE_OPTIONS as BERKE_CHOICE_OPTIONS, VENDOR_TYPES as BERKE_VENDOR_TYPES
 from data.covid import AMCE_TERMS as COVID_AMCE_TERMS, _profile_attr_dict as covid_profile_attr_dict, load_covid_df
+from data.Forsythe2023 import load_forsythe2023_df
+from data.Forsythe2023.stimulus import (
+    BRAND_LABELS as FORSYTHE_BRAND_LABELS,
+    CAR_ACCEL_LEVELS as FORSYTHE_CAR_ACCEL_LEVELS,
+    CAR_OPCOST_LEVELS as FORSYTHE_CAR_OPCOST_LEVELS,
+    CAR_PRICE_LEVELS as FORSYTHE_CAR_PRICE_LEVELS,
+    CHOICE_OPTIONS as FORSYTHE_CHOICE_OPTIONS,
+    SUV_ACCEL_LEVELS as FORSYTHE_SUV_ACCEL_LEVELS,
+    SUV_OPCOST_LEVELS as FORSYTHE_SUV_OPCOST_LEVELS,
+    SUV_PRICE_LEVELS as FORSYTHE_SUV_PRICE_LEVELS,
+    VEHICLE_TYPE_LABELS as FORSYTHE_VEHICLE_TYPE_LABELS,
+)
 from data.grummon2025 import (
     PRIMARY_CHOICE_STEMS as GRUMMON_PRIMARY_STEMS,
     TREAT_ARMS as GRUMMON_TREAT_ARMS,
@@ -1131,14 +1143,314 @@ MAGISTRO2025 = Study(
 
 
 # ==============================================================================
+# 8. Forsythe et al. (2023, PNAS) — Electric vehicle adoption conjoint (candidate validation)
+# ==============================================================================
+
+_FORSYTHE_NAME = "forsythe2023"
+_FORSYTHE_TASKS = {
+    "car_choice": f"{_FORSYTHE_NAME}/car",
+    "suv_choice": f"{_FORSYTHE_NAME}/suv",
+}
+_FORSYTHE_TASK_LABELS = {
+    f"{_FORSYTHE_NAME}/car": "Car",
+    f"{_FORSYTHE_NAME}/suv": "SUV",
+}
+_FORSYTHE_CODE_PREFIX = {
+    "car_choice": "c",
+    "suv_choice": "s",
+}
+_FORSYTHE_EXPECTED_OPTIONS = [text for _, text in FORSYTHE_CHOICE_OPTIONS]
+
+_FORSYTHE_VEHICLE_TYPE_LEVELS = list(FORSYTHE_VEHICLE_TYPE_LABELS.values())
+_FORSYTHE_VEHICLE_TYPE_SHORT = {
+    "Conventional, 300 mile range on 1 tank": "Conventional (300 mi)",
+    "Hybrid, 300 mile range on 1 tank": "Hybrid (300 mi)",
+    "Plug-In Hybrid, 300 mile range on 1 tank (first 20 miles electric)": "PHEV 20 mi",
+    "Plug-In Hybrid, 300 mile range on 1 tank (first 40 miles electric)": "PHEV 40 mi",
+    "Electric, 100 mile range on full charge": "Electric 100 mi",
+    "Electric, 150 mile range on full charge": "Electric 150 mi",
+    "Electric, 300 mile range on full charge": "Electric 300 mi",
+    "Electric, 400 mile range on full charge": "Electric 400 mi",
+}
+_FORSYTHE_BEV_INDICES = frozenset(
+    idx for idx, key in enumerate(FORSYTHE_VEHICLE_TYPE_LABELS) if key.startswith("bev")
+)
+_FORSYTHE_BRAND_LEVELS = list(FORSYTHE_BRAND_LABELS.values())
+_FORSYTHE_FAST_CHARGING_BY_DIGIT = {0: "--", 1: "Not Available", 2: "Available"}
+
+_FORSYTHE_SEGMENT_LEVELS = {
+    "car_choice": {
+        "Purchase Price": list(FORSYTHE_CAR_PRICE_LEVELS.values()),
+        "Operating Cost (Equivalent Gas Fuel Efficiency)": list(FORSYTHE_CAR_OPCOST_LEVELS.values()),
+        "0 to 60 mph Acceleration Time": list(FORSYTHE_CAR_ACCEL_LEVELS.values()),
+    },
+    "suv_choice": {
+        "Purchase Price": list(FORSYTHE_SUV_PRICE_LEVELS.values()),
+        "Operating Cost (Equivalent Gas Fuel Efficiency)": list(FORSYTHE_SUV_OPCOST_LEVELS.values()),
+        "0 to 60 mph Acceleration Time": list(FORSYTHE_SUV_ACCEL_LEVELS.values()),
+    },
+}
+
+_FORSYTHE_TARGET_COLUMNS_BY_GROUP: dict[str, list[str]] = {}
+_FORSYTHE_DESIGN_COLUMNS_BY_GROUP: dict[str, list[str]] = {}
+_FORSYTHE_ATTR_SPECS: dict[str, dict[str, AttributeSpec]] = {}
+
+
+def _forsythe_short_opcost(label: str) -> str:
+    return label.split(" (", 1)[0]
+
+
+def _forsythe_short_accel(label: str) -> str:
+    return label.split(" (", 1)[0]
+
+
+for _task_v, _group in _FORSYTHE_TASKS.items():
+    _seg_levels = _FORSYTHE_SEGMENT_LEVELS[_task_v]
+    _prefix = _FORSYTHE_TASK_LABELS[_group]
+    _targets: list[str] = []
+    _attr_map: dict[str, AttributeSpec] = {}
+
+    # 1. Vehicle type (8 levels; ref = Conventional 300 mi)
+    _veh_ref = _FORSYTHE_VEHICLE_TYPE_SHORT[_FORSYTHE_VEHICLE_TYPE_LEVELS[0]]
+    _veh_non_refs: list[tuple[str, str]] = []
+    for _display in _FORSYTHE_VEHICLE_TYPE_LEVELS[1:]:
+        _short = _FORSYTHE_VEHICLE_TYPE_SHORT[_display]
+        _col = f"Vehicle type: {_short} vs {_veh_ref}"
+        _targets.append(_col)
+        _veh_non_refs.append((f"{_prefix} | {_col}", f"{_prefix} | Vehicle type: {_short}"))
+    _attr_map["Vehicle type"] = AttributeSpec(
+        ref_label=f"{_prefix} | Vehicle type: {_veh_ref}",
+        non_ref_levels=tuple(_veh_non_refs),
+    )
+
+    # 2. Brand (5 levels; ref = American)
+    _brand_ref = _FORSYTHE_BRAND_LEVELS[0]
+    _brand_non_refs: list[tuple[str, str]] = []
+    for _brand in _FORSYTHE_BRAND_LEVELS[1:]:
+        _col = f"Brand: {_brand} vs {_brand_ref}"
+        _targets.append(_col)
+        _brand_non_refs.append((f"{_prefix} | {_col}", f"{_prefix} | Brand: {_brand}"))
+    _attr_map["Brand"] = AttributeSpec(
+        ref_label=f"{_prefix} | Brand: {_brand_ref}",
+        non_ref_levels=tuple(_brand_non_refs),
+    )
+
+    # 3. Purchase price (5 segment-specific levels; ref = lowest price)
+    _price_levels = _seg_levels["Purchase Price"]
+    _price_ref = _price_levels[0]
+    _price_non_refs: list[tuple[str, str]] = []
+    for _price in _price_levels[1:]:
+        _col = f"Price: {_price} vs {_price_ref}"
+        _targets.append(_col)
+        _price_non_refs.append((f"{_prefix} | {_col}", f"{_prefix} | Price: {_price}"))
+    _attr_map["Price"] = AttributeSpec(
+        ref_label=f"{_prefix} | Price: {_price_ref}",
+        non_ref_levels=tuple(_price_non_refs),
+    )
+
+    # 4. Fast charging (BEV-only binary indicator: Available vs Not Available; non-BEVs have "--" -> 0)
+    # Using a single indicator avoids exact collinearity between "--" and the 4 non-BEV vehicle types.
+    _fc_col = "Fast charging: Available vs Not available"
+    _targets.append(_fc_col)
+    _attr_map["Fast charging"] = AttributeSpec(
+        ref_label=f"{_prefix} | Fast charging: Not available",
+        non_ref_levels=((f"{_prefix} | {_fc_col}", f"{_prefix} | Fast charging: Available"),),
+    )
+
+    # 5. Operating cost (5 segment-specific levels; ref = lowest operating cost)
+    _op_levels = _seg_levels["Operating Cost (Equivalent Gas Fuel Efficiency)"]
+    _op_ref = _forsythe_short_opcost(_op_levels[0])
+    _op_non_refs: list[tuple[str, str]] = []
+    for _op in _op_levels[1:]:
+        _short = _forsythe_short_opcost(_op)
+        _col = f"Operating cost: {_short} vs {_op_ref}"
+        _targets.append(_col)
+        _op_non_refs.append((f"{_prefix} | {_col}", f"{_prefix} | Operating cost: {_short}"))
+    _attr_map["Operating cost"] = AttributeSpec(
+        ref_label=f"{_prefix} | Operating cost: {_op_ref}",
+        non_ref_levels=tuple(_op_non_refs),
+    )
+
+    # 6. Acceleration 0-60 mph (4 segment-specific levels; ref = fastest acceleration)
+    _acc_levels = _seg_levels["0 to 60 mph Acceleration Time"]
+    _acc_ref = _forsythe_short_accel(_acc_levels[0])
+    _acc_non_refs: list[tuple[str, str]] = []
+    for _acc in _acc_levels[1:]:
+        _short = _forsythe_short_accel(_acc)
+        _col = f"Acceleration: {_short} vs {_acc_ref}"
+        _targets.append(_col)
+        _acc_non_refs.append((f"{_prefix} | {_col}", f"{_prefix} | Acceleration: {_short}"))
+    _attr_map["Acceleration"] = AttributeSpec(
+        ref_label=f"{_prefix} | Acceleration: {_acc_ref}",
+        non_ref_levels=tuple(_acc_non_refs),
+    )
+
+    _FORSYTHE_TARGET_COLUMNS_BY_GROUP[_group] = _targets
+    _FORSYTHE_DESIGN_COLUMNS_BY_GROUP[_group] = ["Intercept", *_targets]
+    _FORSYTHE_ATTR_SPECS[_group] = _attr_map
+
+
+def _forsythe_parse_qid_codes(qid: str, task_v: str) -> tuple[str, str, str]:
+    parts = qid.split(":")
+    if len(parts) != 3 or parts[0] != _FORSYTHE_NAME or parts[1] != task_v:
+        raise ValueError(f"Unexpected forsythe2023 qid {qid!r} for task {task_v!r}")
+    codes = parts[2].split("_")
+    if len(codes) != 3:
+        raise ValueError(f"Expected three vehicle profile codes in qid {qid!r}, got {codes}")
+    return codes[0], codes[1], codes[2]
+
+
+def _forsythe_design_row(task_v: str, description: str, expected_code: str, context: str) -> list[float]:
+    prefix = _FORSYTHE_CODE_PREFIX[task_v]
+    if not expected_code.startswith(prefix) or len(expected_code) != 7:
+        raise ValueError(f"{context}: invalid profile code {expected_code!r} for {task_v!r}")
+
+    clauses = description.split("; ")
+    if len(clauses) != 6:
+        raise ValueError(f"{context}: expected 6 attributes in description, got {len(clauses)}")
+    parsed: dict[str, str] = {}
+    for clause in clauses:
+        if ": " not in clause:
+            raise ValueError(f"{context}: malformed attribute clause {clause!r}")
+        label, value = clause.split(": ", 1)
+        if label in parsed:
+            raise ValueError(f"{context}: duplicate attribute label {label!r}")
+        parsed[label] = value
+
+    seg_levels = _FORSYTHE_SEGMENT_LEVELS[task_v]
+    expected_digits = [int(ch) for ch in expected_code[1:]]
+
+    veh_val = parsed["Vehicle Type"]
+    veh_idx = _FORSYTHE_VEHICLE_TYPE_LEVELS.index(veh_val)
+    if veh_idx != expected_digits[0]:
+        raise ValueError(f"{context}: Vehicle Type idx {veh_idx} != qid digit {expected_digits[0]}")
+
+    brand_val = parsed["Brand"]
+    brand_idx = _FORSYTHE_BRAND_LEVELS.index(brand_val)
+    if brand_idx != expected_digits[1]:
+        raise ValueError(f"{context}: Brand idx {brand_idx} != qid digit {expected_digits[1]}")
+
+    price_levels = seg_levels["Purchase Price"]
+    price_idx = price_levels.index(parsed["Purchase Price"])
+    if price_idx != expected_digits[2]:
+        raise ValueError(f"{context}: Purchase Price idx {price_idx} != qid digit {expected_digits[2]}")
+
+    fc_digit = expected_digits[3]
+    if fc_digit not in _FORSYTHE_FAST_CHARGING_BY_DIGIT:
+        raise ValueError(f"{context}: invalid fast-charging digit {fc_digit}")
+    fc_val = parsed["Fast Charging Capability"]
+    if fc_val != _FORSYTHE_FAST_CHARGING_BY_DIGIT[fc_digit]:
+        raise ValueError(f"{context}: Fast Charging {fc_val!r} != qid digit {fc_digit}")
+    is_bev = veh_idx in _FORSYTHE_BEV_INDICES
+    if is_bev and fc_digit == 0:
+        raise ValueError(f"{context}: BEV option unexpectedly has Fast Charging '--'")
+    if (not is_bev) and fc_digit != 0:
+        raise ValueError(f"{context}: non-BEV option unexpectedly has Fast Charging {fc_val!r}")
+
+    op_levels = seg_levels["Operating Cost (Equivalent Gas Fuel Efficiency)"]
+    op_idx = op_levels.index(parsed["Operating Cost (Equivalent Gas Fuel Efficiency)"])
+    if op_idx != expected_digits[4]:
+        raise ValueError(f"{context}: Operating Cost idx {op_idx} != qid digit {expected_digits[4]}")
+
+    acc_levels = seg_levels["0 to 60 mph Acceleration Time"]
+    acc_idx = acc_levels.index(parsed["0 to 60 mph Acceleration Time"])
+    if acc_idx != expected_digits[5]:
+        raise ValueError(f"{context}: Acceleration idx {acc_idx} != qid digit {expected_digits[5]}")
+
+    row = [1.0]
+    row.extend(float(veh_idx == k) for k in range(1, len(_FORSYTHE_VEHICLE_TYPE_LEVELS)))
+    row.extend(float(brand_idx == k) for k in range(1, len(_FORSYTHE_BRAND_LEVELS)))
+    row.extend(float(price_idx == k) for k in range(1, len(price_levels)))
+    row.append(float(fc_digit == 2))
+    row.extend(float(op_idx == k) for k in range(1, len(op_levels)))
+    row.extend(float(acc_idx == k) for k in range(1, len(acc_levels)))
+    return row
+
+
+def _forsythe_load_choice_df() -> pd.DataFrame:
+    df = load_forsythe2023_df()
+    choice_df = df[df["v"].isin(_FORSYTHE_TASKS)].reset_index(drop=True)
+    if choice_df.empty:
+        raise ValueError(f"No {sorted(_FORSYTHE_TASKS)} rows found in forsythe2023")
+    return choice_df
+
+
+def _forsythe_beta_part(r_df: pd.DataFrame) -> RespondentBetaPart:
+    num_options: list[int] = []
+    y_values: list[float] = []
+    outcome_rows: list[OutcomeRow] = []
+    for t_idx, row in enumerate(r_df.itertuples(index=False)):
+        task_v = str(row.v)
+        if task_v not in _FORSYTHE_TASKS:
+            raise ValueError(f"{row.CASEID} task {t_idx}: unexpected task variable {task_v!r}")
+        context = f"{row.CASEID} {task_v} task {t_idx}"
+        if list(row.option_texts) != _FORSYTHE_EXPECTED_OPTIONS:
+            raise ValueError(f"{context}: expected {_FORSYTHE_EXPECTED_OPTIONS}, got {row.option_texts}")
+        one_hot = check_one_hot(row.one_hot, 3, context)
+        if len(row.option_descriptions) != 3:
+            raise ValueError(f"{context}: expected 3 vehicle profiles, got {len(row.option_descriptions)}")
+        codes = _forsythe_parse_qid_codes(str(row.qid), task_v)
+        group = _FORSYTHE_TASKS[task_v]
+        first_option = len(y_values)
+        for opt_idx, (desc, code) in enumerate(zip(row.option_descriptions, codes, strict=True)):
+            outcome_rows.append(
+                OutcomeRow(
+                    group=group,
+                    x=_forsythe_design_row(task_v, desc, code, f"{context} opt {opt_idx}"),
+                    option_idx=[first_option + opt_idx],
+                    weights=[1.0],
+                )
+            )
+        num_options.append(3)
+        y_values.extend(one_hot)
+    return RespondentBetaPart(
+        num_options=num_options, y_flat=torch.tensor(y_values, dtype=torch.float64), outcome_rows=outcome_rows
+    )
+
+
+def _forsythe_regression_rows(choice_df: pd.DataFrame) -> pd.DataFrame:
+    return regression_rows_from_parts(choice_df, _forsythe_beta_part, _FORSYTHE_DESIGN_COLUMNS_BY_GROUP)
+
+
+def _forsythe_regression_specs(rows: pd.DataFrame) -> dict[str, RegressionSpec]:
+    present = set(rows["group"])
+    specs: dict[str, RegressionSpec] = {}
+    for group in _FORSYTHE_TASKS.values():
+        if group not in present:
+            continue
+        target_cols = _FORSYTHE_TARGET_COLUMNS_BY_GROUP[group]
+        specs[group] = RegressionSpec(
+            name=group,
+            design_columns=_FORSYTHE_DESIGN_COLUMNS_BY_GROUP[group],
+            target_columns=target_cols,
+            target_labels=[f"{_FORSYTHE_TASK_LABELS[group]} | {col}" for col in target_cols],
+            sigma=outcome_sigma(rows.loc[rows["group"] == group, "y"].to_numpy()),
+            cov_type="cluster",
+        )
+    return specs
+
+
+FORSYTHE2023 = Study(
+    name=_FORSYTHE_NAME,
+    role="val",
+    load_choice_df=_forsythe_load_choice_df,
+    respondent_beta_part=_forsythe_beta_part,
+    regression_rows=_forsythe_regression_rows,
+    regression_specs=_forsythe_regression_specs,
+    attribute_specs=_FORSYTHE_ATTR_SPECS,
+)
+
+
+# ==============================================================================
 # Study Registry
 # ==============================================================================
 
 STUDIES: dict[str, Study] = {
-    s.name: s for s in (WU2025, BERKE2023, KRINER2026, GRUMMON2025, COVID, KANTOROWICZ2026, MAGISTRO2025)
+    s.name: s
+    for s in (WU2025, BERKE2023, KRINER2026, GRUMMON2025, COVID, KANTOROWICZ2026, MAGISTRO2025, FORSYTHE2023)
 }
 TRAIN_STUDY_NAMES: tuple[str, ...] = ("wu2025", "berke2023")
-VAL_STUDY_NAMES: tuple[str, ...] = ("kriner2026",)
+VAL_STUDY_NAMES: tuple[str, ...] = ("kriner2026", "forsythe2023")
 TEST_STUDY_NAMES: tuple[str, ...] = ("grummon2025", "kantorowicz2026", "magistro2025", "covid")
 
 

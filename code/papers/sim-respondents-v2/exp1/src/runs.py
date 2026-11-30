@@ -19,7 +19,11 @@ import torch
 from data.persona_spec import DEFAULT_SPEC_PATH
 
 from src.cache import file_sha256
-from src.config import VALID_BEST_MODES, VALID_SELECTION_METRICS
+from src.config import (
+    COMPOSITE_SELECTION_METRICS,
+    VALID_BEST_MODES,
+    VALID_SINGLE_VALIDATOR_METRICS,
+)
 from src.model_state import snapshot_trainable
 from src.ols import METRIC_NAMES
 
@@ -32,17 +36,21 @@ MEMORY_ONLY_SETTINGS = ("micro_chunk", "gradient_checkpointing")
 
 
 def check_best_rule(best_metric: str, best_mode: str, val_row: Mapping[str, object], validator_names: list[str]) -> None:
-    """Validate that `best_metric` targets one configured validator and one of the 3 primary metrics."""
+    """Validate that `best_metric` is a supported composite or single-validator metric present and finite in `val_row`."""
     if best_mode not in VALID_BEST_MODES:
         raise ValueError(f"best_mode must be one of {VALID_BEST_MODES}, got {best_mode!r}")
-    allowed_metrics = [
+    allowed_metrics = [metric for metric in COMPOSITE_SELECTION_METRICS if metric in val_row]
+    allowed_metrics.extend(
         f"{validator_name}/{metric_name}"
         for validator_name in validator_names
-        for metric_name in VALID_SELECTION_METRICS
+        for metric_name in VALID_SINGLE_VALIDATOR_METRICS
         if f"{validator_name}/{metric_name}" in val_row
-    ]
+    )
     if best_metric not in allowed_metrics:
         raise KeyError(f"best_metric {best_metric!r} must be one of {allowed_metrics}")
+    step0_value = float(val_row[best_metric])
+    if not math.isfinite(step0_value):
+        raise ValueError(f"best_metric {best_metric!r} is non-finite on step 0: {step0_value!r}")
 
 
 def is_better(value: float, best_value: float, best_mode: str) -> bool:
@@ -85,6 +93,7 @@ def run_identity(
         validator_name: {
             "kind": validator.KIND,
             "choice_rows": validator.choice_fingerprint,
+            "null_ce": float(validator.null_ce),
             "persona_cols": list(validator.persona_cols),
             "include_country": bool(validator.include_country),
         }

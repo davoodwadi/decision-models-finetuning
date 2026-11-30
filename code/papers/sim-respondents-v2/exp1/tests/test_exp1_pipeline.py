@@ -24,6 +24,7 @@ if str(EXP1_DIR) not in sys.path:
 from data.base import CODE_DIR, CORE_PERSONA_ATTRS, DATA_DIR, DEFAULT_CACHE_DIR  # noqa: E402
 from data.berke2023 import BERKE2023_PARQUET_PATH  # noqa: E402
 from data.covid import COVID_PARQUET_PATH  # noqa: E402
+from data.Forsythe2023 import FORSYTHE2023_PARQUET_PATH  # noqa: E402
 from data.grummon2025 import GRUMMON2025_PARQUET_PATH  # noqa: E402
 from data.kantorowicz2026 import KANTOROWICZ2026_PARQUET_PATH  # noqa: E402
 from data.Kriner2026 import KRINER2026_PARQUET_PATH  # noqa: E402
@@ -35,10 +36,13 @@ from src import runs  # noqa: E402
 from src.batching import build_epoch_samples, steps_per_epoch  # noqa: E402
 from src.config import (  # noqa: E402
     DEFAULT_BEST_METRIC,
+    DEFAULT_EVAL_EVERY_BY_REGIME,
+    DEFAULT_VAL_DATASETS,
     Exp1TrainConfig,
     REGIME_TRAIN_DATASETS,
     build_regime_config,
 )
+from src.display import make_val_row  # noqa: E402
 from src.items import build_items, build_items_cached, encoding_modules  # noqa: E402
 from src.model_state import reset_trainable, snapshot_trainable  # noqa: E402
 from src.ols import (  # noqa: E402
@@ -55,12 +59,14 @@ from src.ols import (  # noqa: E402
 from src.studies import (  # noqa: E402
     BERKE2023,
     COVID,
+    FORSYTHE2023,
     GRUMMON2025,
     KANTOROWICZ2026,
     KRINER2026,
     MAGISTRO2025,
     SHARED_PERSONA_ATTRS,
     STUDIES,
+    VAL_STUDY_NAMES,
     VALID_PERSONA_REGIMES,
     WU2025,
     compute_shared_persona_cols,
@@ -170,6 +176,7 @@ def test_frozen_data_snapshot_is_isolated() -> None:
         COVID_PARQUET_PATH,
         KANTOROWICZ2026_PARQUET_PATH,
         MAGISTRO2025_PARQUET_PATH,
+        FORSYTHE2023_PARQUET_PATH,
     ):
         assert path.resolve().is_relative_to(EXP1_DIR / "data"), f"Path escapes exp1/data: {path}"
         assert path.is_file(), f"Missing frozen parquet: {path}"
@@ -184,6 +191,7 @@ def test_all_seven_studies_load_expected_task_counts() -> None:
         "covid": 9_855,
         "kantorowicz2026": 26_823,
         "magistro2025": 21_005,
+        "forsythe2023": 24_390,
     }
     for name, expected_rows in expected.items():
         study = get_study(name)
@@ -242,6 +250,7 @@ def test_resolve_persona_cols_presets_and_fail_fast() -> None:
         ("magistro2025", "magistro"),
         ("wu2025", None),
         ("berke2023", None),
+        ("forsythe2023", None),
     ],
 )
 def test_ols_and_normalized_partworths_exact_parity(study_name: str, v2_key: str | None) -> None:
@@ -311,26 +320,45 @@ def test_ols_and_normalized_partworths_exact_parity(study_name: str, v2_key: str
 
 
 def test_config_regimes_and_selection_metrics() -> None:
+    assert VAL_STUDY_NAMES == DEFAULT_VAL_DATASETS == ("kriner2026", "forsythe2023")
+    assert DEFAULT_BEST_METRIC == "val/ce_over_null"
+    assert DEFAULT_EVAL_EVERY_BY_REGIME == {"electricity": 64, "drones": 128, "drones_electricity": 128}
+
     cfg_elec = build_regime_config("electricity")
     assert cfg_elec.train_datasets == ("wu2025",)
-    assert cfg_elec.val_datasets == ("kriner2026",)
-    assert cfg_elec.best_metric == DEFAULT_BEST_METRIC == "kriner2026/ce"
+    assert cfg_elec.val_datasets == ("kriner2026", "forsythe2023")
+    assert cfg_elec.eval_every_by_validator == {"kriner2026": 64, "forsythe2023": 64}
+    assert cfg_elec.best_metric == DEFAULT_BEST_METRIC == "val/ce_over_null"
 
     cfg_drones = build_regime_config("drones", best_metric="kriner2026/beta_mse")
     assert len(cfg_drones.train_datasets) == 4
+    assert cfg_drones.eval_every_by_validator == {"kriner2026": 128, "forsythe2023": 128}
     assert cfg_drones.best_metric == "kriner2026/beta_mse"
 
     cfg_pool = build_regime_config("drones_electricity", best_metric="kriner2026/norm_beta_mse")
     assert len(cfg_pool.train_datasets) == 5
+    assert cfg_pool.eval_every_by_validator == {"kriner2026": 128, "forsythe2023": 128}
     assert cfg_pool.best_metric == "kriner2026/norm_beta_mse"
 
-    # Reject unknown regime or invalid selection metric
+    cfg_single_norm = build_regime_config(
+        "electricity", val_datasets=("kriner2026",), best_metric="kriner2026/ce_over_null"
+    )
+    assert cfg_single_norm.best_metric == "kriner2026/ce_over_null"
+
+    # Reject unknown regime, invalid selection metric, or unsynchronized composite cadence
     with pytest.raises(KeyError):
         build_regime_config("unknown_regime")
     with pytest.raises(ValueError, match="best_metric"):
         build_regime_config("electricity", best_metric="kriner2026/spearman_rho")
     with pytest.raises(ValueError, match="not in val_datasets"):
         build_regime_config("electricity", best_metric="grummon2025/ce")
+    with pytest.raises(ValueError, match="synchronized eval_every"):
+        build_regime_config(
+            "electricity",
+            val_datasets=("kriner2026", "forsythe2023"),
+            eval_every={"kriner2026": 64, "forsythe2023": 128},
+            best_metric="val/ce_over_null",
+        )
 
 
 # ---------------------------------------------------------------- 5. Exact micro-chunk CE gradient equivalence
@@ -438,6 +466,7 @@ def test_end_to_end_training_selection_and_load_run(tmp_path: Path, selection_me
     cfg = build_regime_config(
         "electricity",
         sample_size=12,
+        val_datasets=("kriner2026",),
         eval_every=2,
         best_metric=selection_metric,
         epochs=2,
@@ -527,6 +556,7 @@ def test_exact_resume_determinism(tmp_path: Path) -> None:
     cfg = build_regime_config(
         "electricity",
         sample_size=10,
+        val_datasets=("kriner2026",),
         eval_every=2,
         best_metric="kriner2026/ce",
         epochs=2,
@@ -818,6 +848,7 @@ def _small_resume_setup():
     cfg = build_regime_config(
         "electricity",
         sample_size=10,
+        val_datasets=("kriner2026",),
         eval_every=2,
         best_metric="kriner2026/ce",
         epochs=2,
@@ -917,3 +948,291 @@ def test_atomic_writes_leave_no_temp_files(tmp_path: Path) -> None:
     assert text_path.read_text() == '{"a": 1}'
     assert torch.equal(torch.load(torch_path, weights_only=True)["x"], torch.ones(2))
     assert sorted(path.name for path in tmp_path.iterdir()) == ["last.pt", "run.json"]
+
+
+def test_fixed_lora_alpha_config_and_runtime_guard(tmp_path: Path) -> None:
+    """Exp1TrainConfig keeps lora_alpha fixed across ranks, and run_training rejects mismatched PEFT alpha."""
+    from models.kev_pointer import KevPointerModel
+    from src.config import FIXED_LORA_ALPHA
+    from src.model_state import assert_model_lora_config, get_model_lora_config
+
+    for rank in (16, 64, 128, 256):
+        cfg = build_regime_config("drones_electricity", lora_rank=rank)
+        assert cfg.lora_rank == rank
+        assert cfg.lora_alpha == FIXED_LORA_ALPHA == 128
+        as_dict = cfg.as_dict()
+        assert as_dict["lora_rank"] == rank
+        assert as_dict["lora_alpha"] == FIXED_LORA_ALPHA
+
+    with pytest.raises(ValueError, match="lora_rank"):
+        build_regime_config("electricity", lora_rank=0)
+    with pytest.raises(ValueError, match="lora_alpha"):
+        build_regime_config("electricity", lora_alpha=0)
+    with pytest.raises(ValueError, match="full_finetune"):
+        KevPointerModel.build("jaredpalmer/kev-0.8b", "cpu", full_finetune=True, lora_alpha=128)
+
+    # Matching PEFT adapter passes; legacy 2 * lora_rank (=256 at r=128) fails loudly before training starts
+    cfg_r128 = build_regime_config(
+        "electricity",
+        val_datasets=("kriner2026",),
+        lora_rank=128,
+        epochs=1,
+        sample_size=4,
+        eval_every=2,
+        micro_chunk=2,
+    )
+    model = DummyKevModel(feat_dim=6)
+    model.net.lm.peft_config = {"default": types.SimpleNamespace(r=128, lora_alpha=128)}
+    assert get_model_lora_config(model) == (128, 128)
+    assert_model_lora_config(model, cfg_r128)
+
+    model.net.lm.peft_config = {"default": types.SimpleNamespace(r=128, lora_alpha=256)}
+    with pytest.raises(ValueError, match="FIXED_LORA_ALPHA"):
+        assert_model_lora_config(model, cfg_r128)
+
+    # run_training itself must refuse to start when the attached adapter uses legacy 2 * r alpha
+    wu_df = _make_synthetic_choice_df(WU2025, 4)
+    kr_df = _make_synthetic_choice_df(KRINER2026, 4)
+    train_items = build_items(
+        model.prepare, {"wu2025": WU2025}, {"wu2025": wu_df}, {"wu2025": []}, show_progress=False
+    )
+    kr_items = build_items(
+        model.prepare, {"kriner2026": KRINER2026}, {"kriner2026": kr_df}, {"kriner2026": []}, show_progress=False
+    )["kriner2026"]
+    val = TrainingPathValidator(
+        KRINER2026,
+        kr_df,
+        KRINER2026.regression_specs(KRINER2026.regression_rows(kr_df)),
+        kr_items,
+        persona_cols=[],
+        eval_chunk=8,
+    )
+    step0 = validate_all(model, {"kriner2026": val})
+    with pytest.raises(ValueError, match="FIXED_LORA_ALPHA"):
+        run_training(
+            model,
+            snapshot_trainable(model),
+            train_items,
+            {"kriner2026": val},
+            step0,
+            cfg_r128,
+            tmp_path / "mismatched_alpha",
+            {"test": True},
+            live_display=False,
+        )
+    assert not (tmp_path / "mismatched_alpha").exists()
+
+
+def test_decision_model_forwards_explicit_lora_alpha(monkeypatch) -> None:
+    """DecisionModel applies explicit lora_alpha when provided and rejects non-positive values."""
+    import peft
+    import transformers
+    from kev import model as kev_model_mod
+
+    class _FakeBackbone(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.config = types.SimpleNamespace(hidden_size=16, model_type="qwen2")
+            self.q_proj = nn.Linear(16, 16)
+
+    captured_cfgs = []
+
+    def _fake_from_pretrained(*args, **kwargs):
+        return types.SimpleNamespace(model=_FakeBackbone())
+
+    def _fake_get_peft_model(lm, cfg):
+        captured_cfgs.append(cfg)
+        return lm
+
+    monkeypatch.setattr(transformers.AutoModelForCausalLM, "from_pretrained", _fake_from_pretrained)
+    monkeypatch.setattr(peft, "get_peft_model", _fake_get_peft_model)
+    monkeypatch.setattr(kev_model_mod, "pad_id", lambda tok: 0)
+    monkeypatch.setattr(kev_model_mod, "is_hybrid", lambda cfg: False)
+
+    fake_tok = types.SimpleNamespace()
+    kev_model_mod.DecisionModel("fake-base", fake_tok, "cpu", lora=128, lora_alpha=128)
+    assert captured_cfgs[-1].r == 128
+    assert captured_cfgs[-1].lora_alpha == 128
+
+    # Omitting lora_alpha keeps upstream kev default (2 * lora) so other experiments are unaffected
+    kev_model_mod.DecisionModel("fake-base", fake_tok, "cpu", lora=16)
+    assert captured_cfgs[-1].r == 16
+    assert captured_cfgs[-1].lora_alpha == 32
+
+    with pytest.raises(ValueError, match="lora_alpha"):
+        kev_model_mod.DecisionModel("fake-base", fake_tok, "cpu", lora=128, lora_alpha=0)
+
+
+def test_shipped_adapter_check_reads_checkpoint_rank_and_alpha(monkeypatch) -> None:
+    """Off-the-shelf config must equal the shipped kev-0.8b adapter (rank 16, alpha 32 in its adapter_config.json)."""
+    from src.model_state import assert_matches_shipped_adapter
+
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    shipped_base = "jaredpalmer/kev-0.8b@bf75a6a8848ea6960ff2ed108d9ed44c2941174f"
+
+    # Matching rank and alpha pass
+    shipped_config = build_regime_config("drones_electricity", lora_rank=16, lora_alpha=32)
+    assert_matches_shipped_adapter(shipped_base, shipped_config)
+
+    # The fixed training alpha at the shipped rank (scale 8 instead of 2) is not the shipped model
+    with pytest.raises(ValueError, match="ships LoRA rank 16 with alpha 32"):
+        assert_matches_shipped_adapter(shipped_base, build_regime_config("drones_electricity", lora_rank=16, lora_alpha=128))
+
+    # A training rank with its fixed alpha is not the shipped model either
+    with pytest.raises(ValueError, match="ships LoRA rank 16 with alpha 32"):
+        assert_matches_shipped_adapter(shipped_base, build_regime_config("drones_electricity", lora_rank=64, lora_alpha=128))
+
+
+def test_composite_val_ce_over_null_and_dual_validator_training(tmp_path: Path) -> None:
+    """Synchronized kriner2026 + forsythe2023 validation selects best.pt on equal-weighted CE / ln(K)."""
+    torch.manual_seed(23)
+    model = DummyKevModel(feat_dim=6)
+    init = snapshot_trainable(model)
+
+    wu_sub = _make_synthetic_choice_df(WU2025, n_respondents=3)
+    kriner_sub = _make_synthetic_choice_df(KRINER2026, n_respondents=40)
+    # Draw both Car and SUV respondents so full Forsythe2023 regression design is full rank
+    forsythe_full = FORSYTHE2023.load_choice_df()
+    car_ids = list(dict.fromkeys(forsythe_full.loc[forsythe_full["v"] == "car_choice", "CASEID"]))[:25]
+    suv_ids = list(dict.fromkeys(forsythe_full.loc[forsythe_full["v"] == "suv_choice", "CASEID"]))[:25]
+    forsythe_sub = forsythe_full[forsythe_full["CASEID"].isin(set(car_ids + suv_ids))].reset_index(drop=True)
+
+    items_by_ds = build_items(
+        model.prepare, {"wu2025": WU2025}, {"wu2025": wu_sub}, {"wu2025": ()}, show_progress=False
+    )
+    kriner_items = build_items(
+        model.prepare, {"kriner2026": KRINER2026}, {"kriner2026": kriner_sub}, {"kriner2026": ()}, show_progress=False
+    )["kriner2026"]
+    forsythe_items = build_items(
+        model.prepare,
+        {"forsythe2023": FORSYTHE2023},
+        {"forsythe2023": forsythe_sub},
+        {"forsythe2023": ()},
+        show_progress=False,
+    )["forsythe2023"]
+
+    kriner_validator = TrainingPathValidator(
+        KRINER2026,
+        kriner_sub,
+        KRINER2026.regression_specs(KRINER2026.regression_rows(kriner_sub)),
+        kriner_items,
+        persona_cols=(),
+        eval_chunk=16,
+    )
+    forsythe_validator = TrainingPathValidator(
+        FORSYTHE2023,
+        forsythe_sub,
+        FORSYTHE2023.regression_specs(FORSYTHE2023.regression_rows(forsythe_sub)),
+        forsythe_items,
+        persona_cols=(),
+        eval_chunk=32,
+    )
+    assert kriner_validator.null_ce == pytest.approx(float(np.log(2.0)), rel=0.0, abs=1e-12)
+    assert forsythe_validator.null_ce == pytest.approx(float(np.log(3.0)), rel=0.0, abs=1e-12)
+
+    validators = {"kriner2026": kriner_validator, "forsythe2023": forsythe_validator}
+    reset_trainable(model, init)
+    step0_val = validate_all(model, validators)
+
+    # Verify make_val_row computes exact 50/50 composite on full rows and NaN on partial rows
+    null_ces = {"kriner2026": kriner_validator.null_ce, "forsythe2023": forsythe_validator.null_ce}
+    full_row = make_val_row(
+        step=0,
+        epoch=0,
+        rows_seen=0,
+        train_ce=float("nan"),
+        validator_names=["kriner2026", "forsythe2023"],
+        validation=step0_val,
+        lr=float("nan"),
+        train_elapsed_sec=0.0,
+        null_ce_by_validator=null_ces,
+    )
+    expected_comp = 0.5 * (
+        step0_val["kriner2026"][0]["ce"] / np.log(2.0) + step0_val["forsythe2023"][0]["ce"] / np.log(3.0)
+    )
+    assert full_row["val/ce_over_null"] == pytest.approx(expected_comp, rel=0.0, abs=1e-12)
+    partial_row = make_val_row(
+        step=1,
+        epoch=1,
+        rows_seen=10,
+        train_ce=0.7,
+        validator_names=["kriner2026", "forsythe2023"],
+        validation={"kriner2026": step0_val["kriner2026"]},
+        lr=1e-2,
+        train_elapsed_sec=1.0,
+        null_ce_by_validator=null_ces,
+    )
+    assert np.isnan(partial_row["val/ce_over_null"])
+    assert np.isnan(partial_row["forsythe2023/ce_over_null"])
+
+    # Run end-to-end dual-validator training using default val_datasets and default best_metric ("val/ce_over_null")
+    cfg = build_regime_config(
+        "electricity",
+        sample_size=10,
+        eval_every=2,
+        persona_cols="none",
+        epochs=2,
+        lr=1e-2,
+        micro_chunk=5,
+        gradient_checkpointing=False,
+        seed=42,
+    )
+    assert cfg.val_datasets == ("kriner2026", "forsythe2023")
+    assert cfg.best_metric == "val/ce_over_null"
+
+    run_dir = tmp_path / "dual_composite"
+    result = run_training(
+        model,
+        init,
+        items_by_ds,
+        validators,
+        step0_val,
+        cfg,
+        run_dir=run_dir,
+        run_metadata={"test": "dual_composite"},
+        live_display=False,
+    )
+    assert result.best["metric"] == "val/ce_over_null"
+    vh = result.val_history_df
+    expected_series = 0.5 * (vh["kriner2026/ce"] / np.log(2.0) + vh["forsythe2023/ce"] / np.log(3.0))
+    assert np.allclose(vh["val/ce_over_null"].to_numpy(), expected_series.to_numpy(), atol=1e-12)
+    expected_best_step = int(vh.loc[int(vh["val/ce_over_null"].idxmin()), "step"])
+    assert int(result.best["step"]) == expected_best_step
+    assert set(result.best_validation) == {"kriner2026", "forsythe2023"}
+    assert result.summary["best_val_ce_over_null"] == pytest.approx(result.best["value"], rel=1e-12)
+
+    # Round-trip reload from disk and verify exact match
+    reloaded = load_run(run_dir)
+    assert reloaded.best["metric"] == "val/ce_over_null"
+    assert reloaded.best["step"] == result.best["step"]
+    assert reloaded.best["value"] == pytest.approx(result.best["value"], rel=1e-12)
+
+
+def test_load_run_backward_compatible_with_legacy_single_validator_folder(tmp_path: Path) -> None:
+    """`load_run` must still load finished legacy runs whose CSVs predate `val/ce_over_null` columns."""
+    model, init, items_by_ds, validators, step0_val, cfg = _small_resume_setup()
+    run_dir = tmp_path / "legacy_run"
+    result = run_training(
+        model,
+        init,
+        items_by_ds,
+        validators,
+        step0_val,
+        cfg,
+        run_dir=run_dir,
+        run_metadata={"test": "legacy"},
+        live_display=False,
+    )
+
+    # Strip the new ce_over_null columns from val_history.csv and best_validation.csv to simulate a pre-update run
+    for csv_name in ("val_history.csv", "best_validation.csv"):
+        csv_path = run_dir / csv_name
+        df = pd.read_csv(csv_path)
+        drop_cols = [col for col in df.columns if "ce_over_null" in col]
+        assert drop_cols, f"expected ce_over_null columns in {csv_name}"
+        df.drop(columns=drop_cols).to_csv(csv_path, index=False)
+
+    reloaded = load_run(run_dir)
+    assert reloaded.best["metric"] == "kriner2026/ce"
+    assert reloaded.best["step"] == result.best["step"]
+    assert reloaded.best["value"] == pytest.approx(result.best["value"], rel=1e-12)

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Submit one or more Experiment 1 notebooks (or folders of notebooks) to Slurm on `rorqual` or `nibi`,
-# using shared H100 MIG slices and proportional per-cluster CPU/RAM by default.
+# Submit one or more Experiment 1 notebooks (or folders of notebooks) to Slurm on rorqual, nibi, fir or narval,
+# using shared GPU slices and the Alliance-recommended CPU/RAM per GPU by default (cluster read from $CC_CLUSTER).
 #
 # Run on the cluster inside its Experiment 1 folder (see cluster/paths.sh; `~/scratch/experiments/...` on Fir):
-#   cluster/submit.sh notebooks/05-persona-none-08b-drones-electricity.ipynb
-#   cluster/submit.sh notebooks/05-*.ipynb notebooks/06-*.ipynb notebooks/07-*.ipynb
-#   cluster/submit.sh --mig 1g.10gb notebooks/02-*.ipynb
-#   cluster/submit.sh --dry-run notebooks/05-*.ipynb
+#   cluster/submit.sh notebooks/16-lora256-alpha128-lr5e-5-08b-drones-electricity.ipynb
+#   cluster/submit.sh notebooks/16-*.ipynb notebooks/17-*.ipynb
+#   cluster/submit.sh --mig 3g.40gb --time 03:00:00 notebooks/12-lora128-lr5e-5-08b-drones-electricity.ipynb
+#   cluster/submit.sh --dry-run notebooks/16-*.ipynb
 set -euo pipefail
 
 MIG_OVERRIDE=""

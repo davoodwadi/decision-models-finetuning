@@ -1,0 +1,26 @@
+# Local raw public archives and generated microdata outputs (never commit)
+raw/*
+!raw/.gitkeep
+processed/*
+!processed/.gitkeep
+
+# Microdata, archives, and publisher PDFs anywhere in the repo
+*.parquet
+*.zip
+*.dta
+*.xlsx
+*.pdf
+
+# Internal audit UI scratch state
+.audit_details.json
+.question_audit.review_progress.json
+
+# Python build and cache artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/

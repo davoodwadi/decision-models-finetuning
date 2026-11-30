@@ -12,6 +12,8 @@ from src.studies import PersonaColsSpec
 VALID_LR_SCHEDULES: tuple[str, ...] = ("onecycle", "constant")
 VALID_BEST_MODES: tuple[str, ...] = ("min", "max")
 VALID_SELECTION_METRICS: tuple[str, ...] = PRIMARY_METRIC_NAMES
+VALID_SINGLE_VALIDATOR_METRICS: tuple[str, ...] = (*PRIMARY_METRIC_NAMES, "ce_over_null")
+COMPOSITE_SELECTION_METRICS: tuple[str, ...] = ("val/ce_over_null",)
 
 # OneCycleLR shape (fixed across runs; only peak `lr` varies)
 ONECYCLE_PCT_START = 0.1
@@ -39,9 +41,20 @@ REGIME_LABELS: dict[str, str] = {
 }
 
 DEFAULT_SAMPLE_SIZE = 40
-DEFAULT_VAL_DATASETS: tuple[str, ...] = ("kriner2026",)
-DEFAULT_EVAL_EVERY = 32
-DEFAULT_BEST_METRIC = "kriner2026/ce"
+DEFAULT_VAL_DATASETS: tuple[str, ...] = ("kriner2026", "forsythe2023")
+DEFAULT_EVAL_EVERY = 128
+# Regime-matched synchronized cadence targeting ~7 to 11 evaluations per epoch across all three regimes
+DEFAULT_EVAL_EVERY_BY_REGIME: dict[str, int] = {
+    "electricity": 64,
+    "drones": 128,
+    "drones_electricity": 128,
+}
+DEFAULT_BEST_METRIC = "val/ce_over_null"
+
+# Fixed LoRA alpha across all Experiment 1 ranks so scaling s = alpha / r cancels linear-in-r
+# AdamW update growth (s = 2 at r = 64, s = 1 at r = 128, s = 0.5 at r = 256). Never use 2 * r.
+DEFAULT_LORA_RANK = 64
+FIXED_LORA_ALPHA = 128
 
 
 def _normalize_persona_spec(spec: PersonaColsSpec) -> str | list[str]:
@@ -72,6 +85,8 @@ class Exp1TrainConfig:
     micro_chunk: int | Mapping[str, int] = 8
     gradient_checkpointing: bool = False
     seed: int = 42
+    lora_rank: int = DEFAULT_LORA_RANK
+    lora_alpha: int = FIXED_LORA_ALPHA
 
     def __post_init__(self) -> None:
         if not self.regime_name or not isinstance(self.regime_name, str):
@@ -107,21 +122,29 @@ class Exp1TrainConfig:
             if not isinstance(interval, int) or isinstance(interval, bool) or interval < 1:
                 raise ValueError(f"eval_every_by_validator[{name!r}] must be a positive int, got {interval!r}")
 
-        # Checkpoint selection must target one validator and one of the 3 primary metrics (ce, beta_mse, norm_beta_mse)
-        if "/" not in self.best_metric:
-            raise ValueError(
-                f"best_metric must have form '<validator>/<metric>' where metric is in {VALID_SELECTION_METRICS}, "
-                f"got {self.best_metric!r}"
-            )
-        val_name, metric_name = self.best_metric.split("/", 1)
-        if val_name not in self.val_datasets:
-            raise ValueError(
-                f"best_metric validator {val_name!r} is not in val_datasets {self.val_datasets}"
-            )
-        if metric_name not in VALID_SELECTION_METRICS:
-            raise ValueError(
-                f"best_metric suffix {metric_name!r} must be one of {VALID_SELECTION_METRICS}"
-            )
+        # Checkpoint selection must be either a supported composite metric (requiring synchronized eval cadence)
+        # or '<validator>/<metric>' targeting one configured validator and a supported metric.
+        if self.best_metric in COMPOSITE_SELECTION_METRICS:
+            if len(set(self.eval_every_by_validator.values())) != 1:
+                raise ValueError(
+                    f"Composite best_metric {self.best_metric!r} requires synchronized eval_every across all "
+                    f"val_datasets, got {self.eval_every_by_validator}"
+                )
+        else:
+            if "/" not in self.best_metric:
+                raise ValueError(
+                    f"best_metric must be in {COMPOSITE_SELECTION_METRICS} or have form '<validator>/<metric>' "
+                    f"where metric is in {VALID_SINGLE_VALIDATOR_METRICS}, got {self.best_metric!r}"
+                )
+            val_name, metric_name = self.best_metric.split("/", 1)
+            if val_name not in self.val_datasets:
+                raise ValueError(
+                    f"best_metric validator {val_name!r} is not in val_datasets {self.val_datasets}"
+                )
+            if metric_name not in VALID_SINGLE_VALIDATOR_METRICS:
+                raise ValueError(
+                    f"best_metric suffix {metric_name!r} must be one of {VALID_SINGLE_VALIDATOR_METRICS}"
+                )
         if self.best_mode not in VALID_BEST_MODES:
             raise ValueError(f"best_mode must be one of {VALID_BEST_MODES}, got {self.best_mode!r}")
 
@@ -157,6 +180,10 @@ class Exp1TrainConfig:
             raise TypeError(f"gradient_checkpointing must be bool, got {self.gradient_checkpointing!r}")
         if not isinstance(self.seed, int) or isinstance(self.seed, bool):
             raise TypeError(f"seed must be int, got {self.seed!r}")
+        if not isinstance(self.lora_rank, int) or isinstance(self.lora_rank, bool) or self.lora_rank < 1:
+            raise ValueError(f"lora_rank must be a positive int, got {self.lora_rank!r}")
+        if not isinstance(self.lora_alpha, int) or isinstance(self.lora_alpha, bool) or self.lora_alpha < 1:
+            raise ValueError(f"lora_alpha must be a positive int, got {self.lora_alpha!r}")
 
     def micro_chunk_for(self, dataset_name: str) -> int:
         """Return the micro-chunk size for `dataset_name` (supports both scalar and per-dataset mappings)."""
@@ -206,6 +233,8 @@ class Exp1TrainConfig:
             ),
             "gradient_checkpointing": self.gradient_checkpointing,
             "seed": self.seed,
+            "lora_rank": self.lora_rank,
+            "lora_alpha": self.lora_alpha,
         }
 
 
@@ -214,7 +243,7 @@ def build_regime_config(
     *,
     sample_size: int = DEFAULT_SAMPLE_SIZE,
     val_datasets: Sequence[str] = DEFAULT_VAL_DATASETS,
-    eval_every: int | Mapping[str, int] = DEFAULT_EVAL_EVERY,
+    eval_every: int | Mapping[str, int] | None = None,
     best_metric: str = DEFAULT_BEST_METRIC,
     best_mode: Literal["min", "max"] = "min",
     persona_cols: PersonaColsSpec | Mapping[str, PersonaColsSpec] = "all",
@@ -227,6 +256,8 @@ def build_regime_config(
     micro_chunk: int | Mapping[str, int] = 8,
     gradient_checkpointing: bool = False,
     seed: int = 42,
+    lora_rank: int = DEFAULT_LORA_RANK,
+    lora_alpha: int = FIXED_LORA_ALPHA,
 ) -> Exp1TrainConfig:
     """Build a validated `Exp1TrainConfig` for one of the 3 paper regimes (`electricity`, `drones`, `drones_electricity`)."""
     if regime_name not in REGIME_TRAIN_DATASETS:
@@ -235,7 +266,10 @@ def build_regime_config(
         )
     train_datasets = REGIME_TRAIN_DATASETS[regime_name]
     val_tuple = tuple(val_datasets)
-    if isinstance(eval_every, Mapping):
+    if eval_every is None:
+        regime_cadence = DEFAULT_EVAL_EVERY_BY_REGIME[regime_name]
+        eval_every_map = {name: regime_cadence for name in val_tuple}
+    elif isinstance(eval_every, Mapping):
         eval_every_map = {str(k): int(v) for k, v in eval_every.items()}
     else:
         eval_every_map = {name: int(eval_every) for name in val_tuple}
@@ -257,4 +291,6 @@ def build_regime_config(
         micro_chunk=micro_chunk,
         gradient_checkpointing=gradient_checkpointing,
         seed=seed,
+        lora_rank=lora_rank,
+        lora_alpha=lora_alpha,
     )

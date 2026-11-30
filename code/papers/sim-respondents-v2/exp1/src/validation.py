@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 import contextlib
+import math
 from pathlib import Path
 import sys
 import time
@@ -114,6 +115,22 @@ def _forward_modules() -> tuple:
     return FORWARD_MODULES
 
 
+def uniform_null_ce(eval_ops: Mapping[str, object]) -> float:
+    """Return the exact uniform-random null cross-entropy mean(ln(K_i)) across all tasks in `eval_ops`."""
+    record_positions = eval_ops["record_positions"]
+    if not record_positions:
+        raise ValueError("eval_ops['record_positions'] must be non-empty")
+    log_option_counts: list[float] = []
+    for _, option_count in record_positions:
+        if not isinstance(option_count, int) or isinstance(option_count, bool) or option_count < 2:
+            raise ValueError(f"Expected task option_count >= 2 for uniform null CE, got {option_count!r}")
+        log_option_counts.append(math.log(option_count))
+    null_ce = float(np.mean(log_option_counts))
+    if not math.isfinite(null_ce) or null_ce <= 0.0:
+        raise ValueError(f"Uniform null CE must be finite and positive, got {null_ce!r}")
+    return null_ce
+
+
 class PopulationValidator:
     """Fused GPU validation of one dataset: state-grouped inference + all 3 evaluation metrics."""
 
@@ -167,8 +184,9 @@ class PopulationValidator:
                 )
             self.human_choices.append(human_distribution.index(1.0))
 
-        # 3. Precompute linear OLS operators and record-to-option positions once up front
+        # 3. Precompute linear OLS operators, uniform null entropy, and record-to-option positions once up front
         self.eval_ops = build_population_eval(study, choice_df, specs, self.bundle["records"])
+        self.null_ce = uniform_null_ce(self.eval_ops)
         self.prep_sec = time.perf_counter() - prep_start_time
 
     def describe(self) -> dict:
@@ -177,6 +195,7 @@ class PopulationValidator:
             "validator": self.name,
             "kind": self.KIND,
             "tasks": len(self.bundle["records"]),
+            "null_ce": round(self.null_ce, 5),
             "packed_persona_states": len(self.bundle["packed_views"]),
             "persona_cols": len(self.persona_cols),
             "include_country": self.include_country,
@@ -296,6 +315,7 @@ class TrainingPathValidator:
                 self.human_choices.append(int(torch.argmax(task_one_hot)))
 
         self.eval_ops = build_population_eval(study, choice_df, specs, task_records)
+        self.null_ce = uniform_null_ce(self.eval_ops)
         self.prep_sec = time.perf_counter() - prep_start_time
 
     def describe(self) -> dict:
@@ -304,6 +324,7 @@ class TrainingPathValidator:
             "validator": self.name,
             "kind": self.KIND,
             "tasks": len(self.human_choices),
+            "null_ce": round(self.null_ce, 5),
             "items (rows)": len(self.items),
             "persona_cols": len(self.persona_cols),
             "include_country": self.include_country,

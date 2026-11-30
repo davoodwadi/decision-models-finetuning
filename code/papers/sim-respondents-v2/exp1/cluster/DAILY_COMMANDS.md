@@ -4,7 +4,7 @@ This reference covers the commands used every day to push Experiment 1 notebooks
 
 ## Pushing code, frozen data, and notebooks from the laptop
 
-Before launching any job on a cluster, preview the sync with `-n` and then push your updated files. The push script stages `src/`, `data/`, `notebooks/`, `cluster/`, `tests/`, and Experiment 1's own vendored copies of `kev/` and `models/`. Because each subfolder is synced individually with checksums, cluster `runs/` and `.cache/` are never touched, overwritten, or deleted.
+Before launching any job on a cluster, preview the sync with `-n` and then push your updated files. The push script stages `src/`, `data/`, `notebooks/`, `cluster/`, `tests/`, and Experiment 1's own vendored copies of `kev/` and `models/`. Because each subfolder is synced individually with checksums, cluster `runs/` is never touched, and `.cache/persona_study/` receives only missing `step0_*.pkl` baseline cache files via `--ignore-existing` without ever overwriting or deleting existing remote cache files or uploading `items_*.pkl`.
 
 ```bash
 cd code/papers/sim-respondents-v2/exp1

@@ -259,3 +259,90 @@ exec /usr/bin/rsync "${{args[@]}}"
     assert (local_runs / "grp/local_only/checkpoints/best.pt").read_text() == "local_only_best"
     assert (local_runs / "grp/local_ahead/checkpoints/last.pt").read_text() == "local_step200"
     assert (local_runs / "grp/conflict_run/checkpoints/best.pt").read_text() == "local_conflict"
+
+
+def test_push_sh_syncs_only_missing_step0_caches_without_touching_remote_files(tmp_path):
+    """`push.sh` must push missing `step0_*.pkl` via `--ignore-existing` and never touch remote runs/items/existing files."""
+    # Mirror minimal repo layout (`code/papers/sim-respondents-v2/exp1` + `code/kev/kev` + `code/models`)
+    fake_code = tmp_path / "code"
+    fake_exp1 = fake_code / "papers" / "sim-respondents-v2" / "exp1"
+    for sub in ("src", "data", "notebooks", "cluster", "tests"):
+        (fake_exp1 / sub).mkdir(parents=True)
+    (fake_code / "kev" / "kev").mkdir(parents=True)
+    (fake_code / "models").mkdir(parents=True)
+    (fake_exp1 / "src" / "dummy.py").write_text("x = 1\n")
+    (fake_code / "kev" / "kev" / "__init__.py").write_text("")
+    (fake_code / "models" / "__init__.py").write_text("")
+
+    push_copy = fake_exp1 / "cluster" / "push.sh"
+    push_copy.write_text((CLUSTER_DIR / "push.sh").read_text())
+    push_copy.chmod(0o755)
+    (fake_exp1 / "cluster" / "paths.sh").write_text((CLUSTER_DIR / "paths.sh").read_text())
+    (fake_exp1 / "cluster" / "train-notebook.sbatch").write_text("#!/usr/bin/env bash\n")
+
+    # Initialize a tiny git repo inside fake_exp1 so PUSH_MANIFEST.json succeeds
+    subprocess.run(["git", "init", "-q"], cwd=fake_exp1, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=fake_exp1, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=fake_exp1, check=True)
+    subprocess.run(["git", "add", "."], cwd=fake_exp1, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=fake_exp1, check=True)
+
+    # Local cache: one new step0 file, one shared step0 file, one items file, one partial .tmp file
+    local_cache = fake_exp1 / ".cache" / "persona_study"
+    local_cache.mkdir(parents=True)
+    (local_cache / "step0_covid_new.pkl").write_text("local_new")
+    (local_cache / "step0_kriner2026_shared.pkl").write_text("local_version")
+    (local_cache / "items_wu2025_huge.pkl").write_text("do_not_push")
+    (local_cache / "step0_forsythe2023_partial.pkl.999.tmp").write_text("partial")
+
+    # Remote tree: existing shared step0 file, cluster-only step0 file, cluster items file, and cluster runs/
+    remote_root = tmp_path / "remote_exp1"
+    remote_cache = remote_root / ".cache" / "persona_study"
+    remote_cache.mkdir(parents=True)
+    (remote_cache / "step0_kriner2026_shared.pkl").write_text("remote_version")
+    (remote_cache / "step0_grummon2025_remote_only.pkl").write_text("remote_only")
+    (remote_cache / "items_berke2023_remote.pkl").write_text("remote_items")
+    (remote_root / "runs" / "keep_me").mkdir(parents=True)
+    (remote_root / "runs" / "keep_me" / "run.json").write_text("{}")
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    (fake_bin / "ssh").write_text(
+        f"""#!/usr/bin/env bash
+mkdir -p "{remote_root}"/{{src,data,notebooks,cluster,tests,vendor,runs,.cache/persona_study}}
+exit 0
+"""
+    )
+    (fake_bin / "ssh").chmod(0o755)
+    (fake_bin / "rsync").write_text(
+        f"""#!/usr/bin/env bash
+args=()
+for a in "$@"; do
+    if [[ "$a" == rorqual:* ]]; then
+        rel="${{a#rorqual:*/sim-respondents-v2-exp1/}}"
+        args+=("{remote_root}/${{rel}}")
+    else
+        args+=("$a")
+    fi
+done
+exec /usr/bin/rsync "${{args[@]}}"
+"""
+    )
+    (fake_bin / "rsync").chmod(0o755)
+
+    subprocess.run(
+        [str(push_copy), "rorqual"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={"PATH": f"{fake_bin}:/usr/bin:/bin", "HOME": str(tmp_path)},
+    )
+
+    # Missing step0_*.pkl was added; existing remote step0_*.pkl, remote-only files, items_*.pkl, and runs/ untouched
+    assert (remote_cache / "step0_covid_new.pkl").read_text() == "local_new"
+    assert (remote_cache / "step0_kriner2026_shared.pkl").read_text() == "remote_version"
+    assert (remote_cache / "step0_grummon2025_remote_only.pkl").read_text() == "remote_only"
+    assert (remote_cache / "items_berke2023_remote.pkl").read_text() == "remote_items"
+    assert not (remote_cache / "items_wu2025_huge.pkl").exists()
+    assert not (remote_cache / "step0_forsythe2023_partial.pkl.999.tmp").exists()
+    assert (remote_root / "runs" / "keep_me" / "run.json").read_text() == "{}"

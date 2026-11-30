@@ -2,13 +2,15 @@
 
 Every training step runs exact micro-chunked respondent cross-entropy (`ce_one_pass_step`), clips gradients,
 and steps `AdamW` + `OneCycleLR` (or constant LR). Periodic validation computes all three metrics (`ce`,
-`beta_mse`, `norm_beta_mse`) and checkpoints `best.pt` on `config.best_metric` (default: `kriner2026/ce`).
+`beta_mse`, `norm_beta_mse`) plus chance-normalized cross-entropy (`ce_over_null`) and checkpoints `best.pt`
+on `config.best_metric` (default: `val/ce_over_null`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import math
 from pathlib import Path
 import random
 import time
@@ -20,13 +22,20 @@ import torch
 from src import runs
 from src.batching import build_epoch_samples, split_into_chunks, steps_per_epoch
 from src.config import (
+    COMPOSITE_SELECTION_METRICS,
     Exp1TrainConfig,
     ONECYCLE_DIV_FACTOR,
     ONECYCLE_FINAL_DIV_FACTOR,
     ONECYCLE_PCT_START,
 )
 from src.display import HtmlProgress, LiveDisplay, NullProgress, PROGRESS_INTERVAL_SEC, make_val_row
-from src.model_state import free_gpu, reset_trainable, set_checkpointing, snapshot_trainable
+from src.model_state import (
+    assert_model_lora_config,
+    free_gpu,
+    reset_trainable,
+    set_checkpointing,
+    snapshot_trainable,
+)
 from src.ols import METRIC_NAMES
 from src.validation import (
     PopulationValidator,
@@ -282,6 +291,14 @@ def load_run(run_dir: Path) -> RunResult:
     if run_info["status"] != runs.STATUS_FINISHED:
         raise ValueError(f"{run_dir} has status {run_info['status']!r}; only finished runs can be loaded")
     config_dict = run_info["identity"]["config"]
+    # Runs saved before lora_rank / lora_alpha became config fields recorded the rank only in run_metadata and
+    # trained with alpha = 2 * rank (kev's default); newer runs store both in the config.
+    if "lora_rank" in config_dict:
+        lora_rank = config_dict["lora_rank"]
+        lora_alpha = config_dict["lora_alpha"]
+    else:
+        lora_rank = run_info["identity"]["run_metadata"]["model"]["lora_rank"]
+        lora_alpha = 2 * lora_rank
     step_df = pd.read_csv(run_dir / "steps.csv")
     val_history_df = pd.read_csv(run_dir / "val_history.csv")
 
@@ -322,6 +339,8 @@ def load_run(run_dir: Path) -> RunResult:
         micro_chunk=config_dict["micro_chunk"],
         gradient_checkpointing=config_dict["gradient_checkpointing"],
         seed=config_dict["seed"],
+        lora_rank=lora_rank,
+        lora_alpha=lora_alpha,
     )
     return RunResult(
         config=config_dict,
@@ -355,10 +374,11 @@ def run_training(
 ) -> RunResult:
     """Run (or resume) one Experiment 1 choice-training run with full atomic checkpointing.
 
-    `best_metric` defaults to `config.best_metric` (default `"kriner2026/ce"`) and can be any of
-    `<validator>/ce`, `<validator>/beta_mse`, or `<validator>/norm_beta_mse`.
+    `best_metric` defaults to `config.best_metric` (default `"val/ce_over_null"`) and can be either a composite
+    metric (`"val/ce_over_null"`) or any single-validator metric `<validator>/<ce|ce_over_null|beta_mse|norm_beta_mse>`.
     """
     run_dir = Path(run_dir)
+    assert_model_lora_config(model, config)
     validator_names = list(validators)
     if set(validator_names) != set(config.val_datasets):
         raise ValueError(
@@ -372,6 +392,13 @@ def run_training(
     # 1. Validate checkpoint selection rule against the step-0 row before starting any training work
     selected_metric = config.best_metric if best_metric is None else best_metric
     selected_mode = config.best_mode if best_mode is None else best_mode
+    is_composite_best = selected_metric in COMPOSITE_SELECTION_METRICS
+    if is_composite_best and len(set(config.eval_every_by_validator.values())) != 1:
+        raise ValueError(
+            f"Composite best_metric {selected_metric!r} requires synchronized eval_every across all "
+            f"val_datasets, got {config.eval_every_by_validator}"
+        )
+    null_ce_by_validator = {name: float(validators[name].null_ce) for name in validator_names}
     step0_row = make_val_row(
         step=0,
         epoch=0,
@@ -381,9 +408,10 @@ def run_training(
         validation=dict(step0_validation),
         lr=float("nan"),
         train_elapsed_sec=0.0,
+        null_ce_by_validator=null_ce_by_validator,
     )
     runs.check_best_rule(selected_metric, selected_mode, step0_row, validator_names)
-    best_validator = selected_metric.split("/", 1)[0]
+    best_validator = None if is_composite_best else selected_metric.split("/", 1)[0]
 
     epoch_steps = steps_per_epoch(dict(items_by_dataset), config)
     total_steps = epoch_steps * config.epochs
@@ -609,11 +637,17 @@ def run_training(
                         validation=last_validation,
                         lr=current_lr,
                         train_elapsed_sec=train_elapsed_sec,
+                        null_ce_by_validator=null_ce_by_validator,
                     )
                     val_rows.append(val_row)
 
                     new_best_staged = False
-                    if best_validator in due_validator_names:
+                    best_eligible = (
+                        set(due_validator_names) == set(validator_names)
+                        if is_composite_best
+                        else best_validator in due_validator_names
+                    )
+                    if best_eligible:
                         selection_value = float(val_row[selected_metric])
                         if not np.isfinite(selection_value):
                             raise ValueError(
@@ -671,13 +705,16 @@ def run_training(
                     else:
                         metric_bits = " ".join(
                             f"{name}[ce={val_row[f'{name}/ce']:.5f}, "
+                            f"ce/null={val_row[f'{name}/ce_over_null']:.5f}, "
                             f"beta_mse={val_row[f'{name}/beta_mse']:.6f}, "
                             f"norm_beta_mse={val_row[f'{name}/norm_beta_mse']:.4f}]"
                             for name in due_validator_names
                         )
+                        comp_val = float(val_row["val/ce_over_null"])
+                        comp_str = f" val/ce_over_null={comp_val:.5f}" if math.isfinite(comp_val) else ""
                         print(
                             f"[step {step:4d}/{total_steps} | ep {epoch}/{config.epochs}] "
-                            f"train_ce={interval_train_ce:.5f} lr={current_lr:.2e} {metric_bits} | "
+                            f"train_ce={interval_train_ce:.5f} lr={current_lr:.2e}{comp_str} {metric_bits} | "
                             f"best {best['metric']}={best['value']:.5f} @{best['step']} | "
                             f"elapsed={train_elapsed_sec:.0f}s",
                             flush=True,
@@ -694,9 +731,15 @@ def run_training(
             reset_trainable(model, final_snapshot)
             best_validation.update(extra_validations)
             for validator_name, (validator_metrics, _, _) in extra_validations.items():
+                best_row[f"{validator_name}/ce_over_null"] = (
+                    float(validator_metrics["ce"]) / null_ce_by_validator[validator_name]
+                )
                 for metric_name in METRIC_NAMES:
                     best_row[f"{validator_name}/{metric_name}"] = validator_metrics[metric_name]
                 best_row[f"{validator_name}/eval_wall_sec"] = validator_metrics["eval_wall_sec"]
+            best_row["val/ce_over_null"] = float(
+                sum(float(best_row[f"{name}/ce_over_null"]) for name in validator_names) / len(validator_names)
+            )
 
         runs.write_best_validation_tables(run_dir, int(best["step"]), best_validation)
         runs.write_best_row(run_dir, best_row)
@@ -715,6 +758,9 @@ def run_training(
             "best_mode": best["mode"],
             "best_step": int(best["step"]),
             "best_value": float(best["value"]),
+            "step0_val_ce_over_null": float(val_rows[0]["val/ce_over_null"]),
+            "best_val_ce_over_null": float(best_row["val/ce_over_null"]),
+            "final_val_ce_over_null": float(val_rows[-1]["val/ce_over_null"]),
         }
         for validator_name in validator_names:
             for metric_name in ("ce", "beta_mse", "norm_beta_mse"):

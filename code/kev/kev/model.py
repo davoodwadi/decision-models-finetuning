@@ -242,7 +242,7 @@ def probs_one(model, enc, prefix, keep):
 
 class DecisionModel(nn.Module):
     def __init__(self, name, tok, device, lora=None, revision=None, attn=None, head_dim=256, option_isolation=False, special_embeddings=False, lora_targets="all", dtype=torch.float32,
-                 weights=None, direct_load=False):
+                 weights=None, direct_load=False, lora_alpha=None):
         """weights: a full-weight checkpoint directory whose saved backbone replaces the base's (kev.checkpoint's loader rule).
         direct_load: load the backbone straight onto `device` (transformers device_map) instead of staging it in host memory;
         full-weight training on several GPUs in one container needs it (N processes x a 51 GB checkpoint otherwise). Off by
@@ -271,7 +271,10 @@ class DecisionModel(nn.Module):
             if self.hybrid and lora_targets in ("all", "attn"):
                 # Gated DeltaNet projections (transformers 5 names, verified on Qwen3_5TextModel); the mixer's out_proj too
                 targets = targets + ["in_proj_qkv", "in_proj_z", "in_proj_a", "in_proj_b", "out_proj"]
-            cfg = LoraConfig(task_type="FEATURE_EXTRACTION", r=lora, lora_alpha=2 * lora, lora_dropout=0.05, target_modules=targets, **extra)
+            if lora_alpha is not None and (not isinstance(lora_alpha, int) or isinstance(lora_alpha, bool) or lora_alpha < 1):
+                raise ValueError(f"lora_alpha must be a positive int, got {lora_alpha!r}")
+            alpha = 2 * lora if lora_alpha is None else lora_alpha
+            cfg = LoraConfig(task_type="FEATURE_EXTRACTION", r=lora, lora_alpha=alpha, lora_dropout=0.05, target_modules=targets, **extra)
             self.lm = get_peft_model(self.lm, cfg)
         self.head = PointerHead(self.lm.config.hidden_size, dp=head_dim)
         self.device = device
