@@ -315,6 +315,7 @@ Two test datasets include prices on products with price ranges absent from train
 Response formats in the test sets are also different from the binary choices used in training (@tbl-datasets). 
 The test datasets have a three-option conjoint with an outside option (`Vaccines`), a three-option identification task (`Food labels`), and a five-point ordinal rating (`AI & offshoring`).
 Across all seven datasets, each choice task conditions on the respondent's observed covariates $\mathbf{s}_t$ in a standardized text format (@fig-pipeline, panel a).
+To support reproducibility and reuse across future choice studies, we also release our standalone, CPU-only data standardization pipeline (canonical Parquet schema, cross-study covariate harmonization rules, verbatim stimulus reconstructors, curated question audit metadata, and archive verification checks) so researchers can rebuild every standardized table directly from the original public replication archives without redistributing respondent microdata.
 
 {{< include manuscript-training-assets/tbl-datasets.md >}}
 
@@ -430,6 +431,10 @@ Extending choice training to ordinal scales, non-US samples, and richer responde
 ## Funding and competing interests {.unnumbered}
 
 All authors certify that they have no affiliations with or involvement in any organization or entity with any financial interest or non-financial interest in the subject matter or materials discussed in this manuscript. The authors have no funding to report.
+
+## Data and code availability {.unnumbered}
+
+All underlying choice and survey microdata are publicly archived by their original authors under the repository DOIs listed in our source manifest. To respect original dataset licenses and respondent privacy, no third-party microdata or derived Parquet tables are redistributed. Instead, we release the MIT-licensed choice-data standardization pipeline (source manifest with SHA-256 checksums, declarative covariate harmonization specification, verbatim stimulus reconstructors, curated question audit files, and automated build and schema verification CLI) so researchers can reproduce every standardized dataset locally on CPU from the upstream public archives.
 
 # References {.unnumbered}
 

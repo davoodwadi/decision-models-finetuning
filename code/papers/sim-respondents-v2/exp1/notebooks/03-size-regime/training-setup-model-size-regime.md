@@ -1,6 +1,6 @@
 # Experiment 1: training setup for the model-size and training-regime runs
 
-Fixed setup for the KEV-0.8B, KEV-4B, and KEV-9B runs across the three training regimes. Only the model, the training data, and the regime-matched validation cadence change between runs; every other setting below is identical. The LoRA rank (128) was chosen on `kriner2026` validation from the 0.8B rank sweep at fixed alpha (Notebook 18), and unseen-study transfer to `forsythe2023` was verified in Notebook 19; the four held-out test datasets were never used.
+Fixed setup for the KEV-0.8B, KEV-4B, and KEV-9B runs across the three training regimes. Only the model and the training data change between runs; every other setting below, including the validation interval, is identical. The LoRA rank (128) was chosen on `kriner2026` validation from the 0.8B rank sweep at fixed alpha (`notebooks/02-rank-selection/`, Notebook 18), and unseen-study transfer to `forsythe2023` was verified in Notebook 19 (same folder); the four held-out test datasets were never used.
 
 ## Fixed settings (all runs)
 
@@ -19,9 +19,9 @@ Fixed setup for the KEV-0.8B, KEV-4B, and KEV-9B runs across the three training 
 | Persona | none (no persona attributes, no country) |
 | Decision-head temperature | 1.0 |
 | Validation datasets | `kriner2026` (Flights, 2-option, 5,000 tasks) and full `forsythe2023` (EV adoption, 3-option Car and SUV, 24,390 tasks), evaluated synchronously on the same steps (plus step 0 and the final step) |
-| Validation cadence | synchronized per regime to target roughly 7 to 11 evaluations per epoch: every 64 steps for `electricity`, every 128 steps for `drones` and `drones_electricity` |
+| Validation cadence | every 128 steps in every regime (plus step 0 and the final step). Each step is 40 choice tasks, so validation k always follows the same number of training samples (128 × 40 × k = 5,120 × k), and validation curves from different regimes line up on a samples-seen axis |
 | Checkpoint selection | `best.pt` = lowest composite `val/ce_over_null`, the equal-weighted (50/50) average of chance-normalized cross-entropy across both validation datasets: `0.5 * (ce_kriner2026 / ln(2) + ce_forsythe2023 / ln(3))` |
-| Memory-only settings | `micro_chunk` and gradient checkpointing auto-tuned per GPU; they do not change the gradients |
+| Memory-only settings | `micro_chunk` and gradient checkpointing auto-tuned per GPU at the start of each job (the faster setting that fits is kept; checkpointing on and off are both allowed for every model size); they do not change the gradients |
 
 ## Per model
 
@@ -37,11 +37,21 @@ The off-the-shelf model is each shipped checkpoint evaluated exactly as publishe
 
 | Regime | Training datasets | Training choice tasks | Steps per epoch | Total steps (3 epochs) | Validation cadence (`eval_every`) | Total validation evaluations (incl. step 0 and final) |
 |---|---|---|---|---|---|---|
-| `electricity` | `wu2025` | 18,591 | 465 | 1,395 | every 64 steps | 23 (~7.3 per epoch) |
+| `electricity` | `wu2025` | 18,591 | 465 | 1,395 | every 128 steps | 12 (~3.6 per epoch) |
 | `drones` | `berke2023` `delivery_choice_v0` to `v3` (each its own piece) | 36,297 | 910 | 2,730 | every 128 steps | 23 (~7.1 per epoch) |
 | `drones_electricity` | `wu2025` + `berke2023` `v0` to `v3` | 54,888 | 1,375 | 4,125 | every 128 steps | 34 (~10.7 per epoch) |
 
 Steps per epoch equal the sum over training pieces of `ceil(choice tasks / 40)`.
+
+## Notebooks and run folders
+
+| Model | `electricity` | `drones` | `drones_electricity` |
+|---|---|---|---|
+| KEV-0.8B | `0.8b/01-train-08b-electricity` | `0.8b/02-train-08b-drones` | `0.8b/03-train-08b-drones-electricity` |
+| KEV-4B | `4b/01-train-4b-electricity` | `4b/02-train-4b-drones` | `4b/03-train-4b-drones-electricity` |
+| KEV-9B | `9b/01-train-9b-electricity` | `9b/02-train-9b-drones` | `9b/03-train-9b-drones-electricity` |
+
+Notebooks are under `notebooks/03-size-regime/`. Each writes its run to `runs/model-size-regime/kev-<size>-<regime>` (for example `kev-4b-drones-electricity`), with `best.pt`, `last.pt`, the validation history, and the held-out results in `test_best/`. `0.8b/02-train-08b-drones` keeps `NOTEBOOK_NAME = "20-train-08b-drones"`, the name recorded in its finished run.
 
 ## Evaluation
 
