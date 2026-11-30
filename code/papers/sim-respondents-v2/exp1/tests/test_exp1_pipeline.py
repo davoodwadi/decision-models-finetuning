@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 from pathlib import Path
 import sys
@@ -116,8 +117,9 @@ class DummyKevModel(nn.Module):
         return [p for p in self.parameters() if p.requires_grad]
 
     def _encode_option_features(self, state: str, question: str, option: str) -> torch.Tensor:
-        # Deterministic feature vector per (state, question, option)
-        seed = abs(hash((state, question, option))) % (2**31 - 1)
+        # Deterministic feature vector per (state, question, option); sha256, not hash(), so it is stable across processes
+        digest = hashlib.sha256(repr((state, question, option)).encode("utf-8")).hexdigest()
+        seed = int(digest[:8], 16) % (2**31 - 1)
         gen = torch.Generator().manual_seed(seed)
         return torch.randn(self.feat_dim, generator=gen, dtype=torch.float64)
 
@@ -781,3 +783,137 @@ def test_shared_persona_regime_across_all_studies() -> None:
     cfg = build_regime_config("electricity", persona_cols="shared")
     assert cfg.persona_spec_for("wu2025") == "shared"
     assert cfg.as_dict()["persona_cols"] == "shared"
+
+
+# ---------------------------------------------------------------- crash safety of best.pt / last.pt
+
+
+def _small_resume_setup():
+    """Build the tiny CPU model, items, validators, and config shared by the crash-safety tests."""
+    torch.manual_seed(11)
+    model = DummyKevModel(feat_dim=6)
+    init = snapshot_trainable(model)
+
+    wu_sub = _make_synthetic_choice_df(WU2025, n_respondents=3)
+    kriner_sub = _make_synthetic_choice_df(KRINER2026, n_respondents=40)
+    wu_pcols = resolve_persona_cols(wu_sub, "core")
+    kriner_pcols = resolve_persona_cols(kriner_sub, "core")
+    items_by_ds = build_items(
+        model.prepare, {"wu2025": WU2025}, {"wu2025": wu_sub}, {"wu2025": wu_pcols}, show_progress=False
+    )
+    kriner_items = build_items(
+        model.prepare, {"kriner2026": KRINER2026}, {"kriner2026": kriner_sub}, {"kriner2026": kriner_pcols}, show_progress=False
+    )["kriner2026"]
+    validator = TrainingPathValidator(
+        KRINER2026,
+        kriner_sub,
+        KRINER2026.regression_specs(KRINER2026.regression_rows(kriner_sub)),
+        kriner_items,
+        persona_cols=kriner_pcols,
+        eval_chunk=16,
+    )
+    validators = {"kriner2026": validator}
+    reset_trainable(model, init)
+    step0_val = validate_all(model, validators)
+    cfg = build_regime_config(
+        "electricity",
+        sample_size=10,
+        eval_every=2,
+        best_metric="kriner2026/ce",
+        epochs=2,
+        lr=1e-2,
+        micro_chunk=5,
+        gradient_checkpointing=False,
+        seed=99,
+    )
+    return model, init, items_by_ds, validators, step0_val, cfg
+
+
+@pytest.mark.parametrize("crash_point", ["before_last_saved", "before_best_promoted"])
+def test_sudden_death_during_checkpoint_save_resumes_consistently(tmp_path: Path, monkeypatch, crash_point: str) -> None:
+    """A job killed between staging a new best and promoting it must resume to the uninterrupted result."""
+    model, init, items_by_ds, validators, step0_val, cfg = _small_resume_setup()
+
+    # Count every validation as a new best so each one stages and promotes best.pt (dummy features do not transfer)
+    def always_better(candidate, current, mode):
+        return True
+
+    monkeypatch.setattr(runs, "is_better", always_better)
+    reference = run_training(
+        model, init, items_by_ds, validators, step0_val, cfg, run_dir=tmp_path / "ref", run_metadata={"run": "ref"}, live_display=False
+    )
+    assert reference.best["step"] == len(reference.step_df), "every validation should have become the best"
+
+    # 1. Kill the run (RuntimeError leaves status 'running', like a dead node) the first time a step>0 best is staged
+    crash_dir = tmp_path / "crashed"
+    original_save_last = runs.save_last
+    original_promote = runs.promote_pending_best
+    calls = {"save_last": 0, "promote": 0}
+
+    def save_last_dying_after_staged_best(run_dir, state):
+        calls["save_last"] += 1
+        if crash_point == "before_last_saved" and calls["save_last"] > 1 and runs.pending_best_path(run_dir).exists():
+            raise RuntimeError("simulated node death before last.pt was saved")
+        original_save_last(run_dir, state)
+
+    def promote_dying_after_last_saved(run_dir):
+        calls["promote"] += 1
+        if crash_point == "before_best_promoted" and calls["promote"] == 2:
+            raise RuntimeError("simulated node death before best.pt.new was promoted")
+        original_promote(run_dir)
+
+    monkeypatch.setattr(runs, "save_last", save_last_dying_after_staged_best)
+    monkeypatch.setattr(runs, "promote_pending_best", promote_dying_after_last_saved)
+    with pytest.raises(RuntimeError, match="simulated node death"):
+        run_training(
+            model, init, items_by_ds, validators, step0_val, cfg, run_dir=crash_dir, run_metadata={"run": "ref"}, live_display=False
+        )
+    assert runs.pending_best_path(crash_dir).exists()
+    assert runs.read_run_json(crash_dir)["status"] == runs.STATUS_RUNNING
+
+    # 2. Resume with the real save functions and compare against the uninterrupted run
+    monkeypatch.setattr(runs, "save_last", original_save_last)
+    monkeypatch.setattr(runs, "promote_pending_best", original_promote)
+    resumed = run_training(
+        model, init, items_by_ds, validators, step0_val, cfg, run_dir=crash_dir, run_metadata={"run": "ref"}, live_display=False
+    )
+    assert not runs.pending_best_path(crash_dir).exists()
+    assert resumed.best == reference.best
+    assert runs.load_best(crash_dir)["best"] == reference.best
+    reference_weights = runs.load_best(tmp_path / "ref")["trainable"]
+    resumed_weights = runs.load_best(crash_dir)["trainable"]
+    for name, tensor in reference_weights.items():
+        assert torch.allclose(tensor, resumed_weights[name], atol=1e-12), name
+
+
+def test_reconcile_best_discards_stale_pending_and_rejects_mismatch(tmp_path: Path) -> None:
+    """A staged best that last.pt never recorded is dropped; a best.pt that disagrees with last.pt raises."""
+    model = DummyKevModel(feat_dim=6)
+    run_dir = tmp_path / "run"
+    (run_dir / "checkpoints").mkdir(parents=True)
+    recorded_best = {"metric": "kriner2026/ce", "mode": "min", "step": 4, "value": 0.5}
+    newer_best = {"metric": "kriner2026/ce", "mode": "min", "step": 6, "value": 0.4}
+
+    # 1. best.pt matches last.pt's best; a stale newer staged best is discarded and best.pt kept
+    runs.save_pending_best(run_dir, model, recorded_best)
+    runs.promote_pending_best(run_dir)
+    runs.save_pending_best(run_dir, model, newer_best)
+    runs.reconcile_best_on_resume(run_dir, recorded_best)
+    assert not runs.pending_best_path(run_dir).exists()
+    assert runs.load_best(run_dir)["best"] == recorded_best
+
+    # 2. best.pt from a different step than last.pt records (old save order crash) must fail loudly
+    with pytest.raises(ValueError, match="no longer matches"):
+        runs.reconcile_best_on_resume(run_dir, newer_best)
+
+
+def test_atomic_writes_leave_no_temp_files(tmp_path: Path) -> None:
+    """Crash-safe writers replace the target in place and clean up their temp files."""
+    text_path = tmp_path / "run.json"
+    runs.write_text_atomic(text_path, "{}")
+    runs.write_text_atomic(text_path, '{"a": 1}')
+    torch_path = tmp_path / "last.pt"
+    runs.save_torch_atomic(torch_path, {"x": torch.ones(2)})
+    assert text_path.read_text() == '{"a": 1}'
+    assert torch.equal(torch.load(torch_path, weights_only=True)["x"], torch.ones(2))
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["last.pt", "run.json"]

@@ -25,13 +25,26 @@ from data.persona_spec import load_persona_spec
 # Self-contained Experiment 1 copy of the data package: code/papers/sim-respondents-v2/exp1/data/base.py
 DATA_DIR = Path(__file__).resolve().parent
 EXP1_DIR = DATA_DIR.parent
-CODE_DIR = EXP1_DIR.parents[2]
-if not all((CODE_DIR / d).is_dir() for d in ("kev", "models")):
-    raise RuntimeError(f"Expected code/ root containing kev/ and models/ at {CODE_DIR}")
+VENDOR_DIR = EXP1_DIR / "vendor"
 DEFAULT_CACHE_DIR = EXP1_DIR / ".cache"
 
-if str(CODE_DIR / "kev") not in sys.path:
-    sys.path.append(str(CODE_DIR / "kev"))
+# Prefer this experiment's vendored `kev/` + `models/` bundle when deployed standalone (e.g. Compute Canada)
+if VENDOR_DIR.is_dir():
+    if not all((VENDOR_DIR / d).is_dir() for d in ("kev", "models")):
+        raise RuntimeError(f"Expected vendored kev/ and models/ inside {VENDOR_DIR}")
+    CODE_DIR = VENDOR_DIR
+    if str(VENDOR_DIR) not in sys.path:
+        sys.path.insert(0, str(VENDOR_DIR))
+else:
+    if len(EXP1_DIR.parents) < 3:
+        raise RuntimeError(
+            f"Expected either {VENDOR_DIR} (standalone bundle) or monorepo code/ root above {EXP1_DIR}"
+        )
+    CODE_DIR = EXP1_DIR.parents[2]
+    if not all((CODE_DIR / d).is_dir() for d in ("kev", "models")):
+        raise RuntimeError(f"Expected code/ root containing kev/ and models/ at {CODE_DIR}")
+    if str(CODE_DIR / "kev") not in sys.path:
+        sys.path.append(str(CODE_DIR / "kev"))
 import kev.cuda_graphs as _kev_cuda_graphs
 from kev.cuda_graphs import CudaGraphs
 from kev.fused_qwen35 import (

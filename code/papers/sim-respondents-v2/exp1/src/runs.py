@@ -7,6 +7,7 @@ from datetime import datetime
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import random
 import shutil
@@ -130,12 +131,22 @@ def identity_differences(stored: dict, current: dict) -> list[str]:
 
 
 def git_state(folder: Path) -> dict:
+    """Return git commit/dirty metadata, falling back to `PUSH_MANIFEST.json` on standalone cluster deploys."""
     inside = subprocess.run(
         ["git", "rev-parse", "--is-inside-work-tree"], cwd=folder, capture_output=True, text=True, check=False
     )
     if inside.returncode != 0:
         if "not a git repository" not in inside.stderr:
             raise RuntimeError(f"git failed in {folder}: {inside.stderr.strip()}")
+        # Standalone pushed bundles (outside any git worktree) carry PUSH_MANIFEST.json at EXP1_DIR
+        manifest_path = Path(__file__).resolve().parents[1] / "PUSH_MANIFEST.json"
+        if manifest_path.is_file():
+            manifest = json.loads(manifest_path.read_text())
+            return {
+                "commit": manifest["commit"],
+                "uncommitted_changes": manifest["uncommitted_changes"],
+                "pushed_at": manifest["pushed_at"],
+            }
         return {"commit": None, "uncommitted_changes": None}
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=folder, capture_output=True, text=True, check=True)
     status = subprocess.run(["git", "status", "--porcelain"], cwd=folder, capture_output=True, text=True, check=True)
@@ -146,10 +157,28 @@ def now_text() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def fsync_directory(directory: Path) -> None:
+    """Flush a directory entry to disk so a completed rename survives a sudden node crash."""
+    directory_fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
 def write_text_atomic(path: Path, text: str) -> None:
+    """Write `text` to `path` crash-safely: temp file, fsync its data, rename over `path`, fsync the folder.
+
+    After a killed job or a crashed node, `path` holds either its previous complete contents or the new ones.
+    """
+    path = Path(path)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text)
+    with tmp.open("w", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
     tmp.replace(path)
+    fsync_directory(path.parent)
 
 
 def read_run_json(run_dir: Path) -> dict:
@@ -434,18 +463,66 @@ def read_held_out_test(
 
 
 def save_torch_atomic(path: Path, payload: dict) -> None:
+    """`torch.save` crash-safely: temp file, fsync its data, rename over `path`, fsync the folder."""
+    path = Path(path)
     tmp = path.with_name(path.name + ".tmp")
-    torch.save(payload, tmp)
+    with tmp.open("wb") as handle:
+        torch.save(payload, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
     tmp.replace(path)
+    fsync_directory(path.parent)
 
 
-def save_best(run_dir: Path, model, best: dict) -> None:
+def best_path(run_dir: Path) -> Path:
+    return Path(run_dir) / "checkpoints" / "best.pt"
+
+
+def pending_best_path(run_dir: Path) -> Path:
+    """Staged new best (`best.pt.new`), promoted to `best.pt` only after `last.pt` records that best."""
+    return Path(run_dir) / "checkpoints" / "best.pt.new"
+
+
+def save_pending_best(run_dir: Path, model, best: dict) -> None:
+    """Stage the current weights as the new best without touching `best.pt` (see `promote_pending_best`)."""
     payload = {"trainable": snapshot_trainable(model), "best": dict(best)}
-    save_torch_atomic(Path(run_dir) / "checkpoints" / "best.pt", payload)
+    save_torch_atomic(pending_best_path(run_dir), payload)
+
+
+def promote_pending_best(run_dir: Path) -> None:
+    """Rename `best.pt.new` over `best.pt`; call only after `last.pt` (which records this best) is saved."""
+    pending_path = pending_best_path(run_dir)
+    pending_path.replace(best_path(run_dir))
+    fsync_directory(pending_path.parent)
+
+
+def reconcile_best_on_resume(run_dir: Path, expected_best: dict) -> None:
+    """Make `best.pt` match the best recorded in `last.pt` after an interrupted save, or fail loudly.
+
+    A staged `best.pt.new` whose best equals `expected_best` was interrupted after `last.pt` was saved, so it is
+    promoted. Any other staged file predates the saved `last.pt` (the job died before `last.pt` was written), so it
+    is discarded; training resumes from `last.pt` and re-reaches that step. Finally `best.pt` must hold exactly
+    `expected_best`; a mismatch (for example from a crash under the older save order) raises instead of continuing.
+    """
+    pending_path = pending_best_path(run_dir)
+    if pending_path.exists():
+        pending_best = torch.load(pending_path, map_location="cpu", weights_only=True)["best"]
+        if pending_best == dict(expected_best):
+            promote_pending_best(run_dir)
+        else:
+            pending_path.unlink()
+            fsync_directory(pending_path.parent)
+
+    stored_best = load_best(run_dir)["best"]
+    if stored_best != dict(expected_best):
+        raise ValueError(
+            f"{best_path(run_dir)} holds best={stored_best}, but last.pt records best={dict(expected_best)}; "
+            "the best checkpoint no longer matches this run's history"
+        )
 
 
 def load_best(run_dir: Path) -> dict:
-    return torch.load(Path(run_dir) / "checkpoints" / "best.pt", map_location="cpu", weights_only=True)
+    return torch.load(best_path(run_dir), map_location="cpu", weights_only=True)
 
 
 def save_last(run_dir: Path, state: dict) -> None:

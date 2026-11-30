@@ -69,7 +69,7 @@ class Exp1TrainConfig:
     lr_schedule: Literal["onecycle", "constant"] = "onecycle"
     weight_decay: float = 0.01
     grad_clip: float = 1.0
-    micro_chunk: int = 8
+    micro_chunk: int | Mapping[str, int] = 8
     gradient_checkpointing: bool = False
     seed: int = 42
 
@@ -137,12 +137,36 @@ class Exp1TrainConfig:
             raise ValueError(f"weight_decay must be >= 0, got {self.weight_decay!r}")
         if self.grad_clip <= 0.0:
             raise ValueError(f"grad_clip must be positive, got {self.grad_clip!r}")
-        if not isinstance(self.micro_chunk, int) or isinstance(self.micro_chunk, bool) or self.micro_chunk < 1:
-            raise ValueError(f"micro_chunk must be a positive int, got {self.micro_chunk!r}")
+        if isinstance(self.micro_chunk, Mapping):
+            if set(self.micro_chunk) != set(self.train_datasets):
+                raise ValueError(
+                    f"micro_chunk mapping keys {sorted(self.micro_chunk)} != "
+                    f"train_datasets {sorted(self.train_datasets)}"
+                )
+            validated_chunks: dict[str, int] = {}
+            for ds, chunk_size in self.micro_chunk.items():
+                if not isinstance(chunk_size, int) or isinstance(chunk_size, bool) or chunk_size < 1:
+                    raise ValueError(
+                        f"micro_chunk[{ds!r}] must be a positive int, got {chunk_size!r}"
+                    )
+                validated_chunks[str(ds)] = int(chunk_size)
+            object.__setattr__(self, "micro_chunk", validated_chunks)
+        elif not isinstance(self.micro_chunk, int) or isinstance(self.micro_chunk, bool) or self.micro_chunk < 1:
+            raise ValueError(f"micro_chunk must be a positive int or per-dataset mapping, got {self.micro_chunk!r}")
         if not isinstance(self.gradient_checkpointing, bool):
             raise TypeError(f"gradient_checkpointing must be bool, got {self.gradient_checkpointing!r}")
         if not isinstance(self.seed, int) or isinstance(self.seed, bool):
             raise TypeError(f"seed must be int, got {self.seed!r}")
+
+    def micro_chunk_for(self, dataset_name: str) -> int:
+        """Return the micro-chunk size for `dataset_name` (supports both scalar and per-dataset mappings)."""
+        if isinstance(self.micro_chunk, Mapping):
+            if dataset_name not in self.micro_chunk:
+                raise KeyError(
+                    f"Per-dataset micro_chunk dict is missing {dataset_name!r}; keys are {sorted(self.micro_chunk)}"
+                )
+            return int(self.micro_chunk[dataset_name])
+        return int(self.micro_chunk)
 
     def persona_spec_for(self, study_name: str) -> PersonaColsSpec:
         """Return the configured persona regime (`'none'`, `'shared'`, `'all'`, `'core'`, or explicit sequence) for `study_name`."""
@@ -177,7 +201,9 @@ class Exp1TrainConfig:
             "lr_schedule": self.lr_schedule,
             "weight_decay": self.weight_decay,
             "grad_clip": self.grad_clip,
-            "micro_chunk": self.micro_chunk,
+            "micro_chunk": (
+                dict(self.micro_chunk) if isinstance(self.micro_chunk, Mapping) else int(self.micro_chunk)
+            ),
             "gradient_checkpointing": self.gradient_checkpointing,
             "seed": self.seed,
         }
@@ -198,7 +224,7 @@ def build_regime_config(
     lr_schedule: Literal["onecycle", "constant"] = "onecycle",
     weight_decay: float = 0.01,
     grad_clip: float = 1.0,
-    micro_chunk: int = 8,
+    micro_chunk: int | Mapping[str, int] = 8,
     gradient_checkpointing: bool = False,
     seed: int = 42,
 ) -> Exp1TrainConfig:

@@ -437,6 +437,8 @@ def run_training(
         best_validation: dict = dict(saved_state["best_validation"])
         best_row: dict = dict(saved_state["best_row"])
         last_validation: dict = dict(saved_state["last_validation"])
+        # Finish or discard a best.pt promotion cut off by a crash, then require best.pt to match last.pt
+        runs.reconcile_best_on_resume(run_dir, best)
         runs.record_resume(run_dir, run_info, identity, resumed_from_step=step)
     else:
         torch.manual_seed(config.seed)
@@ -463,7 +465,8 @@ def run_training(
         runs.create_run_folder(run_dir, identity)
         runs.write_tables(run_dir, step_rows, val_rows)
         runs.write_validation_tables(run_dir, 0, step0_validation)
-        runs.save_best(run_dir, model, best)
+        # Stage best.pt first and promote it only after last.pt records it, so the two never disagree on disk
+        runs.save_pending_best(run_dir, model, best)
         runs.save_last(
             run_dir,
             _build_resume_state(
@@ -485,6 +488,7 @@ def run_training(
                 last_validation=last_validation,
             ),
         )
+        runs.promote_pending_best(run_dir)
 
     # 4. Set up live notebook display (validation table + 2x3 curves) and three progress bars
     display_ui = (
@@ -544,7 +548,7 @@ def run_training(
 
                 # One-pass micro-chunked CE forward + backward, then clip, step, and clear grads immediately
                 step_ce_loss, timings_ms = ce_one_pass_step(
-                    model, sample_items, config.micro_chunk, device, chunk_bar
+                    model, sample_items, config.micro_chunk_for(dataset_name), device, chunk_bar
                 )
 
                 grad_norm = float(torch.nn.utils.clip_grad_norm_(trainable_params, config.grad_clip))
@@ -608,6 +612,7 @@ def run_training(
                     )
                     val_rows.append(val_row)
 
+                    new_best_staged = False
                     if best_validator in due_validator_names:
                         selection_value = float(val_row[selected_metric])
                         if not np.isfinite(selection_value):
@@ -623,7 +628,9 @@ def run_training(
                             }
                             best_validation = dict(last_validation)
                             best_row = dict(val_row)
-                            runs.save_best(run_dir, model, best)
+                            # Staged as best.pt.new; promoted to best.pt only after last.pt records this best
+                            runs.save_pending_best(run_dir, model, best)
+                            new_best_staged = True
 
                     runs.write_tables(run_dir, step_rows, val_rows)
                     runs.write_validation_tables(run_dir, step, last_validation)
@@ -656,9 +663,25 @@ def run_training(
                             last_validation=last_validation,
                         ),
                     )
+                    if new_best_staged:
+                        runs.promote_pending_best(run_dir)
                     if display_ui is not None:
                         display_ui.update_table(val_rows, best)
                         display_ui.redraw(step_rows, val_rows, best)
+                    else:
+                        metric_bits = " ".join(
+                            f"{name}[ce={val_row[f'{name}/ce']:.5f}, "
+                            f"beta_mse={val_row[f'{name}/beta_mse']:.6f}, "
+                            f"norm_beta_mse={val_row[f'{name}/norm_beta_mse']:.4f}]"
+                            for name in due_validator_names
+                        )
+                        print(
+                            f"[step {step:4d}/{total_steps} | ep {epoch}/{config.epochs}] "
+                            f"train_ce={interval_train_ce:.5f} lr={current_lr:.2e} {metric_bits} | "
+                            f"best {best['metric']}={best['value']:.5f} @{best['step']} | "
+                            f"elapsed={train_elapsed_sec:.0f}s",
+                            flush=True,
+                        )
 
         # 7. Backfill any staggered validator that was not due at best["step"], then finalize run.json
         missing_for_best = [name for name in validator_names if name not in best_validation]
