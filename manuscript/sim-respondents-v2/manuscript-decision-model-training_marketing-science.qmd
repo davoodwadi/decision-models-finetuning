@@ -90,7 +90,7 @@ bibliography:
 <!-- To submit to Marketing Science: Frontiers track -->
 
 <!-- **** Strictly 6,000 words total (including references, tables, figures; online appendix excluded). -->
-
+<!-- .pdf figures do not render in MS Word. strictly only use high DPI png. -->
 <!--
 TERMINOLOGY GUIDE (enforce strictly across all sections, tables, figures, and notes; do not bounce between synonyms):
 1. Weight updates on human choice data -> "training" and "choice training" (verb: "train"; adjective: "trained" or "choice-trained"). Use "training" aggressively to distinguish our pre-inference weight updates from post-inference adjustment/reweighting methods (Wang et al. 2026; Leng et al. 2026). Never use "fine-tuning" or "fine-tune" (marketing readers conflate it with tuning prompts or sampling parameters). Avoid "post-training" (collides with "post-inference") and avoid "calibration" for weight updates (associated in marketing with post-inference reweighting). Clarify on first use that training updates neural network weights (LoRA backbone adapters and decision head) via respondent-level cross-entropy, equivalent to conditional maximum likelihood estimation (MLE).
@@ -189,6 +189,8 @@ In the following section, we formalize our training and evaluation methodology f
 
 ![Choice training and unseen-study evaluation of decision models](diagrams-tikz/fig_pipeline_v8.png){#fig-pipeline width=90%}
 
+<!-- .pdf figures do not render in MS Word. strictly only use high DPI png. -->
+
 **Decision model parameterization.**
 Consider a choice study composed of discrete-choice tasks indexed by $t$ (@fig-pipeline, panel a).
 Each task context $c_t$ specifies the instructions and $K_t \ge 2$ discrete options as presented to human respondents.
@@ -237,7 +239,7 @@ Each one-hot choice is a single draw from $\mathbf{q}_t$, so training requires n
 This property is essential in randomized conjoint designs with many attribute combinations, where each unique task $c_t$ is typically observed only once and empirical choice shares cannot be estimated cell by cell.
 Instead, the model recovers $\mathbf{q}_t$ by sharing parameters across tasks with related attributes and descriptions.
 Because this argument holds in expectation, a flexible model could still overfit individual training choices, so we select each run's checkpoint on held-out validation datasets.
-When validation datasets differ in option counts, dividing each task's cross-entropy by its uniform-guessing baseline $\log K_t$ and averaging over tasks yields chance-normalized cross-entropy (simplifying to $\mathrm{CE}_v / \log K_v$ when dataset $v$ has a fixed option count $K_v$).
+When validation datasets differ in option counts, dividing each task's cross-entropy by its uniform-guessing baseline $\log K_t$ and averaging over tasks yields chance-normalized cross-entropy, denoted $\mathrm{nCE}$ (simplifying to $\mathrm{CE}_v / \log K_v$ when dataset $v$ has a fixed option count $K_v$).
 This places every validation dataset on a common scale where $1.0$ equals uniform guessing, and we select the checkpoint with the lowest equal-weight average across validation datasets.
 Importantly, no target-study data enters @eq-resp-ce or checkpoint selection, so downstream econometric evaluation measures genuine generalizability to unseen studies.
 
@@ -294,7 +296,7 @@ $$
 $$ {#eq-eval-mse}
 
 Because differences in overall response sharpness can stretch or compress all slopes together [@swait1993role; @louviere2000stated; @train2009discrete], we also report range-normalized part-worth MSE in the Web Appendix as a scale-invariant complement, defining $\tilde{u}_{a,\ell}^{(g),\mathrm{range}}$ by dividing all zero-centered part-worths in regression $g$ jointly by their mean attribute range, computed separately for human and synthetic estimates [@green1978conjoint].
-Alongside @eq-eval-mse, we report held-out chance-normalized cross-entropy ($\mathrm{CE} / \log K$; @tbl-results-mse), which evaluates choice-probability calibration on a common scale across heterogeneous option counts (@eq-ce-kl).
+Alongside @eq-eval-mse, we report held-out chance-normalized cross-entropy ($\mathrm{nCE}$; @tbl-results-mse), which evaluates choice-probability calibration on a common scale across heterogeneous option counts (@eq-ce-kl).
 
 # Experimental setup {#sec-setup}
 
@@ -333,7 +335,7 @@ Comparing the four regimes tests whether single-dataset choice training transfer
 We evaluate the `KEV-0.8B`, `KEV-4B`, and `KEV-9B` open-weight decision models [@palmer2026kev].
 Choice training updates low-rank backbone adapters (LoRA) jointly with the trainable decision head via @eq-resp-ce under identical optimization settings across all scales and regimes.
 During training, we evaluate checkpoints periodically on both validation datasets (`Flights` and `EV adoption`) and retain the checkpoint with the lowest equal-weight average chance-normalized cross-entropy.
-The Web Appendix reports full optimization hyperparameters (@apptbl-hyperparameters), validation training curves (@appfig-training-curves), and attribute-level diagnostics (@appfig-flights-slopes; @apptbl-vaccines-slopes through @apptbl-magistro-subsets).
+The Web Appendix reports full optimization hyperparameters (@apptbl-hyperparameters), validation training curves (@appfig-training-curves), and complete attribute-level part-worth figures and tables for every validation and held-out test dataset (@app-ols-partworths).
 
 # Results {#sec-results}
 
@@ -347,7 +349,7 @@ In particular, although the training data contain only binary choices, pooled mo
 
 Training on `Electricity` alone or `Drones` alone lowers (or matches) normalized $\mathrm{MSE}_\beta$ across all 24 held-out test cells relative to off-the-shelf models, yet pooling both datasets produces substantially stronger and more consistent transfer overall (@fig-results-overall).
 Pooled training (`Drones + Electricity`) achieves the lowest CE in all 15 model-by-dataset cells and the lowest normalized $\mathrm{MSE}_\beta$ in 10 of 15 cells, including every held-out test dataset on `KEV-0.8B` (for example, cutting `Consumer rights` error from 0.471 to 0.133, compared with 0.272 and 0.299 for single-dataset training).
-At the same time, lower cross-entropy does not guarantee the lowest normalized $\mathrm{MSE}_\beta$: pooled training trails a single-dataset run on normalized $\mathrm{MSE}_\beta$ in 5 of 15 cells despite achieving lower CE (e.g., on `Food labels` for `KEV-9B`, where `Drones` attains 0.003 at CE 0.963 versus 0.016 at CE 0.808 for pooled training), and single-dataset training still degrades isolated attribute subsets on `AI & offshoring` (@apptbl-magistro-subsets).
+At the same time, lower cross-entropy does not guarantee the lowest normalized $\mathrm{MSE}_\beta$: pooled training trails a single-dataset run on normalized $\mathrm{MSE}_\beta$ in 5 of 15 cells despite achieving lower CE (e.g., on `Food labels` for `KEV-9B`, where `Drones` attains 0.003 at CE 0.963 versus 0.016 at CE 0.808 for pooled training), and single-dataset training still degrades isolated attribute subsets on `AI & offshoring` (@apptbl-ai-offshoring-slopes).
 
 Choice training also reduces error more reliably than scaling model parameters.
 Scaling off-the-shelf checkpoints from `KEV-4B` to `KEV-9B` worsens normalized $\mathrm{MSE}_\beta$ on `AI & offshoring` (0.067 to 0.084).
@@ -357,15 +359,16 @@ In contrast, choice-trained `KEV-4B` outperforms off-the-shelf `KEV-9B` on all f
 
 {{< include manuscript-training-assets/tbl-results-mse.md >}}
 
-Normalized part-worth error and empirical cross-entropy across datasets and choice-training regimes
+Part-worth error and chance-normalized cross-entropy across datasets and choice-training regimes
 
 :::
 
 ::: {custom-style="Table Note"}
-*Note.* $\mathrm{MSE}_\beta$ reports normalized part-worth mean squared error across zero-centered, unit-average-range part-worths (@eq-eval-mse).
-CE reports mean empirical cross-entropy (negative log-likelihood per choice task, in nats; @eq-resp-ce). 
-Lower is better for both metrics. 
-Bold marks the lowest value per model, dataset, and metric. 
+*Note.* $\mathrm{MSE}_\beta$ is y-standardized part-worth mean squared error (@eq-eval-mse).
+$\mathrm{nCE}$ is chance-normalized cross-entropy, defined as mean task cross-entropy divided by the uniform-guessing baseline $\log K_t$, where $1.000$ equals uniform guessing (@sec-methodology).
+Within each model panel, `Flights` and `EV adoption` are validation datasets and the remaining six are held-out test datasets.
+Lower values indicate better performance on both metrics.
+Bold marks the lowest value per model, dataset, and metric, including ties at the reported precision.
 :::
 
 
@@ -374,17 +377,13 @@ Bold marks the lowest value per model, dataset, and metric.
 
 Because both training datasets include price, aggregate gains for the `Consumer rights` and `AI & offshoring` datasets could indicate that the models have learned only price-related information.
 However, attribute-level estimates rule out this explanation.
-On `Consumer rights`, pooled choice training lowers normalized $\mathrm{MSE}_\beta$ across the 50 non-price attribute levels by 31% to 75% (74.5% on `KEV-0.8B`, 56.8% on `KEV-4B`, and 31.4% on `KEV-9B`; @fig-results-laptops-slopes and @apptbl-consumer-rights-slopes).
-Similarly, it reduces error across the 36 non-price job levels on `AI & offshoring` by 18% to 47% (41.1% on `KEV-0.8B`, 18.0% on `KEV-4B`, and 47.0% on `KEV-9B`; @apptbl-ai-offshoring-slopes and @apptbl-magistro-subsets).
+On `Consumer rights`, pooled choice training lowers normalized $\mathrm{MSE}_\beta$ across the 50 non-price attribute levels by 31% to 75% (74.5% on `KEV-0.8B`, 56.8% on `KEV-4B`, and 31.4% on `KEV-9B`; @appfig-consumer-rights-computers-slopes, @appfig-consumer-rights-laundry-slopes, and @apptbl-consumer-rights-slopes).
+Similarly, it reduces error across the 36 non-price job levels on `AI & offshoring` by 18% to 47% (41.1% on `KEV-0.8B`, 18.0% on `KEV-4B`, and 47.0% on `KEV-9B`; @appfig-ai-offshoring-us-slopes, @appfig-ai-offshoring-ca-slopes, and @apptbl-ai-offshoring-slopes).
 Because `Food labels` and `Vaccines` share no attributes with training, their gains likewise cannot stem from price information learned during training.
 
-Despite these improvements, pooled choice training narrows but does not close the gap to human estimates. 
-Some of the largest human effects remain attenuated or over-estimated at every model scale (@fig-results-laptops-slopes and @fig-results-vaccines-slopes).
-Full attribute-level estimates for the remaining datasets appear in the Web Appendix (@apptbl-food-slopes, @apptbl-magistro-subsets, @appfig-flights-slopes, and @apptbl-flights-slopes).
-
-![Consumer rights (laptops) normalized part-worths by attribute for off-the-shelf and pooled choice-trained models](manuscript-training-assets/fig-results-laptops-slopes.png){#fig-results-laptops-slopes width=100%}
-
-![Vaccines normalized part-worths by attribute for off-the-shelf and pooled choice-trained models](manuscript-training-assets/fig-results-vaccines-slopes.png){#fig-results-vaccines-slopes width=100%}
+Despite these improvements, pooled choice training narrows but does not close the gap to human estimates.
+Some of the largest human effects remain attenuated or over-estimated at every model scale (@appfig-consumer-rights-computers-slopes and @appfig-vaccine-attributes-slopes).
+Complete attribute-level part-worth figures and tables for all two validation datasets and six held-out test datasets appear in @app-ols-partworths (@appfig-flights-slopes through @appfig-vending-choice-slopes and @apptbl-flights-slopes through @apptbl-vending-choice-slopes).
 
 # Conclusion {#sec-conclusion}
 
@@ -435,9 +434,9 @@ All underlying choice and survey microdata are publicly archived by their origin
 
 # Web Appendix {.unnumbered}
 
-## Token serialization, query-key readout, and covariate mappings {.unnumbered}
+## Web Appendix A: Token serialization, query-key readout, and covariate mappings {#app-architecture .unnumbered}
 
-**Serialization.** For each respondent, the covariates $\mathbf{s}_t$ are rendered as a state block of "Label: Value" lines (@apptbl-covariates), opened by a state marker. Each task context $c_t$ then appears as a branch that begins with a question marker and the task instructions, places each of the $K_t$ options between an option-start and an option-end marker, and ends with a decision marker (@appfig-input-vaccines). The five markers reuse reserved tokens from the backbone vocabulary, so the serialization introduces no new embeddings. Because every task branch attends to the same shared state block, several tasks for one respondent can be scored against a single encoded state.
+**Serialization.** Each task context $c_t$ appears as a branch that begins with a question marker and the task instructions, places each of the $K_t$ options between an option-start and an option-end marker, and ends with a decision marker (@appfig-input-vaccines). The five markers reuse reserved tokens from the backbone vocabulary, so the serialization introduces no new embeddings. Because every task branch attends to the same shared state block, several tasks for one respondent can be scored against a single encoded state.
 
 **Query-key readout.** 
 Let $\mathbf{h}_t^{\mathrm{dec}}$ be the final-layer hidden state at the decision marker of task $t$, and $\mathbf{h}_{t,k}$ the hidden state at the option-end marker of option $k$. 
@@ -453,18 +452,6 @@ with $d_p = 256$, and @eq-model-pmf turns the scores into choice probabilities.
 Because the same projections score each option-end marker separately and @eq-model-pmf normalizes over the listed options, the head handles any number of options $K_t$.
 
 
-::: {#apptbl-covariates size="footnotesize"}
-
-{{< include manuscript-training-assets/apptbl-covariates.md >}}
-
-Respondent covariates in the decision model input by dataset
-
-:::
-
-::: {custom-style="Table Note"}
-*Note.* Each covariate enters the input as one "Label: Value" line (@appfig-input-vaccines); covariates a respondent did not report are omitted. Country is not included.
-:::
-
 
 ::: {#appfig-input-vaccines}
 
@@ -476,11 +463,11 @@ Full decision model input for one unseen-study task (Vaccines)
 
 
 
-## Choice-training hyperparameters {.unnumbered}
+## Web Appendix B: Choice-training hyperparameters {#app-hyperparameters .unnumbered}
 
 ::: {#apptbl-hyperparameters size="footnotesize"}
 
-{{< include manuscript-training-assets/apptbl-hyperparameters.md >}}
+{{< include manuscript-training-assets/training-regimes/apptbl-hyperparameters.md >}}
 
 Choice-training hyperparameters shared by all trained runs
 
@@ -494,7 +481,7 @@ Selected steps report the checkpoint with the lowest `Flights` $\mathrm{MSE}_\be
 :::
 
 
-![Training cross-entropy and validation metrics over choice training](manuscript-training-assets/appfig-training-curves.png){#appfig-training-curves width=100%}
+![Training cross-entropy and validation metrics over choice training](manuscript-training-assets/training-regimes/appfig-training-curves.png){#appfig-training-curves width=100%}
 
 ::: {custom-style="Table Note"}
 *Note.* 
@@ -503,84 +490,292 @@ Validation metrics are evaluated on `Flights` every 32 steps, starting from the 
 Dots mark the checkpoint with the lowest `Flights` $\mathrm{MSE}_\beta$, which is used for all test evaluations.
 :::
 
-## Attribute-level treatment-effect tables and diagnostics {.unnumbered}
+{{< pagebreak >}}
+
+## Web Appendix C: Attribute-level OLS part-worth estimates {#app-ols-partworths .unnumbered}
+
+This appendix reports complete attribute-level y-standardized OLS part-worth estimates (@eq-std-partworth) for both validation datasets and all six held-out test datasets listed in @tbl-datasets.
+For each dataset, figures and companion tables compare the full-sample human benchmark against off-the-shelf and pooled (`Drones + Electricity`) choice-trained decision models across `KEV-0.8B`, `KEV-4B`, and `KEV-9B`, with summary y-standardized part-worth error ($\mathrm{MSE}_\beta$, @eq-eval-mse) matching @tbl-results-mse.
+
+### Validation datasets {.unnumbered}
+
+#### Flights {.unnumbered}
 
 ::: {#appfig-flights-slopes}
 
-![](manuscript-training-assets/appfig-flights-slopes.png){width=100%}
+![](manuscript-training-assets/appendix-ols/appfig-flights-slopes.png){width=100%}
 
-Flights (validation) normalized part-worths by attribute for off-the-shelf and pooled choice-trained models
-
-:::
-
-::: {#apptbl-vaccines-slopes size="scriptsize"}
-
-{{< include manuscript-training-assets/apptbl-vaccines-slopes.md >}}
-
-Vaccines (held-out test) normalized part-worths by attribute
+Flights y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
 
 :::
 
 ::: {custom-style="Table Note"}
-*Note.* Human reports zero-centered, unit-average-range normalized part-worths estimated from full-sample OLS (@eq-norm-partworth) on observed respondent choices in `Vaccines` [@kreps2020factors]. Off-the-shelf denotes the unmodified decision model; Pooled denotes choice training on `Drones + Electricity`. Values back @fig-results-vaccines-slopes.
-:::
-
-::: {#apptbl-food-slopes size="scriptsize"}
-
-{{< include manuscript-training-assets/apptbl-food-slopes.md >}}
-
-Food labels (held-out test) normalized part-worths by arm
-
-:::
-
-::: {custom-style="Table Note"}
-*Note.* Human reports zero-centered, unit-average-range normalized part-worths estimated from full-sample OLS (@eq-norm-partworth) on observed choices in `Food labels` [@grummon2025nutrition]. Off-the-shelf denotes the unmodified decision model; Pooled denotes choice training on `Drones + Electricity`.
-:::
-
-::: {#apptbl-consumer-rights-slopes size="scriptsize"}
-
-{{< include manuscript-training-assets/apptbl-consumer-rights-slopes.md >}}
-
-Consumer rights (held-out test) normalized part-worths by attribute
-
-:::
-
-::: {custom-style="Table Note"}
-*Note.* Human reports zero-centered, unit-average-range normalized part-worths (@eq-norm-partworth) across the 28 laptop (`Computers`) and 28 laundry-machine (`Laundry`) attribute levels (56 total) in `Consumer rights` [@kantorowicz2026consumers]. Off-the-shelf denotes the unmodified decision model; Pooled denotes choice training on `Drones + Electricity`. Laptop part-worths back @fig-results-laptops-slopes.
-:::
-
-::: {#apptbl-ai-offshoring-slopes size="scriptsize"}
-
-{{< include manuscript-training-assets/apptbl-ai-offshoring-slopes.md >}}
-
-AI & offshoring (held-out test) normalized part-worths by attribute
-
-:::
-
-::: {custom-style="Table Note"}
-*Note.* Human reports zero-centered, unit-average-range normalized part-worths (@eq-norm-partworth) on the five-point ordinal support scale across four country-by-arm regressions (12 attribute levels each, 48 total) in `AI & offshoring` [@magistro2026attitudes]. Off-the-shelf denotes the unmodified decision model; Pooled denotes choice training on `Drones + Electricity`.
+*Note.* Bars show y-standardized OLS part-worths ($\tilde{u}$, @eq-std-partworth) on the validation dataset `Flights` [@goldfarb2026comfort] across all three model scales, with vertical ticks marking the full-sample human benchmark.
+Underlying values appear in @apptbl-flights-slopes.
 :::
 
 ::: {#apptbl-flights-slopes size="scriptsize"}
 
-{{< include manuscript-training-assets/apptbl-flights-slopes.md >}}
+{{< include manuscript-training-assets/appendix-ols/apptbl-flights-slopes.md >}}
 
-Flights (validation) normalized part-worths by attribute
-
-:::
-
-::: {custom-style="Table Note"}
-*Note.* Human reports zero-centered, unit-average-range normalized part-worths estimated from full-sample OLS (@eq-norm-partworth) on observed respondent choices in `Flights` [@goldfarb2026comfort], the validation dataset used to select each run's checkpoint. Off-the-shelf denotes the unmodified decision model; Pooled denotes choice training on `Drones + Electricity`. Values back @appfig-flights-slopes.
-:::
-
-::: {#apptbl-magistro-subsets size="scriptsize"}
-
-{{< include manuscript-training-assets/apptbl-magistro-subsets.md >}}
-
-AI & offshoring normalized part-worth error ($\mathrm{MSE}_\beta$) by country, arm, and attribute type
+Flights y-standardized part-worths by attribute
 
 :::
 
 ::: {custom-style="Table Note"}
-*Note.* Values report normalized $\mathrm{MSE}_\beta$ on `AI & offshoring` [@magistro2026attitudes]; lower is better. Bold marks the lowest value per model and subset. Pooled choice training (`Drones + Electricity`) lowers normalized $\mathrm{MSE}_\beta$ across every country, arm, and attribute subset at all three model scales, whereas single-dataset training degrades isolated subsets (`Price` under `Drones` on `KEV-0.8B` and `US Off.` under `Electricity` on `KEV-4B`).
+*Note.* Human reports y-standardized OLS part-worths (@eq-std-partworth) across all 18 attribute levels on the validation dataset `Flights` [@goldfarb2026comfort].
+Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on `Drones + Electricity`.
+The bottom row reports y-standardized part-worth error ($\mathrm{MSE}_\beta$, @eq-eval-mse), with bold marking the lower value per model scale.
+Values correspond to @appfig-flights-slopes.
+:::
+
+#### EV adoption {.unnumbered}
+
+::: {#appfig-ev-adoption-car-slopes}
+
+![](manuscript-training-assets/appendix-ols/appfig-ev-adoption-car-slopes.png){width=100%}
+
+EV adoption (car segment) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Bars show y-standardized OLS part-worths ($\tilde{u}$, @eq-std-partworth) for the car segment (29 attribute levels) of the validation dataset `EV adoption` [@forsythe2023technology], with vertical ticks marking the full-sample human benchmark.
+Underlying values appear in @apptbl-ev-adoption-slopes.
+:::
+
+::: {#appfig-ev-adoption-suv-slopes}
+
+![](manuscript-training-assets/appendix-ols/appfig-ev-adoption-suv-slopes.png){width=100%}
+
+EV adoption (SUV segment) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Bars show y-standardized OLS part-worths ($\tilde{u}$, @eq-std-partworth) for the SUV segment (29 attribute levels) of the validation dataset `EV adoption` [@forsythe2023technology], with vertical ticks marking the full-sample human benchmark.
+Underlying values appear in @apptbl-ev-adoption-slopes.
+:::
+
+::: {#apptbl-ev-adoption-slopes size="scriptsize"}
+
+{{< include manuscript-training-assets/appendix-ols/apptbl-ev-adoption-slopes.md >}}
+
+EV adoption y-standardized part-worths by vehicle segment and attribute
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Human reports y-standardized OLS part-worths (@eq-std-partworth) across the 29 car and 29 SUV attribute levels (58 total) on the validation dataset `EV adoption` [@forsythe2023technology].
+Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on `Drones + Electricity`.
+The bottom row reports y-standardized part-worth error ($\mathrm{MSE}_\beta$, @eq-eval-mse) averaged across both segments, with bold marking the lower value per model scale.
+Values correspond to @appfig-ev-adoption-car-slopes and @appfig-ev-adoption-suv-slopes.
+:::
+
+### Test datasets {.unnumbered}
+
+#### Consumer rights {.unnumbered}
+
+::: {#appfig-consumer-rights-computers-slopes}
+
+![](manuscript-training-assets/appendix-ols/appfig-consumer-rights-computers-slopes.png){width=100%}
+
+Consumer rights (computers) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Bars show y-standardized OLS part-worths ($\tilde{u}$, @eq-std-partworth) for the laptop conjoint (28 attribute levels) in the held-out test dataset `Consumer rights` [@kantorowicz2026consumers], with vertical ticks marking the full-sample human benchmark.
+Underlying values appear in @apptbl-consumer-rights-slopes.
+:::
+
+::: {#appfig-consumer-rights-laundry-slopes}
+
+![](manuscript-training-assets/appendix-ols/appfig-consumer-rights-laundry-slopes.png){width=100%}
+
+Consumer rights (laundry) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Bars show y-standardized OLS part-worths ($\tilde{u}$, @eq-std-partworth) for the washing-machine conjoint (28 attribute levels) in the held-out test dataset `Consumer rights` [@kantorowicz2026consumers], with vertical ticks marking the full-sample human benchmark.
+Underlying values appear in @apptbl-consumer-rights-slopes.
+:::
+
+::: {#apptbl-consumer-rights-slopes size="scriptsize"}
+
+{{< include manuscript-training-assets/appendix-ols/apptbl-consumer-rights-slopes.md >}}
+
+Consumer rights y-standardized part-worths by product category and attribute
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Human reports y-standardized OLS part-worths (@eq-std-partworth) across the 28 laptop (`Computers`) and 28 washing-machine (`Laundry`) attribute levels (56 total) on the held-out test dataset `Consumer rights` [@kantorowicz2026consumers].
+Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on `Drones + Electricity`.
+The bottom row reports y-standardized part-worth error ($\mathrm{MSE}_\beta$, @eq-eval-mse) averaged across both product categories, with bold marking the lower value per model scale.
+Values correspond to @appfig-consumer-rights-computers-slopes and @appfig-consumer-rights-laundry-slopes.
+:::
+
+#### AI & offshoring {.unnumbered}
+
+::: {#appfig-ai-offshoring-us-slopes}
+
+![](manuscript-training-assets/appendix-ols/appfig-ai-offshoring-us-slopes.png){width=100%}
+
+AI & offshoring (US arms) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Bars show y-standardized OLS part-worths ($\tilde{u}$, @eq-std-partworth) for the US AI and US offshoring arms (24 attribute levels) on the five-point support scale of the held-out test dataset `AI & offshoring` [@magistro2026attitudes], with vertical ticks marking the full-sample human benchmark.
+Underlying values appear in @apptbl-ai-offshoring-slopes.
+:::
+
+::: {#appfig-ai-offshoring-ca-slopes}
+
+![](manuscript-training-assets/appendix-ols/appfig-ai-offshoring-ca-slopes.png){width=100%}
+
+AI & offshoring (Canada arms) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Bars show y-standardized OLS part-worths ($\tilde{u}$, @eq-std-partworth) for the Canada AI and Canada offshoring arms (24 attribute levels) on the five-point support scale of the held-out test dataset `AI & offshoring` [@magistro2026attitudes], with vertical ticks marking the full-sample human benchmark.
+Underlying values appear in @apptbl-ai-offshoring-slopes.
+:::
+
+::: {#apptbl-ai-offshoring-slopes size="scriptsize"}
+
+{{< include manuscript-training-assets/appendix-ols/apptbl-ai-offshoring-slopes.md >}}
+
+AI & offshoring y-standardized part-worths by country, arm, and attribute
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Human reports y-standardized OLS part-worths (@eq-std-partworth) across four country-by-arm regressions (12 attribute levels each, 48 total) on the five-point support scale of the held-out test dataset `AI & offshoring` [@magistro2026attitudes].
+Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on `Drones + Electricity`.
+The bottom row reports y-standardized part-worth error ($\mathrm{MSE}_\beta$, @eq-eval-mse) averaged across all four arms, with bold marking the lower value per model scale.
+Values correspond to @appfig-ai-offshoring-us-slopes and @appfig-ai-offshoring-ca-slopes.
+:::
+
+#### Vaccine incentives {.unnumbered}
+
+::: {#appfig-vaccine-incentives-slopes}
+
+![](manuscript-training-assets/appendix-ols/appfig-vaccine-incentives-slopes.png){width=100%}
+
+Vaccine incentives y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Bars show y-standardized OLS part-worths ($\tilde{u}$, @eq-std-partworth) across all 16 attribute levels on the held-out test dataset `Vaccine incentives` [@kreps2021public], with vertical ticks marking the full-sample human benchmark.
+Underlying values appear in @apptbl-vaccine-incentives-slopes.
+:::
+
+::: {#apptbl-vaccine-incentives-slopes size="scriptsize"}
+
+{{< include manuscript-training-assets/appendix-ols/apptbl-vaccine-incentives-slopes.md >}}
+
+Vaccine incentives y-standardized part-worths by attribute
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Human reports y-standardized OLS part-worths (@eq-std-partworth) across all 16 attribute levels on the held-out test dataset `Vaccine incentives` [@kreps2021public].
+Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on `Drones + Electricity`.
+The bottom row reports y-standardized part-worth error ($\mathrm{MSE}_\beta$, @eq-eval-mse), with bold marking the lower value per model scale.
+Values correspond to @appfig-vaccine-incentives-slopes.
+:::
+
+#### Vaccine attributes {.unnumbered}
+
+::: {#appfig-vaccine-attributes-slopes}
+
+![](manuscript-training-assets/appendix-ols/appfig-vaccine-attributes-slopes.png){width=100%}
+
+Vaccine attributes y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Bars show y-standardized OLS part-worths ($\tilde{u}$, @eq-std-partworth) across all 18 attribute levels on the held-out test dataset `Vaccine attributes` [@kreps2020factors], with vertical ticks marking the full-sample human benchmark.
+Underlying values appear in @apptbl-vaccine-attributes-slopes.
+:::
+
+::: {#apptbl-vaccine-attributes-slopes size="scriptsize"}
+
+{{< include manuscript-training-assets/appendix-ols/apptbl-vaccine-attributes-slopes.md >}}
+
+Vaccine attributes y-standardized part-worths by attribute
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Human reports y-standardized OLS part-worths (@eq-std-partworth) across all 18 attribute levels on the held-out test dataset `Vaccine attributes` [@kreps2020factors].
+Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on `Drones + Electricity`.
+The bottom row reports y-standardized part-worth error ($\mathrm{MSE}_\beta$, @eq-eval-mse), with bold marking the lower value per model scale.
+Values correspond to @appfig-vaccine-attributes-slopes.
+:::
+
+#### Food labels {.unnumbered}
+
+::: {#appfig-food-labels-slopes}
+
+![](manuscript-training-assets/appendix-ols/appfig-food-labels-slopes.png){width=100%}
+
+Food labels y-standardized part-worths by experimental arm for off-the-shelf and pooled choice-trained models
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Bars show y-standardized OLS part-worths ($\tilde{u}$, @eq-std-partworth) across all 6 labeling arms on the held-out test dataset `Food labels` [@grummon2025nutrition], with vertical ticks marking the full-sample human benchmark.
+Underlying values appear in @apptbl-food-labels-slopes.
+:::
+
+::: {#apptbl-food-labels-slopes size="scriptsize"}
+
+{{< include manuscript-training-assets/appendix-ols/apptbl-food-labels-slopes.md >}}
+
+Food labels y-standardized part-worths by experimental arm
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Human reports y-standardized OLS part-worths (@eq-std-partworth) across all 6 labeling arms on the held-out test dataset `Food labels` [@grummon2025nutrition].
+Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on `Drones + Electricity`.
+The bottom row reports y-standardized part-worth error ($\mathrm{MSE}_\beta$, @eq-eval-mse), with bold marking the lower value per model scale.
+Values correspond to @appfig-food-labels-slopes.
+:::
+
+#### Vending choice {.unnumbered}
+
+::: {#appfig-vending-choice-slopes}
+
+![](manuscript-training-assets/appendix-ols/appfig-vending-choice-slopes.png){width=100%}
+
+Vending choice y-standardized part-worths by product category and labeling system for off-the-shelf and pooled choice-trained models
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Bars show y-standardized OLS part-worths ($\tilde{u}$, @eq-std-partworth) across the 9 beverage and 9 snack label levels (18 total) on the held-out test dataset `Vending choice` [@grummon2023effects], with vertical ticks marking the full-sample human benchmark.
+Underlying values appear in @apptbl-vending-choice-slopes.
+:::
+
+::: {#apptbl-vending-choice-slopes size="scriptsize"}
+
+{{< include manuscript-training-assets/appendix-ols/apptbl-vending-choice-slopes.md >}}
+
+Vending choice y-standardized part-worths by product category and labeling system
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Human reports y-standardized OLS part-worths (@eq-std-partworth) across the 9 beverage (`Beverage choice`) and 9 snack (`Snack choice`) label levels (18 total) on the held-out test dataset `Vending choice` [@grummon2023effects].
+Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on `Drones + Electricity`.
+The bottom row reports y-standardized part-worth error ($\mathrm{MSE}_\beta$, @eq-eval-mse) averaged across both product categories, with bold marking the lower value per model scale.
+Values correspond to @appfig-vending-choice-slopes.
 :::

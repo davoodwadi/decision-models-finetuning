@@ -1130,10 +1130,11 @@ def plot_dataset_slopes(
     trained_regime: str = "drones-electricity",
     fallback_regime: str = "electricity",
     sigma_cache_path=DEFAULT_SIGMA_CACHE_PATH,
-    regression_filter: str | None = None,
+    regression_filter: str | Sequence[str] | None = None,
     strip_regression_prefix: bool = False,
     divider_after_terms: Sequence[str] = (),
     max_terms: int | None = None,
+    xlabel: str | None = None,
     title: str | None = None,
     show_title: bool = True,
     legend_human_label: str = "Human",
@@ -1162,10 +1163,17 @@ def plot_dataset_slopes(
         raise ValueError(f"No cached entries found for dataset {dataset!r}")
 
     study = get_study(dataset)
-    if regression_filter is not None and regression_filter not in study.attribute_specs:
-        raise KeyError(
-            f"regression_filter {regression_filter!r} not in {dataset} regressions {sorted(study.attribute_specs)}"
-        )
+    allowed_regressions: set[str] | None = None
+    if regression_filter is not None:
+        filter_list = [regression_filter] if isinstance(regression_filter, str) else [str(r) for r in regression_filter]
+        if not filter_list:
+            raise ValueError(f"{dataset}: regression_filter cannot be empty")
+        unknown_regs = [r for r in filter_list if r not in study.attribute_specs]
+        if unknown_regs:
+            raise KeyError(
+                f"regression_filter {unknown_regs!r} not in {dataset} regressions {sorted(study.attribute_specs)}"
+            )
+        allowed_regressions = set(filter_list)
     sigmas = (
         load_study_sigmas(dataset, sigma_cache_path=sigma_cache_path)
         if canonical_mode in ("centered", "y_standardized")
@@ -1173,11 +1181,11 @@ def plot_dataset_slopes(
     )
 
     def _filter_frame(frame: pd.DataFrame) -> pd.DataFrame:
-        if regression_filter is None:
+        if allowed_regressions is None:
             return frame
         if "model" not in frame.columns:
             raise KeyError(f"{dataset}: cannot apply regression_filter={regression_filter!r} without 'model' column")
-        filtered = frame[frame["model"].astype(str) == regression_filter]
+        filtered = frame[frame["model"].astype(str).isin(allowed_regressions)]
         if filtered.empty:
             raise ValueError(f"{dataset}: regression_filter={regression_filter!r} matched 0 rows")
         return filtered
@@ -1308,11 +1316,13 @@ def plot_dataset_slopes(
         if active_regime is not None and active_regime != trained_regime:
             size_heading = f"{size_heading} ({REGIME_DISPLAY_LABELS.get(active_regime, active_regime)})"
         ax.set_title(size_heading, fontsize=10.5, fontweight="bold", color=TEXT_COLOR)
-        ax.set_xlabel(xlabel_by_mode[canonical_mode], fontsize=9.0, color=TEXT_COLOR)
+        ax.set_xlabel(xlabel_by_mode[canonical_mode] if xlabel is None else xlabel, fontsize=9.0, color=TEXT_COLOR)
         ax.grid(axis="x", color=GRID_COLOR, alpha=0.55)
 
+    # Escape literal "$" signs so currency ranges (e.g., "$50-$100") never trigger matplotlib math mode
+    escaped_term_labels = [label.replace("$", r"\$") for label in display_term_labels]
     axes_list[0].set_yticks(y_coords)
-    axes_list[0].set_yticklabels(display_term_labels, fontsize=8.5, color=TEXT_COLOR)
+    axes_list[0].set_yticklabels(escaped_term_labels, fontsize=8.5, color=TEXT_COLOR)
     axes_list[0].set_ylim(-0.55, len(term_labels) - 0.45)
     axes_list[0].invert_yaxis()
 
