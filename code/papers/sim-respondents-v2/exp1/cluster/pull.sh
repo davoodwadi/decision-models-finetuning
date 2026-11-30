@@ -2,15 +2,15 @@
 # One-way Compute Canada -> Laptop pull of Experiment 1 runs (`sim-respondents-v2/exp1`).
 #
 # Pulls newer or missing runs from `<cluster>:.../experiments/sim-respondents-v2-exp1/runs/` directly into
-# local `exp1/runs/`, including BOTH `checkpoints/best.pt` and `checkpoints/last.pt` so every pulled run can
-# be inspected or immediately resumed locally. Uses a single `rsync` transfer (`--filter=merge ...`) so only
+# local `exp1/runs/`, with `checkpoints/best.pt` but WITHOUT `checkpoints/last.pt` by default: last.pt (optimizer,
+# scheduler and RNG state, ~3x best.pt) is only needed to resume training, so pass `--with-last` to pull it too. Uses a single `rsync` transfer (`--filter=merge ...`) so only
 # approved run folders are ever scanned or transferred and SSH ControlMaster sessions are never exhausted.
 #
 # Safety invariants (evaluated per run folder before syncing):
 #   - Local-only runs (not present on the cluster) are never touched or deleted.
 #   - Remote runs with 0 completed steps and status != 'finished' are skipped (nothing trained yet).
-#   - New cluster runs (with steps > 0 or status == 'finished') are pulled in full (`best.pt`, `last.pt`,
-#     `run.json`, CSVs, `test_best/`).
+#   - New cluster runs (with steps > 0 or status == 'finished') are pulled in full (`best.pt`, `run.json`, CSVs,
+#     `test_best/`; plus `last.pt` with `--with-last`).
 #   - Matching runs (`created` timestamp matches): pulled when remote is at least as far along as local and
 #     differs (size/mtime rsync transfers only changed files; unchanged checkpoints transfer 0 bytes); skipped
 #     automatically if local is already up to date or strictly ahead.
@@ -21,13 +21,14 @@
 #
 # Usage:
 #   cluster/pull.sh rorqual -n                 # dry-run preview of per-run decisions + file diffs
-#   cluster/pull.sh rorqual                    # pull all newer/missing runs (best.pt + last.pt) into exp1/runs/
+#   cluster/pull.sh rorqual                    # pull all newer/missing runs (best.pt, no last.pt) into exp1/runs/
+#   cluster/pull.sh rorqual --with-last        # also pull last.pt (to resume a run locally)
 #   cluster/pull.sh rorqual --no-checkpoints   # pull metadata/CSVs/test_best/ only
 #   cluster/pull.sh nibi                       # pull from nibi into exp1/runs/
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
-    echo "Usage: $0 <rorqual|nibi|fir|narval> [-n|--dry-run] [--no-checkpoints] [--force]" >&2
+    echo "Usage: $0 <rorqual|nibi|fir|narval> [-n|--dry-run] [--no-checkpoints | --with-last] [--force]" >&2
     exit 2
 fi
 
@@ -40,15 +41,22 @@ esac
 
 DRY_RUN=0
 NO_CHECKPOINTS=0
+WITH_LAST=0
 FORCE=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -n|--dry-run)     DRY_RUN=1; shift ;;
         --no-checkpoints) NO_CHECKPOINTS=1; shift ;;
+        --with-last)      WITH_LAST=1; shift ;;
         --force)          FORCE=1; shift ;;
         *) echo "ERROR: unknown flag '$1'" >&2; exit 2 ;;
     esac
 done
+
+if [[ "${NO_CHECKPOINTS}" -eq 1 && "${WITH_LAST}" -eq 1 ]]; then
+    echo "ERROR: --no-checkpoints and --with-last contradict each other" >&2
+    exit 2
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EXP1_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -84,15 +92,20 @@ else
     echo "[pull] no .cache/persona_study/ on ${CLUSTER} yet; skipping cache sync"
 fi
 
-# Inspect remote vs. local run metadata (`created`, `status`, completed steps) and emit a pull plan
-PLAN_LINES="$(python3 - "${CLUSTER}" "${REMOTE_RUNS}" "${LOCAL_RUNS}" "${FORCE}" <<'PY'
+# Inspect remote vs. local run metadata (`created`, `status`, completed steps, checkpoint mtime/size) and emit a pull plan
+PLAN_LINES="$(python3 - "${CLUSTER}" "${REMOTE_RUNS}" "${LOCAL_RUNS}" "${FORCE}" "${NO_CHECKPOINTS}" "${WITH_LAST}" <<'PY'
 import json
 import subprocess
 import sys
 from pathlib import Path
 
-cluster, remote_runs, local_runs_str, force_flag = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1"
-local_runs = Path(local_runs_str)
+cluster = sys.argv[1]
+remote_runs = sys.argv[2]
+local_runs = Path(sys.argv[3])
+force_flag = sys.argv[4] == "1"
+no_checkpoints = sys.argv[5] == "1"
+# last.pt only counts towards "up to date" when it is being pulled (--with-last)
+with_last = sys.argv[6] == "1"
 
 
 def count_completed_steps(run_dir: Path) -> int:
@@ -104,10 +117,22 @@ def count_completed_steps(run_dir: Path) -> int:
     return max(0, lines - 1)
 
 
+def file_sig(path: Path) -> list[int] | None:
+    if not path.is_file():
+        return None
+    st = path.stat()
+    return [int(st.st_mtime), int(st.st_size)]
+
+
 remote_probe = f"""python3 - '{remote_runs}' <<'RPY'
 import json, sys
 from pathlib import Path
 root = Path.home() / sys.argv[1]
+def file_sig(p: Path):
+    if not p.is_file():
+        return None
+    st = p.stat()
+    return [int(st.st_mtime), int(st.st_size)]
 out = {{}}
 if root.is_dir():
     for rj in sorted(root.rglob("run.json")):
@@ -122,8 +147,8 @@ if root.is_dir():
             "status": info["status"],
             "created": info["created"],
             "steps": steps,
-            "has_best": (rj.parent / "checkpoints" / "best.pt").is_file(),
-            "has_last": (rj.parent / "checkpoints" / "last.pt").is_file(),
+            "best_sig": file_sig(rj.parent / "checkpoints" / "best.pt"),
+            "last_sig": file_sig(rj.parent / "checkpoints" / "last.pt"),
             "has_test_best": (rj.parent / "test_best" / "metrics.csv").is_file(),
         }}
 print(json.dumps(out))
@@ -167,9 +192,12 @@ for rel, rinfo in sorted(remote_map.items()):
         linfo = json.loads(local_rj.read_text())
         l_status, l_created = linfo["status"], linfo["created"]
         l_steps = count_completed_steps(local_dir)
-        l_has_best = (local_dir / "checkpoints" / "best.pt").is_file()
-        l_has_last = (local_dir / "checkpoints" / "last.pt").is_file()
+        l_best_sig = file_sig(local_dir / "checkpoints" / "best.pt")
+        l_last_sig = file_sig(local_dir / "checkpoints" / "last.pt")
         l_has_test_best = (local_dir / "test_best" / "metrics.csv").is_file()
+        ckpts_match = no_checkpoints or (
+            l_best_sig == rinfo["best_sig"] and (not with_last or l_last_sig == rinfo["last_sig"])
+        )
 
         if l_created == r_created:
             if l_status == "finished" and r_status != "finished":
@@ -182,12 +210,14 @@ for rel, rinfo in sorted(remote_map.items()):
                 not force_flag
                 and l_status == r_status == "finished"
                 and l_steps == r_steps
-                and l_has_best == rinfo["has_best"]
-                and l_has_last == rinfo["has_last"]
+                and ckpts_match
                 and l_has_test_best == rinfo["has_test_best"]
             ):
                 action, replace_stub = "SKIP", "0"
                 reason = f"already up to date (finished, {l_steps} steps)"
+            elif l_status == r_status == "finished" and l_steps == r_steps and not ckpts_match:
+                action, replace_stub = "PULL", "0"
+                reason = f"stale/missing local checkpoints ({l_steps} steps, status={r_status})"
             else:
                 action, replace_stub = "PULL", "0"
                 reason = f"same run ({l_steps} -> {r_steps} steps, status={r_status})"
@@ -219,6 +249,9 @@ fi
     echo "- *.tmp"
     if [[ "${NO_CHECKPOINTS}" -eq 1 ]]; then
         echo "- checkpoints/"
+    elif [[ "${WITH_LAST}" -eq 0 ]]; then
+        # Resume-only state (~3x best.pt); pull it explicitly with --with-last
+        echo "- checkpoints/last.pt"
     fi
 } > "${FILTER_FILE}"
 

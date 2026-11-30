@@ -1,7 +1,8 @@
 % Pipeline figure, v8: v6 with special tokens in purple (Drones regime colour) from the plot palette.
 % No connectors between panels: flow is carried by panel order, colour (blue = model output, dark = human data,
 % vermilion = trainable theta), the repeated p_{t,k}(theta) glyph, and the panel subtitles.
-% Example: Electricity task wu2025:plan_choice:p14_p36_o6, respondent wu2025_54 (code/data/base.py:make_view, include_country=False as in the paper's runs). Tokens: role names from
+% Example: Electricity task wu2025:plan_choice:p14_p36_o6 (code/data/base.py:make_view, include_country=False as in the paper's runs).
+% No respondent covariates (the runs use no persona): the state is empty, so <state> is followed directly by <q>. Tokens: role names from
 % code/kev/kev/model.py:encode. Backbone: Qwen3.5 block (3 Gated DeltaNet + 1 gated attention) repeated L/4 times.
 % Notation follows manuscript-training.qmd: hat beta = OLS on human outcomes, bar beta(theta) = OLS on expected outcomes.
 % Bars and dots are illustrative values. Equation numbers: (1) eq-model-pmf, (2) eq-resp-ce, (4) eq-pop-ols, (6) eq-eval-mse.
@@ -29,24 +30,15 @@
 \newcommand{\eqtag}[1]{\textcolor{cline}{\fontsize{6}{7}\selectfont Eq.~(#1)}}
 
 % ================================================================ (a)
-\node[note, font=\scriptsize\itshape] at (0.56,-0.6) {Respondent and task};
+\node[note, font=\scriptsize\itshape] at (0.56,-0.6) {Choice task};
 \node[note, font=\scriptsize\itshape] at (5.12,-0.6) {Decision model input};
 
 \coordinate (inx) at (7.16,0);
-\node[rawtxt, text width=4.05cm, anchor=north west] (rs) at (0.56,-1.05) {%
-  \textit{Respondent covariates}\\
-  Sex = Female,\\ Political party = Republican, \ldots};
-\node[fieldtxt, text width=3.9cm, anchor=north] (fs) at (rs.north -| inx) {%
-  \tok{<state>} \ldots\ Sex: Female\\
-  \ldots\ Political party: Republican\\
-  \ldots};
-\rowboxes{rs}{fs}{b1}
-
-\node[rawtxt, text width=4.05cm, anchor=north west] (ri) at ($(b1)+(0.56,-0.14)$) {%
+\node[rawtxt, text width=4.05cm, anchor=north west] (ri) at (0.56,-1.6) {%
   \textit{Instructions}\\
   \ldots\ ``Which of these choices do you prefer?''};
 \node[fieldtxt, text width=3.9cm, anchor=north] (fi) at (ri.north -| inx) {%
-  \tok{<q>} \ldots\ Which of these choices do you prefer?};
+  \tok{<state>} \tok{<q>} \ldots\ Which of these choices do you prefer?};
 \rowboxes{ri}{fi}{b2}
 
 \node[rawtxt, text width=4.05cm, anchor=north west] (rc) at ($(b2)+(0.56,-0.14)$) {%
@@ -63,11 +55,7 @@
   \tok{<decide>}};
 \rowboxes{rc}{fc}{b3}
 
-% Left brackets mapping Demographics -> s_t and Instructions + Options -> c_t
-\draw[cline, line width=0.5pt]
-  ($(rs.north west)+(-0.06,-0.04)$) -- ++(-0.07,0) |- ($(rs.west |- b1)+(-0.06,0.04)$);
-\node[font=\scriptsize, anchor=east, inner sep=1.5pt] at ($($(rs.north west)!0.5!(rs.west |- b1)$)+(-0.14,0)$) {$\mathbf{s}_t$};
-
+% Left bracket mapping Instructions + Options -> c_t
 \draw[cline, line width=0.5pt]
   ($(ri.north west)+(-0.06,-0.04)$) -- ++(-0.07,0) |- ($(rc.west |- b3)+(-0.06,0.04)$);
 \node[font=\scriptsize, anchor=east, inner sep=1.5pt] at ($($(ri.north west)!0.5!(rc.west |- b3)$)+(-0.14,0)$) {$c_t$};

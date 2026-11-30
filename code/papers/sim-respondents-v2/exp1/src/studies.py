@@ -1,8 +1,8 @@
-"""Self-contained study definitions for all 7 Experiment 1 datasets (2 train, 1 validation, 4 held-out test).
+"""Self-contained study definitions for Experiment 1 datasets (2 train, 2 validation, 4 core + 3 additional held-out test).
 
 Every study loads strictly from the frozen `exp1/data/` snapshot and exposes one unified interface:
-  - `name`: canonical study key (`wu2025`, `berke2023`, `kriner2026`, `grummon2025`, `covid`,
-            `kantorowicz2026`, `magistro2025`)
+  - `name`: canonical study key (`wu2025`, `berke2023`, `kriner2026`, `forsythe2023`, `grummon2025`, `covid`,
+            `kantorowicz2026`, `magistro2025`, `kreps2021`, `grummon2023`, `grummon2023_labels`)
   - `role`: `"train"`, `"val"`, or `"test"`
   - `load_choice_df()` -> filtered choice-task DataFrame
   - `default_persona_cols()` -> tuple of all `persona_spec.yaml` columns in the study (excluding `country`)
@@ -38,6 +38,7 @@ from data.Forsythe2023.stimulus import (
     SUV_PRICE_LEVELS as FORSYTHE_SUV_PRICE_LEVELS,
     VEHICLE_TYPE_LABELS as FORSYTHE_VEHICLE_TYPE_LABELS,
 )
+from data.grummon2023 import load_grummon2023_df
 from data.grummon2025 import (
     PRIMARY_CHOICE_STEMS as GRUMMON_PRIMARY_STEMS,
     TREAT_ARMS as GRUMMON_TREAT_ARMS,
@@ -50,6 +51,13 @@ from data.kantorowicz2026.stimulus import (
     LAUNDRY_ATTRIBUTE_SPECS,
     LAUNDRY_CHOICE_OPTIONS,
 )
+from data.kreps2021 import load_kreps2021_df
+from data.kreps2021.stimulus import (
+    ATTR_KEYS as KREPS2021_ATTR_KEYS,
+    ATTR_LEVEL_LISTS as KREPS2021_ATTR_LEVEL_LISTS,
+    PROFILE_ID_TO_TUPLE as KREPS2021_PROFILE_ID_TO_TUPLE,
+    VAX_BIN_OPTIONS as KREPS2021_VAX_BIN_OPTIONS,
+)
 from data.Kriner2026 import (
     AMCE_TERMS as KRINER_AMCE_TERMS,
     load_kriner2026_df,
@@ -58,6 +66,7 @@ from data.Kriner2026 import (
 from data.Kriner2026.stimulus import CHOICE_OPTIONS as KRINER_CHOICE_OPTIONS
 from data.magistro2025 import load_magistro2025_df
 from data.magistro2025.stimulus import SUPPORT_OPTIONS as MAGISTRO_SUPPORT_OPTIONS
+from data.nutrition.grummon2023.stimulus import ARM_NAMES as GRUMMON2023_ARM_NAMES
 from data.persona_spec import load_persona_spec
 from data.wu2025 import load_wu2025_df
 from data.wu2025.stimulus import (
@@ -1442,16 +1451,517 @@ FORSYTHE2023 = Study(
 
 
 # ==============================================================================
+# 9. Kreps et al. (2021, npj Vaccines) — COVID-19 vaccine single-profile conjoint (held-out test)
+# ==============================================================================
+
+_KREPS2021_NAME = "kreps2021"
+_KREPS2021_TASK_VAR = "vax_bin"
+_KREPS2021_EXPECTED_CODES = [code for code, _ in KREPS2021_VAX_BIN_OPTIONS]
+_KREPS2021_EXPECTED_OPTIONS = [text for _, text in KREPS2021_VAX_BIN_OPTIONS]
+_KREPS2021_QID_PREFIX = f"{_KREPS2021_NAME}:{_KREPS2021_TASK_VAR}:"
+
+# Canonical 5-attribute AMCE coding matching Kreps et al. (2021) Table 2 (11 slopes)
+_KREPS2021_RAW_ATTR_SPECS: list[tuple[str, str, str, list[tuple[int, str]]]] = [
+    ("efficacy", "Efficacy", "50%", [(1, "70%"), (2, "90%")]),
+    ("side_effects", "Mild side effects", "1 in 10", [(1, "1 in 4"), (2, "1 in 2")]),
+    ("fda", "FDA", "Full approval", [(1, "EUA")]),
+    ("manufacturer", "Manufacturer", "Pfizer", [(1, "Moderna"), (2, "AstraZeneca"), (3, "Johnson & Johnson")]),
+    ("cost", "Cost/Incentive", "Free", [(1, "$20 co-pay"), (2, "$10 incentive"), (3, "$100 incentive")]),
+]
+if [key for key, _, _, _ in _KREPS2021_RAW_ATTR_SPECS] != list(KREPS2021_ATTR_KEYS):
+    raise AssertionError(f"Kreps 2021 attribute order mismatch vs stimulus.py: {KREPS2021_ATTR_KEYS}")
+
+_KREPS2021_TARGET_COLUMNS = [
+    f"{attr_name}: {lvl_label} vs {ref_label}"
+    for _, attr_name, ref_label, non_refs in _KREPS2021_RAW_ATTR_SPECS
+    for _, lvl_label in non_refs
+]
+_KREPS2021_DESIGN_COLUMNS = ["Intercept", *_KREPS2021_TARGET_COLUMNS]
+_KREPS2021_ATTR_SPECS: dict[str, dict[str, AttributeSpec]] = {
+    _KREPS2021_NAME: {
+        attr_name: AttributeSpec(
+            ref_label=f"{attr_name}: {ref_label}",
+            non_ref_levels=tuple(
+                (f"{attr_name}: {lvl_label} vs {ref_label}", f"{attr_name}: {lvl_label}")
+                for _, lvl_label in non_refs
+            ),
+        )
+        for _, attr_name, ref_label, non_refs in _KREPS2021_RAW_ATTR_SPECS
+    }
+}
+
+
+def _kreps2021_parse_profile_tuple(qid: str, question: str, context: str) -> tuple[int, ...]:
+    if not qid.startswith(_KREPS2021_QID_PREFIX):
+        raise ValueError(f"{context}: unexpected kreps2021 qid {qid!r}")
+    profile_id = qid[len(_KREPS2021_QID_PREFIX) :]
+    if profile_id not in KREPS2021_PROFILE_ID_TO_TUPLE:
+        raise ValueError(f"{context}: unknown kreps2021 profile_id {profile_id!r}")
+    level_tuple = KREPS2021_PROFILE_ID_TO_TUPLE[profile_id]
+    # Verify every coded attribute level appears verbatim in the rendered vignette text
+    for attr_key, level_idx in zip(KREPS2021_ATTR_KEYS, level_tuple, strict=True):
+        expected_text = KREPS2021_ATTR_LEVEL_LISTS[attr_key][level_idx]
+        if expected_text not in question:
+            raise ValueError(
+                f"{context}: profile {profile_id} expects {attr_key}={expected_text!r} in question text"
+            )
+    return level_tuple
+
+
+def _kreps2021_design_row(level_tuple: tuple[int, ...]) -> list[float]:
+    row = [1.0]
+    for level_idx, (_, _, _, non_refs) in zip(level_tuple, _KREPS2021_RAW_ATTR_SPECS, strict=True):
+        for target_idx, _ in non_refs:
+            row.append(float(level_idx == target_idx))
+    return row
+
+
+def _kreps2021_load_choice_df() -> pd.DataFrame:
+    df = load_kreps2021_df()
+    choice_df = df[df["v"] == _KREPS2021_TASK_VAR].reset_index(drop=True)
+    if choice_df.empty:
+        raise ValueError(f"No {_KREPS2021_TASK_VAR!r} rows found in kreps2021")
+    return choice_df
+
+
+def _kreps2021_beta_part(r_df: pd.DataFrame) -> RespondentBetaPart:
+    num_options: list[int] = []
+    y_values: list[float] = []
+    outcome_rows: list[OutcomeRow] = []
+    for task_idx, row in enumerate(r_df.itertuples(index=False)):
+        context = f"{row.CASEID} {_KREPS2021_TASK_VAR} task {task_idx}"
+        if list(row.option_codes) != _KREPS2021_EXPECTED_CODES:
+            raise ValueError(f"{context}: expected option_codes {_KREPS2021_EXPECTED_CODES}, got {row.option_codes}")
+        if list(row.option_texts) != _KREPS2021_EXPECTED_OPTIONS:
+            raise ValueError(f"{context}: expected option_texts {_KREPS2021_EXPECTED_OPTIONS}, got {row.option_texts}")
+        one_hot = check_one_hot(row.one_hot, 2, context)
+        level_tuple = _kreps2021_parse_profile_tuple(str(row.qid), str(row.question), context)
+        first_option = len(y_values)
+        # Option 0 is "I would choose to get this vaccine" (y = 1 if accepted, 0 if rejected)
+        outcome_rows.append(
+            OutcomeRow(
+                group=_KREPS2021_NAME,
+                x=_kreps2021_design_row(level_tuple),
+                option_idx=[first_option],
+                weights=[1.0],
+            )
+        )
+        num_options.append(2)
+        y_values.extend(one_hot)
+    return RespondentBetaPart(
+        num_options=num_options, y_flat=torch.tensor(y_values, dtype=torch.float64), outcome_rows=outcome_rows
+    )
+
+
+def _kreps2021_regression_rows(choice_df: pd.DataFrame) -> pd.DataFrame:
+    return regression_rows_from_parts(choice_df, _kreps2021_beta_part, {_KREPS2021_NAME: _KREPS2021_DESIGN_COLUMNS})
+
+
+def _kreps2021_regression_specs(rows: pd.DataFrame) -> dict[str, RegressionSpec]:
+    return {
+        _KREPS2021_NAME: RegressionSpec(
+            name=_KREPS2021_NAME,
+            design_columns=_KREPS2021_DESIGN_COLUMNS,
+            target_columns=_KREPS2021_TARGET_COLUMNS,
+            target_labels=list(_KREPS2021_TARGET_COLUMNS),
+            sigma=outcome_sigma(rows.loc[rows["group"] == _KREPS2021_NAME, "y"].to_numpy()),
+            cov_type="cluster",
+        )
+    }
+
+
+KREPS2021 = Study(
+    name=_KREPS2021_NAME,
+    role="test",
+    load_choice_df=_kreps2021_load_choice_df,
+    respondent_beta_part=_kreps2021_beta_part,
+    regression_rows=_kreps2021_regression_rows,
+    regression_specs=_kreps2021_regression_specs,
+    attribute_specs=_KREPS2021_ATTR_SPECS,
+)
+
+
+# ==============================================================================
+# 10. Grummon et al. (2023) — Vending-machine nutrition labels RCT (held-out test)
+# ==============================================================================
+
+_GRUMMON2023_NAME = "grummon2023"
+_GRUMMON2023_CONTROL_ARM = "Calorie"
+_GRUMMON2023_TREAT_ARMS = ("Green", "TrafficLight", "PhysicalActivity", "Warning")
+if list(GRUMMON2023_ARM_NAMES.values()) != [_GRUMMON2023_CONTROL_ARM, *_GRUMMON2023_TREAT_ARMS]:
+    raise AssertionError(f"Unexpected Grummon 2023 arm order: {list(GRUMMON2023_ARM_NAMES.values())}")
+
+_GRUMMON2023_TASKS = {
+    "bev_choice": f"{_GRUMMON2023_NAME}/bev",
+    "snack_choice": f"{_GRUMMON2023_NAME}/snack",
+}
+_GRUMMON2023_TASK_LABELS = {
+    f"{_GRUMMON2023_NAME}/bev": "Beverage",
+    f"{_GRUMMON2023_NAME}/snack": "Snack",
+}
+_GRUMMON2023_EXPECTED_OPTION_CODES = list(range(1, 17))
+_GRUMMON2023_PRINTED_KCAL_RE = re.compile(r"\[(\d+) CALORIES PER SERVING \(white calorie label\)\]")
+_GRUMMON2023_TARGET_COLUMNS = [f"{arm} vs {_GRUMMON2023_CONTROL_ARM}" for arm in _GRUMMON2023_TREAT_ARMS]
+_GRUMMON2023_DESIGN_COLUMNS = ["Intercept", *_GRUMMON2023_TARGET_COLUMNS]
+_GRUMMON2023_ATTR_SPECS: dict[str, dict[str, AttributeSpec]] = {
+    group: {
+        "Label": AttributeSpec(
+            ref_label=f"{prefix} kcal | {_GRUMMON2023_CONTROL_ARM}",
+            non_ref_levels=tuple(
+                (f"{prefix} kcal | {arm} vs {_GRUMMON2023_CONTROL_ARM}", f"{prefix} kcal | {arm}")
+                for arm in _GRUMMON2023_TREAT_ARMS
+            ),
+        )
+    }
+    for group, prefix in _GRUMMON2023_TASK_LABELS.items()
+}
+
+
+def _grummon2023_design_row(arm: str) -> list[float]:
+    if arm not in (_GRUMMON2023_CONTROL_ARM, *_GRUMMON2023_TREAT_ARMS):
+        raise ValueError(f"Unexpected Grummon 2023 arm {arm!r}")
+    return [1.0, *(float(arm == treat_arm) for treat_arm in _GRUMMON2023_TREAT_ARMS)]
+
+
+def _grummon2023_printed_kcal(option_descriptions: Sequence[str], context: str) -> list[float]:
+    """Parse the printed calorie value from each of the 16 vending products' white calorie labels."""
+    if len(option_descriptions) != 16:
+        raise ValueError(f"{context}: expected 16 option descriptions, got {len(option_descriptions)}")
+    kcal_values: list[float] = []
+    for description in option_descriptions:
+        matches = _GRUMMON2023_PRINTED_KCAL_RE.findall(str(description))
+        if len(matches) != 1:
+            raise ValueError(f"{context}: expected one calorie label, found {len(matches)} in {description!r}")
+        kcal_values.append(float(matches[0]))
+    return kcal_values
+
+
+def _grummon2023_load_choice_df() -> pd.DataFrame:
+    df = load_grummon2023_df()
+    task_rows = df[df["v"].isin(list(_GRUMMON2023_TASKS))].copy()
+    if task_rows.empty:
+        raise ValueError(f"No {list(_GRUMMON2023_TASKS)} rows found in grummon2023")
+
+    # Keep respondents who answered both vending tasks (7,943 of 7,945; 2 have no beverage choice)
+    tasks_per_case = task_rows.groupby("CASEID")["v"].nunique()
+    complete_caseids = tasks_per_case[tasks_per_case == len(_GRUMMON2023_TASKS)].index
+    task_rows = task_rows[task_rows["CASEID"].isin(complete_caseids)].copy()
+
+    option_kcal: list[list[float]] = []
+    for row in task_rows.itertuples(index=False):
+        context = f"{row.CASEID} {row.v}"
+        if list(row.option_codes) != _GRUMMON2023_EXPECTED_OPTION_CODES:
+            raise ValueError(
+                f"{context}: option_codes {list(row.option_codes)} != {_GRUMMON2023_EXPECTED_OPTION_CODES}"
+            )
+        option_kcal.append(_grummon2023_printed_kcal(list(row.option_descriptions), context))
+    task_rows["option_kcal"] = option_kcal
+
+    # Deterministic respondent order (numeric CASEID) and task order (bev_choice then snack_choice)
+    task_order_list = list(_GRUMMON2023_TASKS)
+    task_rows["case_number"] = [int(str(case_id).rsplit("_", 1)[-1]) for case_id in task_rows["CASEID"]]
+    task_rows["task_order"] = [task_order_list.index(str(task_v)) for task_v in task_rows["v"]]
+    task_rows = task_rows.sort_values(["case_number", "task_order"]).drop(columns=["case_number", "task_order"])
+    return task_rows.reset_index(drop=True)
+
+
+def _grummon2023_beta_part(r_df: pd.DataFrame) -> RespondentBetaPart:
+    expected_task_order = [task for task in _GRUMMON2023_TASKS if task in set(r_df["v"])]
+    if list(r_df["v"]) != expected_task_order or not expected_task_order:
+        raise ValueError(
+            f"{r_df['CASEID'].iloc[0]}: expected tasks in order {list(_GRUMMON2023_TASKS)}, got {list(r_df['v'])}"
+        )
+    if r_df["arm"].nunique() != 1:
+        raise ValueError(f"{r_df['CASEID'].iloc[0]}: arm differs between tasks")
+    x_row = _grummon2023_design_row(str(r_df["arm"].iloc[0]))
+    num_options: list[int] = []
+    y_values: list[float] = []
+    outcome_rows: list[OutcomeRow] = []
+    for row in r_df.itertuples(index=False):
+        one_hot = check_one_hot([float(v) for v in row.one_hot], 16, f"{row.CASEID} {row.v}")
+        first_option = len(y_values)
+        # Expected calories of the chosen product = sum_k p_k * printed_kcal_k
+        outcome_rows.append(
+            OutcomeRow(
+                group=_GRUMMON2023_TASKS[str(row.v)],
+                x=x_row,
+                option_idx=list(range(first_option, first_option + 16)),
+                weights=list(row.option_kcal),
+            )
+        )
+        num_options.append(16)
+        y_values.extend(one_hot)
+    return RespondentBetaPart(
+        num_options=num_options, y_flat=torch.tensor(y_values, dtype=torch.float64), outcome_rows=outcome_rows
+    )
+
+
+def _grummon2023_regression_rows(choice_df: pd.DataFrame) -> pd.DataFrame:
+    design_columns_by_group = {group: _GRUMMON2023_DESIGN_COLUMNS for group in _GRUMMON2023_TASKS.values()}
+    return regression_rows_from_parts(choice_df, _grummon2023_beta_part, design_columns_by_group)
+
+
+def _grummon2023_regression_specs(rows: pd.DataFrame) -> dict[str, RegressionSpec]:
+    present = set(rows["group"])
+    specs: dict[str, RegressionSpec] = {}
+    for group in _GRUMMON2023_TASKS.values():
+        if group not in present:
+            continue
+        specs[group] = RegressionSpec(
+            name=group,
+            design_columns=_GRUMMON2023_DESIGN_COLUMNS,
+            target_columns=_GRUMMON2023_TARGET_COLUMNS,
+            target_labels=[f"{_GRUMMON2023_TASK_LABELS[group]} kcal | {col}" for col in _GRUMMON2023_TARGET_COLUMNS],
+            sigma=outcome_sigma(rows.loc[rows["group"] == group, "y"].to_numpy()),
+            cov_type="HC1",
+        )
+    return specs
+
+
+GRUMMON2023 = Study(
+    name=_GRUMMON2023_NAME,
+    role="test",
+    load_choice_df=_grummon2023_load_choice_df,
+    respondent_beta_part=_grummon2023_beta_part,
+    regression_rows=_grummon2023_regression_rows,
+    regression_specs=_grummon2023_regression_specs,
+    attribute_specs=_GRUMMON2023_ATTR_SPECS,
+)
+
+
+# ==============================================================================
+# 11. Grummon et al. (2023) — Vending-machine nutrition labels RCT, label-choice DV (held-out test)
+# ==============================================================================
+
+_GRUMMON2023_LABELS_NAME = "grummon2023_labels"
+_GRUMMON2023_LABELS_NUM_PRODUCTS = 16
+_GRUMMON2023_LABELS_TASKS = {
+    "bev_choice": f"{_GRUMMON2023_LABELS_NAME}/bev",
+    "snack_choice": f"{_GRUMMON2023_LABELS_NAME}/snack",
+}
+_GRUMMON2023_LABELS_TASK_LABELS = {
+    f"{_GRUMMON2023_LABELS_NAME}/bev": "Beverage",
+    f"{_GRUMMON2023_LABELS_NAME}/snack": "Snack",
+}
+_GRUMMON2023_CALORIE_LABEL_RE = re.compile(r"^\d+ CALORIES PER SERVING \(white calorie label\)$")
+_GRUMMON2023_GREEN_OFTEN = "CHOOSE OFTEN (green label, smiling face)"
+_GRUMMON2023_TRAFFIC_LIGHT_LABELS = (
+    "CHOOSE RARELY (red label, frowning face)",
+    "CHOOSE SOMETIMES (yellow label, neutral face)",
+    "CHOOSE OFTEN (green label, smiling face)",
+)
+_GRUMMON2023_MINUTES_LABEL_RE = re.compile(r"^(\d+) MINUTES \(orange label, walking person icon\)$")
+_GRUMMON2023_OCTAGON_LABEL_RE = re.compile(r"^HIGH IN [A-Z ]+ \(black octagon\)$")
+
+_GRUMMON2023_LABELS_PRODUCT_COLUMNS = [f"product {k}" for k in range(2, _GRUMMON2023_LABELS_NUM_PRODUCTS + 1)]
+_GRUMMON2023_LABELS_ARM_COLUMNS = [f"arm: {arm}" for arm in _GRUMMON2023_TREAT_ARMS]
+_GRUMMON2023_LABELS_TARGET_COLUMNS = [
+    "Green: CHOOSE OFTEN",
+    "TrafficLight: CHOOSE OFTEN",
+    "TrafficLight: CHOOSE SOMETIMES",
+    "PhysicalActivity: minutes / 100",
+    "Warning: octagons",
+]
+_GRUMMON2023_LABELS_DESIGN_COLUMNS = [
+    "Intercept",
+    *_GRUMMON2023_LABELS_PRODUCT_COLUMNS,
+    *_GRUMMON2023_LABELS_ARM_COLUMNS,
+    *_GRUMMON2023_LABELS_TARGET_COLUMNS,
+]
+_GRUMMON2023_LABELS_ATTR_SPECS: dict[str, dict[str, AttributeSpec]] = {
+    group: {
+        "Green": AttributeSpec(
+            ref_label=f"{prefix} choice | Green: None",
+            non_ref_levels=((f"{prefix} choice | Green: CHOOSE OFTEN", f"{prefix} choice | Green: CHOOSE OFTEN"),),
+        ),
+        "TrafficLight": AttributeSpec(
+            ref_label=f"{prefix} choice | TrafficLight: CHOOSE RARELY",
+            non_ref_levels=(
+                (f"{prefix} choice | TrafficLight: CHOOSE OFTEN", f"{prefix} choice | TrafficLight: CHOOSE OFTEN"),
+                (
+                    f"{prefix} choice | TrafficLight: CHOOSE SOMETIMES",
+                    f"{prefix} choice | TrafficLight: CHOOSE SOMETIMES",
+                ),
+            ),
+        ),
+        "PhysicalActivity": AttributeSpec(
+            ref_label=f"{prefix} choice | PhysicalActivity: 0 min",
+            non_ref_levels=(
+                (f"{prefix} choice | PhysicalActivity: minutes / 100", f"{prefix} choice | PhysicalActivity: +100 min"),
+            ),
+        ),
+        "Warning": AttributeSpec(
+            ref_label=f"{prefix} choice | Warning: 0 octagons",
+            non_ref_levels=((f"{prefix} choice | Warning: octagons", f"{prefix} choice | Warning: +1 octagon"),),
+        ),
+    }
+    for group, prefix in _GRUMMON2023_LABELS_TASK_LABELS.items()
+}
+
+
+def _grummon2023_printed_non_calorie_labels(description: str, context: str) -> list[str]:
+    """Extract all bracketed front-of-package labels other than the mandatory white calorie label."""
+    labels = re.findall(r"\[([^\]]+)\]", str(description))
+    calorie_labels = [label for label in labels if _GRUMMON2023_CALORIE_LABEL_RE.match(label)]
+    if len(calorie_labels) != 1:
+        raise ValueError(f"{context}: expected one calorie label, found {len(calorie_labels)} in {description!r}")
+    return [label for label in labels if not _GRUMMON2023_CALORIE_LABEL_RE.match(label)]
+
+
+def _grummon2023_label_values(arm: str, description: str, context: str) -> list[float]:
+    """Map one product's printed labels in `arm` to the 5 target label regressors."""
+    labels = _grummon2023_printed_non_calorie_labels(description, context)
+    green_often = 0.0
+    traffic_often = 0.0
+    traffic_sometimes = 0.0
+    minutes_per_100 = 0.0
+    octagons = 0.0
+    if arm == _GRUMMON2023_CONTROL_ARM:
+        if labels:
+            raise ValueError(f"{context}: control arm shows only the calorie label, got {labels}")
+    elif arm == "Green":
+        if labels not in ([], [_GRUMMON2023_GREEN_OFTEN]):
+            raise ValueError(f"{context}: Green arm label must be none or {_GRUMMON2023_GREEN_OFTEN!r}, got {labels}")
+        green_often = float(labels == [_GRUMMON2023_GREEN_OFTEN])
+    elif arm == "TrafficLight":
+        if len(labels) != 1 or labels[0] not in _GRUMMON2023_TRAFFIC_LIGHT_LABELS:
+            raise ValueError(
+                f"{context}: TrafficLight arm needs one of {_GRUMMON2023_TRAFFIC_LIGHT_LABELS}, got {labels}"
+            )
+        traffic_sometimes = float(labels[0] == _GRUMMON2023_TRAFFIC_LIGHT_LABELS[1])
+        traffic_often = float(labels[0] == _GRUMMON2023_TRAFFIC_LIGHT_LABELS[2])
+    elif arm == "PhysicalActivity":
+        match = _GRUMMON2023_MINUTES_LABEL_RE.match(labels[0]) if len(labels) == 1 else None
+        if match is None:
+            raise ValueError(f"{context}: PhysicalActivity arm needs one walking-minutes label, got {labels}")
+        minutes_per_100 = float(match.group(1)) / 100.0
+    elif arm == "Warning":
+        for label in labels:
+            if not _GRUMMON2023_OCTAGON_LABEL_RE.match(label):
+                raise ValueError(f"{context}: Warning arm shows only octagons, got {label!r}")
+        octagons = float(len(labels))
+    else:
+        raise ValueError(f"{context}: unexpected Grummon 2023 arm {arm!r}")
+    return [green_often, traffic_often, traffic_sometimes, minutes_per_100, octagons]
+
+
+def _grummon2023_labels_design_row(product_index: int, arm: str, description: str, context: str) -> list[float]:
+    row = [1.0]
+    for k in range(2, _GRUMMON2023_LABELS_NUM_PRODUCTS + 1):
+        row.append(float(product_index + 1 == k))
+    for treat_arm in _GRUMMON2023_TREAT_ARMS:
+        row.append(float(arm == treat_arm))
+    row.extend(_grummon2023_label_values(arm, description, context))
+    return row
+
+
+def _grummon2023_labels_beta_part(r_df: pd.DataFrame) -> RespondentBetaPart:
+    expected_task_order = [task for task in _GRUMMON2023_LABELS_TASKS if task in set(r_df["v"])]
+    if list(r_df["v"]) != expected_task_order or not expected_task_order:
+        raise ValueError(
+            f"{r_df['CASEID'].iloc[0]}: expected tasks in order {list(_GRUMMON2023_LABELS_TASKS)}, got {list(r_df['v'])}"
+        )
+    if r_df["arm"].nunique() != 1:
+        raise ValueError(f"{r_df['CASEID'].iloc[0]}: arm differs between tasks")
+    arm = str(r_df["arm"].iloc[0])
+    num_options: list[int] = []
+    y_values: list[float] = []
+    outcome_rows: list[OutcomeRow] = []
+    for row in r_df.itertuples(index=False):
+        context = f"{row.CASEID} {row.v}"
+        one_hot = check_one_hot([float(v) for v in row.one_hot], _GRUMMON2023_LABELS_NUM_PRODUCTS, context)
+        if len(row.option_descriptions) != _GRUMMON2023_LABELS_NUM_PRODUCTS:
+            raise ValueError(
+                f"{context}: expected {_GRUMMON2023_LABELS_NUM_PRODUCTS} products, got {len(row.option_descriptions)}"
+            )
+        first_option = len(y_values)
+        # Each of the 16 displayed products is one 0/1 choice observation (model: its choice probability)
+        for product_index, description in enumerate(row.option_descriptions):
+            outcome_rows.append(
+                OutcomeRow(
+                    group=_GRUMMON2023_LABELS_TASKS[str(row.v)],
+                    x=_grummon2023_labels_design_row(
+                        product_index, arm, str(description), f"{context} product {product_index + 1}"
+                    ),
+                    option_idx=[first_option + product_index],
+                    weights=[1.0],
+                )
+            )
+        num_options.append(_GRUMMON2023_LABELS_NUM_PRODUCTS)
+        y_values.extend(one_hot)
+    return RespondentBetaPart(
+        num_options=num_options, y_flat=torch.tensor(y_values, dtype=torch.float64), outcome_rows=outcome_rows
+    )
+
+
+def _grummon2023_labels_regression_rows(choice_df: pd.DataFrame) -> pd.DataFrame:
+    design_columns_by_group = {
+        group: _GRUMMON2023_LABELS_DESIGN_COLUMNS for group in _GRUMMON2023_LABELS_TASKS.values()
+    }
+    return regression_rows_from_parts(choice_df, _grummon2023_labels_beta_part, design_columns_by_group)
+
+
+def _grummon2023_labels_regression_specs(rows: pd.DataFrame) -> dict[str, RegressionSpec]:
+    present = set(rows["group"])
+    specs: dict[str, RegressionSpec] = {}
+    for group in _GRUMMON2023_LABELS_TASKS.values():
+        if group not in present:
+            continue
+        specs[group] = RegressionSpec(
+            name=group,
+            design_columns=_GRUMMON2023_LABELS_DESIGN_COLUMNS,
+            target_columns=_GRUMMON2023_LABELS_TARGET_COLUMNS,
+            target_labels=[
+                f"{_GRUMMON2023_LABELS_TASK_LABELS[group]} choice | {col}"
+                for col in _GRUMMON2023_LABELS_TARGET_COLUMNS
+            ],
+            sigma=outcome_sigma(rows.loc[rows["group"] == group, "y"].to_numpy()),
+            cov_type="cluster",
+        )
+    return specs
+
+
+GRUMMON2023_LABELS = Study(
+    name=_GRUMMON2023_LABELS_NAME,
+    role="test",
+    load_choice_df=_grummon2023_load_choice_df,
+    respondent_beta_part=_grummon2023_labels_beta_part,
+    regression_rows=_grummon2023_labels_regression_rows,
+    regression_specs=_grummon2023_labels_regression_specs,
+    attribute_specs=_GRUMMON2023_LABELS_ATTR_SPECS,
+)
+
+
+# ==============================================================================
 # Study Registry
 # ==============================================================================
 
 STUDIES: dict[str, Study] = {
     s.name: s
-    for s in (WU2025, BERKE2023, KRINER2026, GRUMMON2025, COVID, KANTOROWICZ2026, MAGISTRO2025, FORSYTHE2023)
+    for s in (
+        WU2025,
+        BERKE2023,
+        KRINER2026,
+        GRUMMON2025,
+        COVID,
+        KANTOROWICZ2026,
+        MAGISTRO2025,
+        FORSYTHE2023,
+        KREPS2021,
+        GRUMMON2023,
+        GRUMMON2023_LABELS,
+    )
 }
 TRAIN_STUDY_NAMES: tuple[str, ...] = ("wu2025", "berke2023")
 VAL_STUDY_NAMES: tuple[str, ...] = ("kriner2026", "forsythe2023")
 TEST_STUDY_NAMES: tuple[str, ...] = ("grummon2025", "kantorowicz2026", "magistro2025", "covid")
+EXTRA_TEST_STUDY_NAMES: tuple[str, ...] = (
+    "kreps2021", 
+    # "grummon2023", 
+    "grummon2023_labels",
+    )
+ALL_TEST_STUDY_NAMES: tuple[str, ...] = (*TEST_STUDY_NAMES, *EXTRA_TEST_STUDY_NAMES)
+ALL_EVAL_STUDY_NAMES: tuple[str, ...] = (*VAL_STUDY_NAMES, *ALL_TEST_STUDY_NAMES)
 
 
 def get_study(name: str) -> Study:

@@ -365,6 +365,155 @@ def normalized_partworths_df(
     return normalized_df
 
 
+def centered_partworths_df(
+    betas_df: pd.DataFrame,
+    reg_specs: Mapping[str, Mapping[str, AttributeSpec]],
+    *,
+    sigmas: Mapping[str, float] | None = None,
+    dataset_label: str = "dataset",
+) -> pd.DataFrame:
+    """Compute zero-centered raw part-worths (and optional Cohen's-d standardized part-worths) per level.
+
+    Restores each attribute's omitted reference level at `0.0` and subtracts the attribute mean without dividing out
+    the model's overall scale. When `sigmas` (mapping `regression_name -> human outcome SD`) is provided, also computes
+    Cohen's-d-scaled part-worths `u_zc / sigma_y` so datasets with heterogeneous DV units (e.g., calories, Likert
+    ratings, binary choices) share a common dimensionless scale while preserving effect-size magnitude.
+    """
+    for required_col in ("human_pop_beta", "model_pop_beta"):
+        if required_col not in betas_df.columns:
+            raise KeyError(f"{dataset_label}: required column {required_col!r} missing from betas_df")
+
+    expected_terms = [
+        raw_term
+        for attributes_in_reg in reg_specs.values()
+        for attribute_spec in attributes_in_reg.values()
+        for raw_term, _ in attribute_spec.non_ref_levels
+    ]
+    actual_terms = list(betas_df.index)
+    if len(actual_terms) != len(expected_terms) or set(actual_terms) != set(expected_terms):
+        missing_terms = sorted(set(expected_terms) - set(actual_terms))
+        extra_terms = sorted(set(actual_terms) - set(expected_terms))
+        raise ValueError(
+            f"{dataset_label}: betas_df term mismatch (missing={missing_terms}, extra={extra_terms})"
+        )
+
+    records: list[dict[str, object]] = []
+    for regression_name, attribute_map in reg_specs.items():
+        if "model" in betas_df.columns:
+            regression_terms = [
+                raw_term
+                for attribute_spec in attribute_map.values()
+                for raw_term, _ in attribute_spec.non_ref_levels
+            ]
+            observed_models = set(betas_df.loc[regression_terms, "model"].astype(str))
+            if observed_models != {regression_name}:
+                raise ValueError(
+                    f"{dataset_label}/{regression_name}: expected model label {regression_name!r}, got {observed_models}"
+                )
+
+        sigma_value: float | None = None
+        if sigmas is not None:
+            if regression_name not in sigmas:
+                raise KeyError(
+                    f"{dataset_label}: regression {regression_name!r} missing from sigmas {sorted(sigmas)}"
+                )
+            sigma_value = float(sigmas[regression_name])
+            if not np.isfinite(sigma_value) or sigma_value <= 0.0:
+                raise ValueError(
+                    f"{dataset_label}/{regression_name}: outcome sigma must be finite and positive, got {sigma_value}"
+                )
+
+        for attribute_name, attribute_spec in attribute_map.items():
+            human_raw = np.array(
+                [0.0] + [float(betas_df.loc[raw_term, "human_pop_beta"]) for raw_term, _ in attribute_spec.non_ref_levels],
+                dtype=np.float64,
+            )
+            model_raw = np.array(
+                [0.0] + [float(betas_df.loc[raw_term, "model_pop_beta"]) for raw_term, _ in attribute_spec.non_ref_levels],
+                dtype=np.float64,
+            )
+            if not np.all(np.isfinite(human_raw)) or not np.all(np.isfinite(model_raw)):
+                raise ValueError(
+                    f"{dataset_label}/{regression_name}/{attribute_name}: non-finite raw betas encountered"
+                )
+
+            # Subtract attribute mean so values are strictly invariant to which category was omitted in OLS
+            human_centered = human_raw - human_raw.mean()
+            model_centered = model_raw - model_raw.mean()
+            level_labels = [
+                attribute_spec.ref_label,
+                *(display_label for _, display_label in attribute_spec.non_ref_levels),
+            ]
+            for level_idx, display_label in enumerate(level_labels):
+                human_zc = float(human_centered[level_idx])
+                model_zc = float(model_centered[level_idx])
+                row: dict[str, object] = {
+                    "term": display_label,
+                    "model": regression_name,
+                    "attribute": attribute_name,
+                    "is_reference": level_idx == 0,
+                    "human_zc": human_zc,
+                    "model_zc": model_zc,
+                    "diff_zc": model_zc - human_zc,
+                    "abs_diff_zc": abs(model_zc - human_zc),
+                }
+                if sigma_value is not None:
+                    human_d = human_zc / sigma_value
+                    model_d = model_zc / sigma_value
+                    row["sigma"] = sigma_value
+                    row["human_cohen_d"] = human_d
+                    row["model_cohen_d"] = model_d
+                    row["diff_cohen_d"] = model_d - human_d
+                    row["abs_diff_cohen_d"] = abs(model_d - human_d)
+                records.append(row)
+
+    centered_df = pd.DataFrame.from_records(records).set_index("term")
+    if not centered_df.index.is_unique:
+        raise ValueError(f"{dataset_label}: duplicate centered level labels in {list(centered_df.index)}")
+    return centered_df
+
+
+def compute_centered_ols_metrics(
+    betas_df: pd.DataFrame,
+    reg_specs: Mapping[str, Mapping[str, AttributeSpec]],
+    *,
+    sigmas: Mapping[str, float],
+    dataset_label: str = "dataset",
+) -> dict[str, float]:
+    """Compute magnitude-preserving centered OLS MSEs (`zc_raw_mse`, `zc_cohen_d_mse`) and `range_ratio`.
+
+    - `zc_raw_mse`: MSE across zero-centered part-worths in original outcome units.
+    - `zc_cohen_d_mse`: MSE across zero-centered part-worths divided per regression by human outcome SD `sigma_y`.
+    - `range_ratio`: mean over regressions of `(model mean attribute range) / (human mean attribute range)`.
+    """
+    centered_df = centered_partworths_df(betas_df, reg_specs, sigmas=sigmas, dataset_label=dataset_label)
+    zc_raw_mse = float(np.mean(np.square(centered_df["diff_zc"].to_numpy(dtype=np.float64))))
+    zc_cohen_d_mse = float(np.mean(np.square(centered_df["diff_cohen_d"].to_numpy(dtype=np.float64))))
+
+    # Measure model-to-human average attribute range ratio per regression to diagnose overconfidence vs. attenuation
+    reg_ratios: list[float] = []
+    for regression_name, reg_frame in centered_df.groupby("model", sort=False):
+        human_ranges: list[float] = []
+        model_ranges: list[float] = []
+        for _, attr_frame in reg_frame.groupby("attribute", sort=False):
+            h_vals = attr_frame["human_zc"].to_numpy(dtype=np.float64)
+            m_vals = attr_frame["model_zc"].to_numpy(dtype=np.float64)
+            human_ranges.append(float(h_vals.max() - h_vals.min()))
+            model_ranges.append(float(m_vals.max() - m_vals.min()))
+        human_mean_range = float(np.mean(human_ranges))
+        if not np.isfinite(human_mean_range) or human_mean_range <= 0.0:
+            raise ValueError(
+                f"{dataset_label}/{regression_name}: non-positive human average attribute range {human_mean_range}"
+            )
+        reg_ratios.append(float(np.mean(model_ranges)) / human_mean_range)
+
+    return {
+        "zc_raw_mse": zc_raw_mse,
+        "zc_cohen_d_mse": zc_cohen_d_mse,
+        "range_ratio": float(np.mean(reg_ratios)),
+    }
+
+
 def partworth_cosine_similarity(pred: np.ndarray, ref: np.ndarray) -> float:
     """Return cosine similarity between synthetic and human normalized part-worth vectors."""
     predicted_vector = np.asarray(pred, dtype=np.float64)

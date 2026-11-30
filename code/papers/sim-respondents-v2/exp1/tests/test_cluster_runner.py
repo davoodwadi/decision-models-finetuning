@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -185,14 +186,35 @@ def test_pull_sh_per_run_decisions_and_both_checkpoints(tmp_path):
     make_run(remote_runs, "grp/conflict_run", "finished", "2026-11-29T16:10:00", 500, best_text="remote_conflict")
     make_run(remote_runs, "grp/remote_ahead", "finished", "2026-11-29T13:00:00", 500, best_text="best500", last_text="last500", test_best=True)
 
+    # Pin identical timestamps on the up-to-date run's checkpoints, so its size+mtime signatures match on both sides
+    for root in (local_runs, remote_runs):
+        for checkpoint_name in ("best.pt", "last.pt"):
+            os.utime(root / "grp/up_to_date/checkpoints" / checkpoint_name, (1_700_000_000, 1_700_000_000))
+
+    def remote_info(rel: str, status: str, created: str, steps: int) -> dict:
+        """What the cluster probe reports for one fake remote run (checkpoint signatures = [mtime, size])."""
+        run_dir = remote_runs / rel
+
+        def signature(path):
+            return [int(path.stat().st_mtime), int(path.stat().st_size)] if path.is_file() else None
+
+        return {
+            "status": status,
+            "created": created,
+            "steps": steps,
+            "best_sig": signature(run_dir / "checkpoints" / "best.pt"),
+            "last_sig": signature(run_dir / "checkpoints" / "last.pt"),
+            "has_test_best": (run_dir / "test_best" / "metrics.csv").is_file(),
+        }
+
     remote_map = {
-        "grp/zero_step_running": {"status": "running", "created": "2026-11-29T16:20:00", "steps": 0, "has_best": False, "has_last": False, "has_test_best": False},
-        "grp/new_run": {"status": "running", "created": "2026-11-29T16:00:00", "steps": 64, "has_best": True, "has_last": True, "has_test_best": False},
-        "grp/empty_stub": {"status": "interrupted", "created": "2026-11-29T15:05:00", "steps": 320, "has_best": True, "has_last": True, "has_test_best": False},
-        "grp/local_ahead": {"status": "interrupted", "created": "2026-11-29T15:00:00", "steps": 128, "has_best": True, "has_last": True, "has_test_best": False},
-        "grp/up_to_date": {"status": "finished", "created": "2026-11-29T12:00:00", "steps": 500, "has_best": True, "has_last": True, "has_test_best": True},
-        "grp/conflict_run": {"status": "finished", "created": "2026-11-29T16:10:00", "steps": 500, "has_best": True, "has_last": True, "has_test_best": True},
-        "grp/remote_ahead": {"status": "finished", "created": "2026-11-29T13:00:00", "steps": 500, "has_best": True, "has_last": True, "has_test_best": True},
+        "grp/zero_step_running": remote_info("grp/zero_step_running", "running", "2026-11-29T16:20:00", 0),
+        "grp/new_run": remote_info("grp/new_run", "running", "2026-11-29T16:00:00", 64),
+        "grp/empty_stub": remote_info("grp/empty_stub", "interrupted", "2026-11-29T15:05:00", 320),
+        "grp/local_ahead": remote_info("grp/local_ahead", "interrupted", "2026-11-29T15:00:00", 128),
+        "grp/up_to_date": remote_info("grp/up_to_date", "finished", "2026-11-29T12:00:00", 500),
+        "grp/conflict_run": remote_info("grp/conflict_run", "finished", "2026-11-29T16:10:00", 500),
+        "grp/remote_ahead": remote_info("grp/remote_ahead", "finished", "2026-11-29T13:00:00", 500),
     }
 
     # Remote and local step-0/items caches: one new remote file, one already local (must not be overwritten), one *.tmp
@@ -245,13 +267,15 @@ exec /usr/bin/rsync "${{args[@]}}"
     assert (local_cache / "step0_kriner2026_shared.pkl").read_text() == "local_version"
     assert not (local_cache / "step0_covid_partial.pkl.123.tmp").exists()
 
-    # Pulled runs have BOTH best.pt and last.pt, and NO *.tmp
+    # By default pulled runs get best.pt but NOT last.pt (resume-only state), and NO *.tmp
     assert (local_runs / "grp/new_run/checkpoints/best.pt").read_text() == "new_best"
-    assert (local_runs / "grp/new_run/checkpoints/last.pt").read_text() == "new_last"
+    assert not (local_runs / "grp/new_run/checkpoints/last.pt").exists()
     assert not (local_runs / "grp/new_run/checkpoints/last.pt.tmp").exists()
-    assert (local_runs / "grp/empty_stub/checkpoints/last.pt").read_text() == "stub_last"
+    assert (local_runs / "grp/empty_stub/checkpoints/best.pt").read_text() == "stub_best"
+    assert not (local_runs / "grp/empty_stub/checkpoints/last.pt").exists()
     assert not (local_runs / "grp/empty_stub/stale.txt").exists()
-    assert (local_runs / "grp/remote_ahead/checkpoints/last.pt").read_text() == "last500"
+    assert (local_runs / "grp/remote_ahead/checkpoints/best.pt").read_text() == "best500"
+    assert (local_runs / "grp/remote_ahead/checkpoints/last.pt").read_text() == "old_step100"
     assert (local_runs / "grp/remote_ahead/test_best/metrics.csv").is_file()
 
     # Skipped & protected runs were untouched
@@ -259,6 +283,27 @@ exec /usr/bin/rsync "${{args[@]}}"
     assert (local_runs / "grp/local_only/checkpoints/best.pt").read_text() == "local_only_best"
     assert (local_runs / "grp/local_ahead/checkpoints/last.pt").read_text() == "local_step200"
     assert (local_runs / "grp/conflict_run/checkpoints/best.pt").read_text() == "local_conflict"
+
+    # --with-last also pulls last.pt; a finished run whose only difference is last.pt is pulled again for it
+    res_with_last = subprocess.run(
+        [str(pull_copy), "rorqual", "--with-last"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={"PATH": f"{fake_bin}:/usr/bin:/bin"},
+    )
+    assert (local_runs / "grp/new_run/checkpoints/last.pt").read_text() == "new_last"
+    assert (local_runs / "grp/remote_ahead/checkpoints/last.pt").read_text() == "last500"
+    assert "grp/remote_ahead: stale/missing local checkpoints" in res_with_last.stdout, res_with_last.stdout
+
+    # --no-checkpoints and --with-last together are refused
+    res_both = subprocess.run(
+        [str(pull_copy), "rorqual", "--no-checkpoints", "--with-last"],
+        capture_output=True,
+        text=True,
+        env={"PATH": f"{fake_bin}:/usr/bin:/bin"},
+    )
+    assert res_both.returncode != 0 and "contradict" in res_both.stderr
 
 
 def test_push_sh_syncs_only_missing_step0_caches_without_touching_remote_files(tmp_path):
