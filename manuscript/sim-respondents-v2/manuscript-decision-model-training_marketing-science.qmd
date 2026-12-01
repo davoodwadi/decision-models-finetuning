@@ -275,30 +275,76 @@ Because $\mathbf{X}^{(g)}$ is fixed and OLS is linear in the outcome vector, $\b
 
 Raw dummy-coded OLS slopes depend on the arbitrary omitted reference level within each attribute [@green1978conjoint; @leeper2020measuring].
 In addition, raw slope magnitudes are not directly comparable across designs whose outcome scales and outcome dispersion differ markedly across ordinal ratings and multi-option choice tasks.
-Suppose regression $g$ contains $A_g$ discrete attributes or treatment factors, where attribute $a \in \{1, \dots, A_g\}$ has $L_{g,a}$ levels and $d_g = \sum_{a=1}^{A_g} (L_{g,a} - 1)$ non-reference OLS slopes.
+Suppose regression $g$ contains $A_g$ discrete attributes or treatment factors, where attribute $a \in \{1, \dots, A_g\}$ has $L_{g,a}$ levels.
 For either the human estimates $\hat{\boldsymbol{\beta}}^{(g)}$ or the synthetic estimates $\bar{\boldsymbol{\beta}}^{(g)}(\theta)$, let $u_{a,1}^{(g)} = 0$ denote the omitted reference level of attribute $a$ and let $u_{a,\ell}^{(g)}$ for $\ell \in \{2, \dots, L_{g,a}\}$ denote the corresponding slope entry in $\hat{\boldsymbol{\beta}}^{(g)}$ or $\bar{\boldsymbol{\beta}}^{(g)}(\theta)$.
-To remove reference-category dependence while placing all designs in common outcome standard-deviation units, we zero-center the $L_{g,a}$ part-worths within each attribute and divide by the marginal human outcome standard deviation $\sigma_{y,g} = \mathrm{SD}(\mathbf{o}^{(g)})$:
+To remove reference-category dependence, we zero-center the $L_{g,a}$ part-worths within each attribute; to place all designs in common outcome standard-deviation units, we divide by the marginal human outcome standard deviation $\sigma_{y,g} = \mathrm{SD}(\mathbf{o}^{(g)})$:
 
 $$
-\tilde{u}_{a,\ell}^{(g)} = \frac{u_{a,\ell}^{(g)} - \bar{u}_a^{(g)}}{\sigma_{y,g}},
+u_{a,\ell}^{(g),\mathrm{zc}} = u_{a,\ell}^{(g)} - \frac{1}{L_{g,a}} \sum_{m=1}^{L_{g,a}} u_{a,m}^{(g)},
 \qquad
-\bar{u}_a^{(g)} = \frac{1}{L_{g,a}} \sum_{\ell=1}^{L_{g,a}} u_{a,\ell}^{(g)}.
+\tilde{u}_{a,\ell}^{(g)} = \frac{u_{a,\ell}^{(g),\mathrm{zc}}}{\sigma_{y,g}}.
 $$ {#eq-std-partworth}
 
 By linearity of OLS, dividing by $\sigma_{y,g}$ in @eq-std-partworth is algebraically identical to running @eq-pop-ols on y-standardized outcomes $\mathbf{o}^{(g)} / \sigma_{y,g}$ and $\bar{\mathbf{o}}^{(g)}(\theta) / \sigma_{y,g}$ before zero-centering within each attribute.
-Crucially, because $\sigma_{y,g}$ depends only on the human outcome distribution and not on $\theta$, y-standardization preserves both relative attribute trade-offs and effect magnitudes on a fixed, $\theta$-independent scale, penalizing over-sharp models with inflated slopes and over-flat models with attenuated slopes alike.
+Because $\sigma_{y,g}$ depends only on the human outcome distribution and not on $\theta$, y-standardization preserves both relative attribute trade-offs and effect magnitudes on a fixed, $\theta$-independent scale.
 
-Within each regression $g$, stacking the $P_g = \sum_{a=1}^{A_g} L_{g,a}$ y-standardized part-worth levels yields the human benchmark vector $\tilde{\boldsymbol{\beta}}^{(g)}$ and the synthetic vector $\tilde{\boldsymbol{\beta}}^{(g)}(\theta)$.
-Across all $G$ regressions, totaling $P = \sum_{g=1}^G P_g$ part-worth levels, we measure econometric recovery via part-worth mean squared error [cf.\; @wang2026large], evaluated on the y-standardized levels:
+Across all $G$ regressions, totaling $P = \sum_{g=1}^G P_g$ part-worth levels with $P_g = \sum_{a=1}^{A_g} L_{g,a}$, stacking the unstandardized zero-centered levels from $\hat{\boldsymbol{\beta}}^{(g)}$ and $\bar{\boldsymbol{\beta}}^{(g)}(\theta)$ yields $\boldsymbol{\beta}_{\mathrm{H}}^{\mathrm{zc}} \in \mathbb{R}^P$ for the full-sample human benchmark and $\boldsymbol{\beta}_{\theta}^{\mathrm{zc}} \in \mathbb{R}^P$ for the synthetic model.
+Stacking the y-standardized levels $\tilde{u}_{a,\ell}^{(g)}$ yields the corresponding standardized vectors $\tilde{\boldsymbol{\beta}}_{\mathrm{H}}$ and $\tilde{\boldsymbol{\beta}}_{\theta}$.
+For any y-standardized part-worth vector $\tilde{\boldsymbol{\beta}} \in \mathbb{R}^P$ (such as $\tilde{\boldsymbol{\beta}}_{\theta}$ in Experiment 1 or the pilot-based estimators in Experiment 2), we measure econometric recovery via part-worth mean squared error [cf.\; @wang2026large]:
 
 $$
-\mathrm{MSE}_{\beta}(\theta) = \frac{1}{P} \sum_{g=1}^G \left\lVert \tilde{\boldsymbol{\beta}}^{(g)}(\theta) - \tilde{\boldsymbol{\beta}}^{(g)} \right\rVert_2^2.
+\mathrm{MSE}_{\beta}(\tilde{\boldsymbol{\beta}}) = \frac{1}{P} \left\lVert \tilde{\boldsymbol{\beta}} - \tilde{\boldsymbol{\beta}}_{\mathrm{H}} \right\rVert_2^2.
 $$ {#eq-eval-mse}
 
 Because differences in overall response sharpness can stretch or compress all slopes together [@swait1993role; @louviere2000stated; @train2009discrete], we also report range-normalized part-worth MSE in the Web Appendix as a scale-invariant complement, defining $\tilde{u}_{a,\ell}^{(g),\mathrm{range}}$ by dividing all zero-centered part-worths in regression $g$ jointly by their mean attribute range, computed separately for human and synthetic estimates [@green1978conjoint].
 Alongside @eq-eval-mse, we report held-out chance-normalized cross-entropy ($\mathrm{nCE}$; @tbl-results-mse), which evaluates choice-probability calibration on a common scale across heterogeneous option counts (@eq-ce-kl).
 
-# Experimental setup {#sec-setup}
+**Combining synthetic part-worths with a human pilot.**
+Experiment 1 evaluates unseen-study transfer without target-study human data ($n = 0$).
+In Experiment 2, a researcher collects a small target-study human pilot $S_n$ of $n$ respondents and combines it with the synthetic part-worths of a choice-trained decision model via post-inference adjustment, holding model weights $\theta$ fixed [cf.\; @angelopoulos2023prediction; @wang2026large; @leng2026reducing].
+In between-subject designs with $H$ treatment arms or experimental cells, the pilot draws $n_h = n / H$ respondents without replacement from each stratum $h \in \{1, \dots, H\}$ of size $N_h$.
+In within-subject designs, $S_n$ is a simple random sample without replacement ($H = 1$, $n_1 = n$, $N_1 = N$).
+Running @eq-pop-ols on the pilot respondents and zero-centering within each attribute yields the pilot part-worth vector $\boldsymbol{\beta}_{S_n}^{\mathrm{zc}} \in \mathbb{R}^P$.
+Because $\sigma_{y,g}$ requires the full sample, pilot-side estimation operates on unstandardized zero-centered part-worths.
+
+Treating the synthetic part-worths $\boldsymbol{\beta}_{\theta}^{\mathrm{zc}}$ of a fixed decision model as a prior, consider any convex combination $\boldsymbol{\beta}^{\mathrm{zc}}(\lambda) = (1 - \lambda)\,\boldsymbol{\beta}_{\theta}^{\mathrm{zc}} + \lambda\,\boldsymbol{\beta}_{S_n}^{\mathrm{zc}}$ with pilot weight $\lambda \in [0, 1]$.
+Because $\theta$ is fixed before $S_n$ is drawn and pilot OLS is consistent and approximately unbiased for $\boldsymbol{\beta}_{\mathrm{H}}^{\mathrm{zc}}$ under random subsampling, the cross term vanishes approximately and the expected squared error decomposes into
+
+$$
+\mathbb{E}_{S_n}\!\left[\frac{1}{P}\left\lVert \boldsymbol{\beta}^{\mathrm{zc}}(\lambda) - \boldsymbol{\beta}_{\mathrm{H}}^{\mathrm{zc}} \right\rVert_2^2\right] \approx (1 - \lambda)^2 B^2(\theta) + \lambda^2 V_n,
+$$ {#eq-eb-risk}
+
+where $B^2(\theta) = \frac{1}{P}\lVert \boldsymbol{\beta}_{\theta}^{\mathrm{zc}} - \boldsymbol{\beta}_{\mathrm{H}}^{\mathrm{zc}} \rVert_2^2$ is the synthetic prior's unstandardized squared bias (Experiment 1's $\mathrm{MSE}_\beta(\tilde{\boldsymbol{\beta}}_\theta)$ before dividing by $\sigma_{y,g}$) and $V_n = \frac{1}{P}\mathbb{E}_{S_n}[\lVert \boldsymbol{\beta}_{S_n}^{\mathrm{zc}} - \boldsymbol{\beta}_{\mathrm{H}}^{\mathrm{zc}} \rVert_2^2]$ is the pilot's expected sampling MSE.
+Minimizing @eq-eb-risk over $\lambda \in [0, 1]$ yields the oracle weight $\lambda^* = B^2(\theta) / (B^2(\theta) + V_n)$ and minimum risk $B^2(\theta) V_n / (B^2(\theta) + V_n)$, a relative reduction of $V_n / (B^2(\theta) + V_n)$ over the pilot alone.
+This risk identity links the two experiments: when pre-inference choice training lowers $B^2(\theta)$, it reduces the optimal pilot weight and enlarges the error reduction at every pilot size $n$.
+
+Because $B^2(\theta)$ and $V_n$ are unknown to the researcher, we estimate both from $S_n$ alone.
+Under the same approximation, $D^2 = \frac{1}{P}\lVert \boldsymbol{\beta}_{S_n}^{\mathrm{zc}} - \boldsymbol{\beta}_{\theta}^{\mathrm{zc}} \rVert_2^2$ satisfies $\mathbb{E}_{S_n}[D^2] \approx B^2(\theta) + V_n$, motivating the positive-part Empirical Bayes estimator [@armstrong2022robust; @rosenman2023combining]:
+
+$$
+\boldsymbol{\beta}_{\mathrm{EB}}^{\mathrm{zc}} = (1 - \hat{\lambda})\,\boldsymbol{\beta}_{\theta}^{\mathrm{zc}} + \hat{\lambda}\,\boldsymbol{\beta}_{S_n}^{\mathrm{zc}},
+\qquad
+\hat{\lambda} = \frac{\max(D^2 - \hat{V}_n,\, 0)}{\max(D^2 - \hat{V}_n,\, 0) + \hat{V}_n}.
+$$ {#eq-eb-shrinkage}
+
+We estimate $V_n$ inside $S_n$ via a finite-population-corrected stratified delete-1 respondent cluster jackknife [cf.\; @mackinnon2023cluster]:
+
+$$
+\hat{V}_n = \sum_{h=1}^{H} \left(1 - \frac{n_h}{N_h}\right)\frac{n_h - 1}{n_h} \sum_{i \in S_h} \frac{1}{P}\left\lVert \boldsymbol{\beta}_{(-h,i)}^{\mathrm{zc}} - \mathbf{m}_{h} \right\rVert_2^2,
+$$ {#eq-eb-jackknife}
+
+where $S_h$ is the pilot subset in stratum $h$ and $\mathbf{m}_{h} = \frac{1}{n_h}\sum_{i \in S_h} \boldsymbol{\beta}_{(-h,i)}^{\mathrm{zc}}$.
+Each jackknife replicate $\boldsymbol{\beta}_{(-h,i)}^{\mathrm{zc}}$ deletes respondent $i \in S_h$ and upweights the remaining $n_h - 1$ pilot respondents in stratum $h$ by $n_h / (n_h - 1)$ before refitting zero-centered OLS, preserving stratum weights in regressions that pool covariates across strata.
+When $D^2 \le \hat{V}_n$, $\hat{\lambda} = 0$ places full weight on the synthetic prior, which has no sampling noise.
+When the pilot is large relative to the prior's bias, $\hat{\lambda}$ approaches one and shifts weight onto the approximately unbiased human pilot.
+
+Post-hoc evaluation places both experiments on a common scale by dividing each regression block of $\boldsymbol{\beta}_{S_n}^{\mathrm{zc}}$ and $\boldsymbol{\beta}_{\mathrm{EB}}^{\mathrm{zc}}$ by $\sigma_{y,g}$ to form $\tilde{\boldsymbol{\beta}}_{S_n}$ and $\tilde{\boldsymbol{\beta}}_{\mathrm{EB}}$, and scoring both against $\tilde{\boldsymbol{\beta}}_{\mathrm{H}}$ via @eq-eval-mse.
+For managerial interpretability, we also express each estimator's expected $\mathrm{MSE}_\beta$ as an effective sample size, defined as the pilot size at which a human pilot alone reaches the same expected $\mathrm{MSE}_\beta$.
+Because $\sigma_{y,g}$ enters only alongside $\tilde{\boldsymbol{\beta}}_{\mathrm{H}}$ at evaluation time, no full-sample information leaks into $\boldsymbol{\beta}_{S_n}^{\mathrm{zc}}$, $\hat{V}_n$, $D^2$, or $\hat{\lambda}$.
+Whenever $\sigma_{y,g}$ is constant across regressions within a dataset, rescaling all part-worths by a common factor cancels in $\hat{\lambda}$, making raw-unit shrinkage exact for @eq-eval-mse.
+When $\sigma_{y,g}$ differs across regressions, raw-unit shrinkage weights regressions differently from @eq-eval-mse.
+
+# Experiment 1 {#sec-setup}
 
 ## Datasets
 
@@ -337,9 +383,9 @@ Choice training updates low-rank backbone adapters (LoRA) jointly with the train
 During training, we evaluate checkpoints periodically on both validation datasets (`Flights` and `EV adoption`) and retain the checkpoint with the lowest equal-weight average chance-normalized cross-entropy.
 The Web Appendix reports full optimization hyperparameters (@apptbl-hyperparameters), validation training curves (@appfig-training-curves), and complete attribute-level part-worth figures and tables for every validation and held-out test dataset (@app-ols-partworths).
 
-# Results {#sec-results}
+## Results {#sec-results}
 
-## Unseen-study transfer across domains and model scales
+### Unseen-study transfer across domains and model scales
 
 Relative to the off-the-shelf checkpoints, pooled choice training (`Drones + Electricity`) lowers both normalized $\mathrm{MSE}_\beta$ and CE in all 12 held-out test cells, reducing normalized $\mathrm{MSE}_\beta$ by 22% to 75% (@tbl-results-mse).
 Notably, these gains extend both to datasets that share no attributes with the training studies (`Food labels` and `Vaccines`) and to response formats absent from training (@fig-results-overall).
@@ -373,7 +419,7 @@ Bold marks the lowest value per model, dataset, and metric, including ties at th
 
 
 
-## Attribute-level transfer across shared and unseen attributes
+### Attribute-level transfer across shared and unseen attributes
 
 Because both training datasets include price, aggregate gains for the `Consumer rights` and `AI & offshoring` datasets could indicate that the models have learned only price-related information.
 However, attribute-level estimates rule out this explanation.
@@ -384,6 +430,20 @@ Because `Food labels` and `Vaccines` share no attributes with training, their ga
 Despite these improvements, pooled choice training narrows but does not close the gap to human estimates.
 Some of the largest human effects remain attenuated or over-estimated at every model scale (@appfig-consumer-rights-computers-slopes and @appfig-vaccine-attributes-slopes).
 Complete attribute-level part-worth figures and tables for all two validation datasets and six held-out test datasets appear in @app-ols-partworths (@appfig-flights-slopes through @appfig-vending-choice-slopes and @apptbl-flights-slopes through @apptbl-vending-choice-slopes).
+
+# Experiment 2 {#sec-exp2}
+
+## Setup
+
+Experiment 2 uses the six held-out test datasets of Experiment 1.
+We compare three estimators: the human pilot alone, the choice-trained model combined with the pilot (@eq-eb-shrinkage), and, as a baseline, the off-the-shelf model combined with the pilot.
+Each model alone ($n = 0$) serves as a reference.
+At each model scale, the choice-trained model is the `Drones + Electricity` checkpoint from Experiment 1, and the off-the-shelf model is the corresponding checkpoint prior to choice training.
+For each dataset, pilot sizes start at the smallest $n$ (with at least two respondents per stratum) for which the pilot OLS fit and every jackknife replicate in @eq-eb-jackknife are full rank in all draws, and increase up to 200 to 400 respondents.
+We draw 200 pilots per pilot size and reuse the same draws across all estimators and model scales, so comparisons between estimators are paired.
+
+![Part-worth error of a human pilot alone and combined with a decision model, by pilot size](manuscript-training-assets/fig-exp2-pilot-eb.png){#fig-exp2-pilot-eb width=100%}
+
 
 # Conclusion {#sec-conclusion}
 
@@ -492,7 +552,25 @@ Dots mark the checkpoint with the lowest `Flights` $\mathrm{MSE}_\beta$, which i
 
 {{< pagebreak >}}
 
-## Web Appendix C: Attribute-level OLS part-worth estimates {#app-ols-partworths .unnumbered}
+## Web Appendix C: Supplementary tables and figure {#app-sup-assets .unnumbered}
+
+::: {#apptbl-exp2-pilot-eb size="scriptsize"}
+
+{{< include manuscript-training-assets/apptbl-exp2-pilot-eb.md >}}
+
+Effective sample size of a human pilot alone and combined with off-the-shelf or choice-trained decision models
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* Pilot alone reports each dataset's common small-pilot size ($n = 36$; $n = 50$ for `Vending choice`, its smallest saved grid point at or above 36).
+Off-the-shelf and Choice-trained report effective sample sizes under Empirical Bayes shrinkage (@eq-eb-shrinkage) paired with the unmodified or pooled (`Drones + Electricity`) choice-trained decision model, matching mean y-standardized $\mathrm{MSE}_\beta$ (@eq-eval-mse) over 200 pilot draws.
+Bold marks the higher effective sample size within each dataset and model scale.
+:::
+
+{{< pagebreak >}}
+
+## Web Appendix D: Attribute-level OLS part-worth estimates {#app-ols-partworths .unnumbered}
 
 This appendix reports complete attribute-level y-standardized OLS part-worth estimates (@eq-std-partworth) for both validation datasets and all six held-out test datasets listed in @tbl-datasets.
 For each dataset, figures and companion tables compare the full-sample human benchmark against off-the-shelf and pooled (`Drones + Electricity`) choice-trained decision models across `KEV-0.8B`, `KEV-4B`, and `KEV-9B`, with summary y-standardized part-worth error ($\mathrm{MSE}_\beta$, @eq-eval-mse) matching @tbl-results-mse.

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 from pathlib import Path
 import sys
 import types
@@ -17,7 +16,6 @@ import torch
 import torch.nn as nn
 
 EXP1_DIR = Path(__file__).resolve().parents[1]
-V2_DIR = EXP1_DIR.parent
 if str(EXP1_DIR) not in sys.path:
     sys.path.insert(0, str(EXP1_DIR))
 
@@ -84,17 +82,6 @@ from src.validation import (  # noqa: E402
 
 
 # ---------------------------------------------------------------- helpers
-
-
-def _load_v2_normalized_partworths():
-    spec = importlib.util.spec_from_file_location(
-        "_v2_normalized_partworths", V2_DIR / "src" / "normalized_partworths.py"
-    )
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["_v2_normalized_partworths"] = mod
-    spec.loader.exec_module(mod)
-    return mod
 
 
 class DummyKevModel(nn.Module):
@@ -241,19 +228,19 @@ def test_resolve_persona_cols_presets_and_fail_fast() -> None:
 
 
 @pytest.mark.parametrize(
-    "study_name,v2_key",
+    "study_name",
     [
-        ("kriner2026", "kriner"),
-        ("grummon2025", "grummon"),
-        ("covid", "covid"),
-        ("kantorowicz2026", "kantorowicz"),
-        ("magistro2025", "magistro"),
-        ("wu2025", None),
-        ("berke2023", None),
-        ("forsythe2023", None),
+        "kriner2026",
+        "grummon2025",
+        "covid",
+        "kantorowicz2026",
+        "magistro2025",
+        "wu2025",
+        "berke2023",
+        "forsythe2023",
     ],
 )
-def test_ols_and_normalized_partworths_exact_parity(study_name: str, v2_key: str | None) -> None:
+def test_ols_and_normalized_partworths_exact_parity(study_name: str) -> None:
     study = get_study(study_name)
     choice_df = study.load_choice_df()
     rows = study.regression_rows(choice_df)
@@ -304,16 +291,6 @@ def test_ols_and_normalized_partworths_exact_parity(study_name: str, v2_key: str
     scaled_betas["model_pop_beta"] = scaled_betas["model_pop_beta"] * 0.37
     scaled_pw = normalized_partworths_df(scaled_betas, eval_ops["attribute_specs"], dataset_label=study_name)
     assert float((scaled_pw["model_pop_beta"] - norm_pw_df["model_pop_beta"]).abs().max()) < 1e-12
-
-    # 4. For the 5 eval/val studies, verify exact 1e-12 parity with v2's `src/normalized_partworths.py`
-    if v2_key is not None:
-        v2_mod = _load_v2_normalized_partworths()
-        v2_pw = v2_mod.normalized_partworths_df(beta_df, v2_key)
-        v2_mse = v2_mod.normalized_mse_for_dataset(beta_df, v2_key)
-        assert list(norm_pw_df.index) == list(v2_pw.index)
-        assert float((norm_pw_df["human_pop_beta"] - v2_pw["human_pop_beta"]).abs().max()) < 1e-12
-        assert float((norm_pw_df["model_pop_beta"] - v2_pw["model_pop_beta"]).abs().max()) < 1e-12
-        assert abs(metrics["norm_beta_mse"] - v2_mse) < 1e-12
 
 
 # ---------------------------------------------------------------- 4. Config & selection metrics

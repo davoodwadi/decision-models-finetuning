@@ -8,6 +8,8 @@ Nothing is copied into `manuscript/sim-respondents-v2/`. The symlink `manuscript
 | `tbl-datasets.md` | Main table | `tbl-datasets.ipynb` |
 | `fig-results-overall.{png,pdf}` | Main figure | `fig-results-overall.ipynb` |
 | `tbl-results-mse.md` | Main table | `tbl-results-mse.ipynb` |
+| `fig-exp2-pilot-eb.{png,pdf}` | Main figure (Experiment 2) | `exp2-pilot-eb-summary.ipynb` (reads `../exp2/results/`) |
+| `apptbl-exp2-pilot-eb.md` | Web Appendix C table (Experiment 2) | `exp2-pilot-eb-summary.ipynb` (reads `../exp2/results/`) |
 | `training-regimes/apptbl-hyperparameters.md` | Web Appendix B table | `training-regimes/apptbl-hyperparameters.ipynb` |
 | `training-regimes/apptbl-checkpoint-selection.md` | Web Appendix B table | `training-regimes/apptbl-checkpoint-selection.ipynb` |
 | `training-regimes/appfig-training-curves.{png,pdf}` | Web Appendix B figure | `training-regimes/appfig-training-curves.ipynb` |
