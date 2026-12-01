@@ -1,0 +1,47 @@
+---
+title: "Training decision models for simulating human respondents"
+subtitle: "Submission to Marketing Science: Frontiers"
+format:
+  docx:
+    reference-doc: quarto-files/ms_title_page_template.docx
+    number-sections: false
+    toc: false
+  pdf:
+    documentclass: article
+    fontsize: 11pt
+    pdf-engine: pdflatex
+    number-sections: false
+    toc: false
+    geometry:
+      - margin=1in
+    papersize: letter
+    include-in-header:
+      - file: quarto-files/title-page-preamble.tex
+---
+
+<!--
+Standalone unblinded Title Page for Marketing Science: Frontiers submission.
+Upload only to the non-review Title Page / Cover Page slot in ScholarOne (never merge into the double-anonymous review file).
+-->
+
+**Authors.** Davood Wadi (ORCID: 0000-0003-4187-0187) and Yu Ma (ORCID: 0000-0003-0905-1237).
+
+**Affiliations.** Both authors are at the Desautels Faculty of Management, McGill University, Montreal, Quebec, Canada.
+
+**Corresponding author.** Davood Wadi, Desautels Faculty of Management, McGill University, 1001 Sherbrooke Street West, Montreal, Quebec H3A 1G5, Canada (email: davood.wadi@hec.ca). Co-author email: yu.ma@mcgill.ca.
+
+**Manuscript type and word count.** Marketing Science: Frontiers. Total word count before Web Appendix is 5,689 words (including title, abstract, keywords, text, tables, footnotes, declarations, and references), under the 6,000-word limit.
+
+**Abstract.** Researchers increasingly use large language models (LLMs) as synthetic respondents in conjoint analysis and randomized experiments, yet off-the-shelf models severely bias downstream econometric inference. Post-inference adjustment methods debias synthetic outputs with target-study human data, yet their efficiency depends on how closely the underlying model approximates human preferences. We study open-weight KEV decision models (System One architectures), which output exact choice probabilities over valid options in a single forward pass. Using choice training, we update decision-model weights on historical choice microdata via conditional maximum likelihood. Across three scales (0.8B, 4B, and 9B), choice training on two binary-choice studies lowers part-worth error by 12% to 99% across six unseen studies spanning new domains and response formats. Even the smallest choice-trained model (0.8B) achieves nearly sevenfold lower average error than the largest off-the-shelf model (9B). For marketing practitioners, pairing a choice-trained model with a small pilot via Empirical Bayes outperforms both the pilot alone and an off-the-shelf model with the same pilot. A pilot of 36 to 50 respondents matches the error of 66 to 601 human respondents (versus 41 to 264 off-the-shelf), showing how choice training on archival studies complements post-inference adjustment to reduce recruitment costs and accelerate market research.
+
+**Keywords.** decision models, large language models, synthetic respondents, econometric inference, marketing research
+
+**Funding and competing interests.** All authors certify that they have no affiliations with or involvement in any organization or entity with any financial interest or non-financial interest in the subject matter or materials discussed in this manuscript. The authors have no funding to report.
+
+**Acknowledgments.** This research was enabled in part by computational resources provided by the Digital Research Alliance of Canada (alliancecan.ca).
+
+<!--
+Optional post-acceptance biographical sketches (maximum 75 words per author, including position title, required by Marketing Science upon acceptance):
+- Davood Wadi: [Position title, institution, research interests — max 75 words.]
+- Yu Ma: [Position title, institution, research interests — max 75 words.]
+-->

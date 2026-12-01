@@ -959,6 +959,10 @@ def predict_probs_grouped(
         h.update(f"tok={model.tok.name_or_path}|iso={model.encoder.option_isolation}|n={len(packed_views)}".encode())
         for v in packed_views:
             h.update(json.dumps(v, sort_keys=True).encode())
+            # sort_keys also sorts the question ids, so add their order explicitly: the cached encodings are in insertion
+            # order, and the same questions in a different order must not reuse them (predictions would be unpacked
+            # onto the wrong questions)
+            h.update(json.dumps(list(v["questions"].keys())).encode())
         cache_path = DEFAULT_CACHE_DIR / f"encs_{label}_{h.hexdigest()[:12]}.pkl"
         if cache_path.exists():
             grouped_records["encs"] = pickle.loads(cache_path.read_bytes())

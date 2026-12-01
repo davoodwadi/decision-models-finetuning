@@ -147,33 +147,26 @@ window.Quarto = {
 <!-- **** Strictly 6,000 words total (including references, tables, figures; online appendix excluded). -->
 <!-- .pdf figures do not render in MS Word. strictly only use high DPI png. -->
 <!--
-TERMINOLOGY GUIDE (enforce strictly across all sections, tables, figures, and notes; do not bounce between synonyms):
-1. Weight updates on human choice data -> "training" and "choice training" (verb: "train"; adjective: "trained" or "choice-trained"). Use "training" aggressively to distinguish our pre-inference weight updates from post-inference adjustment/reweighting methods (Wang et al. 2026; Leng et al. 2026). Never use "fine-tuning" or "fine-tune" (marketing readers conflate it with tuning prompts or sampling parameters). Avoid "post-training" (collides with "post-inference") and avoid "calibration" for weight updates (associated in marketing with post-inference reweighting). Clarify on first use that training updates neural network weights (LoRA backbone adapters and decision head) via respondent-level cross-entropy, equivalent to conditional maximum likelihood estimation (MLE).
-2. Models prior to choice training (both generative LLMs and released KEV checkpoints) -> "off-the-shelf" (e.g., "off-the-shelf generative LLMs", "off-the-shelf decision models", "off-the-shelf baseline"; table/figure label: "Off-the-shelf"). Never use "untrained" or bare "base" as the baseline regime label.
-3. Evaluation on held-out studies excluded from training -> "unseen-study" (e.g., "unseen-study transfer", "unseen-study evaluation", "transfer to unseen studies"). Avoid bare "zero-shot" (marketing readers associate it with zero-shot prompting); state explicitly that no target-study training data is used.
-4. Pre-inference intervention verb -> "train" (e.g., "we train decision models before inference"). Never use "align" or "alignment" for econometric choice training.
-5. Generative LLM thinking/reasoning knobs -> "reasoning effort" (e.g., "higher reasoning effort", "lower (off, min, low) and higher (on, high) reasoning effort"). Avoid "reasoning settings" or "reasoning budgets".
-6. Contrast with Wang et al. (2026) and Leng et al. (2026) -> describe their methods as "post-inference adjustment" or "post-inference reweighting" of fixed model outputs using target-study human data, contrasted directly with our pre-inference "training" / "choice training" of model weights on historical studies.
-7. Field and data naming -> use "synthetic respondents" for general use and "synthetic choice data" for choice experiments in particular. Never use "silicon sampling" or "silicon samples" (non-Marketing Science terminology).
-8. Our ten empirical data collections -> "dataset" / "datasets" and "study" / "studies" are both allowed (e.g., "training datasets", "two validation datasets", "six held-out test datasets"). Never call test datasets "test benchmarks", "benchmark studies", or "benchmark designs", and never call validation datasets a "validation set". Reserve "benchmark" for the full-sample human slope benchmark and pretrained objective single-label benchmarks.
-9. Primary regression-error metric -> "y-standardized part-worth MSE" in prose and "Standardized part-worth MSE" (with "Standardized part-worth" for attribute slopes) in figure labels; never use "Cohen's d". Refer to the unit-average-range robustness metric as "range-normalized part-worth MSE".
+TERMINOLOGY GUIDE (synced with .github/skills/paper-terminology/SKILL.md):
+1. Weight updates on human choice data -> "training" and "choice training" (verb: "train"; adjective: "trained" or "choice-trained"). Never use "fine-tuning" or "fine-tune" to refer to updating model weights, and avoid "post-training" or "calibration" for weight updates.
+2. Models prior to choice training (generative LLMs and released KEV checkpoints) -> "off-the-shelf" (table/figure label: "Off-the-shelf"). Never use "untrained" or bare "base" as the baseline regime label.
+3. Evaluation on held-out studies excluded from training -> "unseen-study" (e.g., "unseen-study transfer", "unseen-study evaluation", "transfer to unseen studies"). Avoid bare "zero-shot".
+4. Pre-inference intervention verb -> "train" (never "align" or "alignment").
+5. Contrast with Wang et al. (2026) and Leng et al. (2026) -> "post-inference adjustment" or "post-inference reweighting" of fixed model outputs using target-study human data.
+6. Participants and choice data -> "synthetic respondents" and "synthetic choice data". Never use "silicon sampling" or "silicon samples".
+7. Study vs. dataset -> choose by context: use "unseen study", "new study", "target study", or "historical studies" for researcher workflow, cross-study transfer, pilot collection, and contributions; use "dataset" ("training datasets", "validation datasets", "held-out test datasets") for data splits and tables. Never use "test benchmarks", "benchmark studies", "benchmark designs", "validation set", or bare "test sets". Reserve "benchmark" for the human slope benchmark and single-label objective benchmarks.
+8. Regression-error metric -> "y-standardized part-worth MSE" in prose ("Standardized part-worth MSE" / "Standardized part-worth" in figures), never "Cohen's d".
 -->
 <p><strong>Abstract.</strong><br>
-Researchers increasingly use large language models (LLMs) as synthetic respondents in market research, conjoint analysis, and randomized experiments. However, synthetic choice data from off-the-shelf generative LLMs bias downstream econometric inference. We investigate decision models (System One architectures) for generating synthetic respondents. Using choice training, we update KEV model weights on historical respondent-level choice microdata by conditional maximum likelihood, before inference and without target-study data. Across three model scales, training on two discrete choice experiments lowers normalized part-worth error by 22% to 75% on four held-out datasets from new domains (vaccines, nutrition labels, consumer rights, and AI) and new response formats. A mid-sized choice-trained model (<code>KEV-4B</code>) outperforms a much larger off-the-shelf model (<code>KEV-9B</code>) on all four held-out datasets. However, minimizing cross-entropy does not align monotonically with part-worth recovery across training regimes and attribute subsets. Choice training thus complements post-inference calibration by providing a stronger starting point for estimating human preferences.</p>
+Researchers increasingly use large language models (LLMs) as synthetic respondents in conjoint analysis and randomized experiments, yet off-the-shelf models severely bias downstream econometric inference. Post-inference adjustment methods debias synthetic outputs with target-study human data, yet their efficiency depends on how closely the underlying model approximates human preferences. We study open-weight KEV decision models (System One architectures), which output exact choice probabilities over valid options in a single forward pass. Using choice training, we update decision-model weights on historical choice microdata via conditional maximum likelihood. Across three scales (0.8B, 4B, and 9B), choice training on two binary-choice studies lowers part-worth error by 12% to 99% across six unseen studies spanning new domains and response formats. Even the smallest choice-trained model (0.8B) achieves nearly sevenfold lower average error than the largest off-the-shelf model (9B). For marketing practitioners, pairing a choice-trained model with a small pilot via Empirical Bayes outperforms both the pilot alone and an off-the-shelf model with the same pilot. A pilot of 36 to 50 respondents matches the error of 66 to 601 human respondents (versus 41 to 264 off-the-shelf), showing how choice training on archival studies complements post-inference adjustment to reduce recruitment costs and accelerate market research.</p>
 <p><strong>Keywords.</strong> decision models, large language models, synthetic respondents, econometric inference, marketing research</p>
 <section id="sec-intro" class="level1">
 <h1>Introduction</h1>
-<p>Using foundation models as synthetic respondents has attracted growing interest in marketing and behavioral research. In marketing, a primary goal is downstream econometric inference, such as estimating attribute slopes in conjoint analysis or recovering causal treatment effects in randomized experiments. Most studies on synthetic respondents generate synthetic choice data with off-the-shelf generative large language models (LLMs), yet substituting these outputs for human responses severely biases downstream analyses <span class="citation" data-cites="goli2024frontiers leng2026reducing wang2026large">(<a href="#ref-goli2024frontiers" role="doc-biblioref">Goli and Singh 2024</a>, <a href="#ref-leng2026reducing" role="doc-biblioref">Leng et al. 2026</a>, <a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span>. A likely source of this bias is how LLMs are trained. During training, LLMs are rewarded for producing a single correct answer on single-label objective benchmarks (e.g., mathematics, factual questions) and for complying with safety rules. In these tasks, any probability placed on other answers is considered error to be minimized. In contrast, simulating human choices requires a probability distribution over all plausible responses, because respondents with the same observed characteristics can differ in their preferences. Therefore, off-the-shelf LLMs tend to collapse their response distribution onto a single answer and, because of their safety training, sometimes refuse to answer.</p>
-<p>Moreover, generative LLMs are slow and expensive because generating text tokens requires costly Monte Carlo sampling to approximate choice probabilities. To avoid these costs, we study decision models. Decision models replace a language model’s text-generation head with a pointer head that scores candidate options directly <span class="citation" data-cites="deusser2026evaluatingbenchmarkingmodeljev geuter2026releasinginnerjevsimple palmer2026kev">(<a href="#ref-deusser2026evaluatingbenchmarkingmodeljev" role="doc-biblioref">Deußer et al. 2026</a>, <a href="#ref-geuter2026releasinginnerjevsimple" role="doc-biblioref">Geuter et al. 2026</a>, <a href="#ref-palmer2026kev" role="doc-biblioref">Palmer 2026</a>)</span>. Unlike LLMs that produce a probability distributions over all tokens in the vocabulary, decision models produce a probability distributions over only the valid options in a task. These probabilities eliminate Monte Carlo sampling cost and yield exact expected OLS treatment effects. Despite this architectural advantage, off-the-shelf decision models still incur high treatment-effect error. Because they are trained on similar single-label objective benchmarks, they treat disagreement among respondents with the same persona as classification error <span class="citation" data-cites="gao2026choicesfewerdecisionsordinalscale">(<a href="#ref-gao2026choicesfewerdecisionsordinalscale" role="doc-biblioref">Gao et al. 2026</a>)</span>.</p>
-<p>In this research, we train decision models by updating their weights on historical human choice microdata. We call this procedure choice training. Specifically, we minimize respondent-level cross-entropy (CE), which is equivalent to conditional maximum likelihood estimation. Unlike post-inference calibration methods that keep model weights fixed and require human data from the target study <span class="citation" data-cites="wang2026large leng2026reducing">(<a href="#ref-leng2026reducing" role="doc-biblioref">Leng et al. 2026</a>, <a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span>, choice training occurs before inference and uses no target-study human data. We therefore ask whether choice training on a small set of historical datasets can reduce error on held-out test datasets that never enter training.</p>
-<p>We evaluate choice training across three open-weight decision-model scales <span class="citation" data-cites="palmer2026kev">(0.8B, 4B, and 9B parameters; <a href="#ref-palmer2026kev" role="doc-biblioref">Palmer 2026</a>)</span>. We train on two historical choice datasets and select the best checkpoint on a separate validation dataset. We use four held-out test datasets: a nutrition-labeling trial <span class="citation" data-cites="grummon2025nutrition">(<a href="#ref-grummon2025nutrition" role="doc-biblioref">Grummon et al. 2025</a>)</span>, a vaccine conjoint <span class="citation" data-cites="kreps2020factors">(<a href="#ref-kreps2020factors" role="doc-biblioref">Kreps et al. 2020</a>)</span>, a consumer-rights conjoint <span class="citation" data-cites="kantorowicz2026consumers">(<a href="#ref-kantorowicz2026consumers" role="doc-biblioref">Kantorowicz-Reznichenko et al. 2026</a>)</span>, and a rating conjoint on AI and offshoring <span class="citation" data-cites="magistro2026attitudes">(<a href="#ref-magistro2026attitudes" role="doc-biblioref">Magistro et al. 2026</a>)</span>. Compared to off-the-shelf decision models, we find that choice training on two studies lowers both normalized <span class="math inline">\(\mathrm{MSE}_\beta\)</span> (by 22% to 75%) and CE (by 10% to 51%) on every held-out test dataset and model scale. These gains extend to unseen studies with attributes and response formats absent from training. We also find that a mid-sized choice-trained model (<code>KEV-4B</code>) outperforms a much larger off-the-shelf model (<code>KEV-9B</code>) on all four held-out test datasets.</p>
-<p>Our research makes the following contributions to synthetic respondents in marketing and behavioral research. First, we show that choice training lowers treatment-effect error on unseen studies without any target-study human data, complementing existing post-inference calibration methods <span class="citation" data-cites="hullman2026human">(<a href="#ref-hullman2026human" role="doc-biblioref">Hullman et al. 2026</a>)</span>. Second, we show that training decision models on just two studies with binary choices transfers to new domains (vaccines, nutrition labels, consumer rights, AI, and offshoring) and new response formats (three-option choices and five-point ratings). Unlike prior research, where training on human choices failed to generalize to new domains <span class="citation" data-cites="brand2023using">(<a href="#ref-brand2023using" role="doc-biblioref">Brand et al. 2023</a>)</span> or even within the same study <span class="citation" data-cites="wang2026large wang2025can">(<a href="#ref-wang2025can" role="doc-biblioref">Wang et al. 2025</a>, <a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span>, our training regime transfers to unseen studies. Third, we show that minimizing cross-entropy loss does not guarantee the lowest part-worth estimation error. Across model scales and datasets, the checkpoint with the lowest cross-entropy often trails another regime on normalized <span class="math inline">\(\mathrm{MSE}_\beta\)</span>, and single-dataset training can still worsen individual attribute subsets even while lowering overall cross-entropy. Training on both studies delivers the most reliable cross-study gains across all datasets and attribute groups. This finding motivates novel training objectives that target treatment effects directly.</p>
-</section>
-<section id="sec-lit" class="level1">
-<h1>Literature review</h1>
-<p>Early work on synthetic respondents prompted off-the-shelf generative LLMs with demographic profiles to simulate human responses in political, economic, and marketing surveys <span class="citation" data-cites="argyle2023out horton2023large goli2024frontiers pmlr-v202-santurkar23a">(<a href="#ref-argyle2023out" role="doc-biblioref">Argyle et al. 2023</a>, <a href="#ref-horton2023large" role="doc-biblioref">Horton et al. 2023</a>, <a href="#ref-pmlr-v202-santurkar23a" role="doc-biblioref">Santurkar et al. 2023</a>, <a href="#ref-goli2024frontiers" role="doc-biblioref">Goli and Singh 2024</a>)</span>. Although these models can capture average preference directions, systematic discrepancies from human populations severely bias downstream econometric estimates <span class="citation" data-cites="pmlr-v202-santurkar23a wadi2025monte leng2026reducing wang2026large">(<a href="#ref-pmlr-v202-santurkar23a" role="doc-biblioref">Santurkar et al. 2023</a>, <a href="#ref-wadi2025monte" role="doc-biblioref">Wadi and Fredette 2025</a>, <a href="#ref-leng2026reducing" role="doc-biblioref">Leng et al. 2026</a>, <a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span>. Common distortions include mode collapse (i.e., producing nearly the same answer every time a question is asked) and prompt sensitivity. <!-- In choice-based conjoint analysis, using more advanced LLMs or prompting techniques does not improve preference-estimation error [@wang2026large]. --> Recent marketing research addresses these biases while keeping model weights fixed, relying on human data from the target study or target individuals. These methods include post-inference econometric debiasing <span class="citation" data-cites="wang2026large">(<a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span>, optimal post-inference reweighting across prompts and checkpoints <span class="citation" data-cites="leng2026reducing">(<a href="#ref-leng2026reducing" role="doc-biblioref">Leng et al. 2026</a>)</span>, and individual digital twins conditioned on hundreds of responses per person <span class="citation" data-cites="toubia2025database">(<a href="#ref-toubia2025database" role="doc-biblioref">Toubia et al. 2025</a>)</span>. Post-inference calibration uses a sample of human responses from the same study to correct model outputs. Therefore, the final estimates remain statistically valid even when the model itself is biased. However, how much these methods gain over human data alone depends on how closely the underlying model approximates the target human population <span class="citation" data-cites="hullman2026human">(<a href="#ref-hullman2026human" role="doc-biblioref">Hullman et al. 2026</a>)</span>.</p>
-<p>A growing literature instead updates LLM weights directly on human microdata, either from the target study itself, from a different study in the same product category, or from many unrelated studies. Training LLMs on a small sample (e.g., 50 tasks) from the same study cannot remove the bias in regression parameters <span class="citation" data-cites="wang2026large wang2025can ye2025fine">(<a href="#ref-wang2025can" role="doc-biblioref">Wang et al. 2025</a>, <a href="#ref-ye2025fine" role="doc-biblioref">Ye et al. 2025</a>, <a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span> and still requires human data for the same study. Moreover, research has shown that WTP estimates from a separate study can transfer to a new study within the same product category, but fail to generalize to new product categories <span class="citation" data-cites="brand2023using">(<a href="#ref-brand2023using" role="doc-biblioref">Brand et al. 2023</a>)</span>. Outside marketing, large-scale behavioral training improves out-of-study prediction across cognitive psychology <span class="citation" data-cites="binz2025foundation">(10 million choices across 160 experiments; <a href="#ref-binz2025foundation" role="doc-biblioref"><span class="nocase">Binz et al.</span> 2025</a>)</span>, social-science experiments <span class="citation" data-cites="kolluri2025finetuning">(2.9 million responses across 210 studies; <a href="#ref-kolluri2025finetuning" role="doc-biblioref">Kolluri et al. 2025</a>)</span>, and public-opinion surveys <span class="citation" data-cites="suh-etal-2025-language huang-etal-2026-distribution ku2026siliconsamplingcrosssurveytransfer">(<a href="#ref-suh-etal-2025-language" role="doc-biblioref">Suh et al. 2025</a>, <a href="#ref-ku2026siliconsamplingcrosssurveytransfer" role="doc-biblioref">Ku et al. 2026</a>, <a href="#ref-huang-etal-2026-distribution" role="doc-biblioref">Huang et al. 2026</a>)</span>. Yet these cross-study efforts rely on large multi-hundred-study corpora and autoregressive text generation. Moreover, they evaluate predictive log-likelihood, marginal distributions, or cell-level distributional distance rather than econometric treatment-effect recovery.</p>
-<p>A third stream of research tackles the sampling variance of repeated text generation by using choice probabilities in a single forward pass. Early studies extract next-token probabilities over option symbols (e.g., A, B, and C) from LLMs, yet those probabilities remain sensitive to vocabulary and token-frequency priors <span class="citation" data-cites="kadavath2022language wadi2026every">(<a href="#ref-kadavath2022language" role="doc-biblioref"><span class="nocase">Kadavath et al.</span> 2022</a>, <a href="#ref-wadi2026every" role="doc-biblioref">Wadi et al. 2026</a>)</span>. Dedicated decision models address this sensitivity by scoring candidate options outside the vocabulary head <span class="citation" data-cites="palmer2026kev wadi2026whom">(<a href="#ref-palmer2026kev" role="doc-biblioref">Palmer 2026</a>, <a href="#ref-wadi2026whom" role="doc-biblioref">Wadi and Ma 2026</a>)</span>. However, because this architecture is new, it remains open whether pre-inference choice training can adapt decision models for unseen-study econometric inference without using target-study human data. In the following section, we formalize our training and evaluation methodology for these models.</p>
+<p>Foundation models are increasingly used as synthetic respondents in marketing and behavioral research <span class="citation" data-cites="argyle2023out horton2023large goli2024frontiers pmlr-v202-santurkar23a toubia2025database">(<a href="#ref-argyle2023out" role="doc-biblioref">Argyle et al. 2023</a>, <a href="#ref-horton2023large" role="doc-biblioref">Horton et al. 2023</a>, <a href="#ref-pmlr-v202-santurkar23a" role="doc-biblioref">Santurkar et al. 2023</a>, <a href="#ref-goli2024frontiers" role="doc-biblioref">Goli and Singh 2024</a>, <a href="#ref-toubia2025database" role="doc-biblioref">Toubia et al. 2025</a>)</span>, where a primary goal is downstream econometric inference, including estimating conjoint part-worths and experimental treatment effects. Recent work generates synthetic choice data with off-the-shelf generative large language models (LLMs), yet substituting their outputs for human responses severely biases downstream regressions <span class="citation" data-cites="leng2026reducing wang2026large">(<a href="#ref-leng2026reducing" role="doc-biblioref">Leng et al. 2026</a>, <a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span>. Optimized for single-label objective benchmarks (e.g., mathematics and factual questions) and safety compliance, these models are rewarded for concentrating probability mass on one answer. As a result, they exhibit mode collapse (i.e., repeating nearly the same choice on identical queries), prompt sensitivity, and refusals. Human respondents with identical observed traits instead differ in unobserved preferences, so simulating human choices requires an interior probability distribution over all plausible options. Beyond these statistical biases, autoregressive text generation also requires costly Monte Carlo sampling to approximate choice probabilities <span class="citation" data-cites="wadi2025monte">(<a href="#ref-wadi2025monte" role="doc-biblioref">Wadi and Fredette 2025</a>)</span>.</p>
+<p>Recent work addresses these biases either after inference or by updating model weights. Post-inference adjustment methods keep model weights fixed and use target-study human data to debias or reweight synthetic outputs <span class="citation" data-cites="wang2026large leng2026reducing">(<a href="#ref-leng2026reducing" role="doc-biblioref">Leng et al. 2026</a>, <a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span>. These methods preserve valid inference, yet their efficiency gains over human respondents alone hinge on how closely the underlying model approximates human preferences <span class="citation" data-cites="hullman2026human">(<a href="#ref-hullman2026human" role="doc-biblioref">Hullman et al. 2026</a>)</span>. Alternatively, updating LLM weights on human data in marketing has struggled to remove regression bias or generalize to new domains <span class="citation" data-cites="wang2026large brand2023using ye2025fine">(<a href="#ref-brand2023using" role="doc-biblioref">Brand et al. 2023</a>, <a href="#ref-ye2025fine" role="doc-biblioref">Ye et al. 2025</a>, <a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span>. Outside marketing, behavioral foundation models rely on hundreds of studies and evaluate predictive fit rather than recovering econometric treatment effects <span class="citation" data-cites="binz2025foundation kolluri2025finetuning">(<a href="#ref-binz2025foundation" role="doc-biblioref"><span class="nocase">Binz et al.</span> 2025</a>, <a href="#ref-kolluri2025finetuning" role="doc-biblioref">Kolluri et al. 2025</a>)</span>.</p>
+<p>In this research, we instead study decision models, which adapt a language model’s backbone to score candidate options directly <span class="citation" data-cites="geuter2026releasinginnerjevsimple palmer2026kev wadi2026whom">(<a href="#ref-geuter2026releasinginnerjevsimple" role="doc-biblioref">Geuter et al. 2026</a>, <a href="#ref-palmer2026kev" role="doc-biblioref">Palmer 2026</a>, <a href="#ref-wadi2026whom" role="doc-biblioref">Wadi and Ma 2026</a>)</span>. In a single forward pass, these models return choice probabilities over only the valid options, which eliminates Monte Carlo sampling cost and yields exact expected OLS treatment effects. However, because off-the-shelf decision models are also trained on single-label objective benchmarks, they still incur substantial econometric error <span class="citation" data-cites="gao2026choicesfewerdecisionsordinalscale">(<a href="#ref-gao2026choicesfewerdecisionsordinalscale" role="doc-biblioref">Gao et al. 2026</a>)</span>. To address this error, we use choice training (i.e., updating decision-model weights) before inference on human choice microdata. Choice training minimizes respondent-level cross-entropy, which is equivalent to conditional maximum likelihood estimation. We first ask whether choice training on two historical studies lowers treatment-effect error on unseen studies without target-study human data. We then test whether combining a choice-trained model with a small target-study human pilot via Empirical Bayes shrinkage outperforms both the human pilot alone and an off-the-shelf model combined with the same pilot.</p>
+<p>We evaluate choice training across three open-weight decision-model scales <span class="citation" data-cites="palmer2026kev">(0.8B, 4B, and 9B parameters; <a href="#ref-palmer2026kev" role="doc-biblioref">Palmer 2026</a>)</span> using ten empirical choice datasets. We train on two binary-choice datasets, select checkpoints on two validation datasets, and evaluate unseen-study transfer on six held-out test datasets spanning new domains and response formats (including three-option and sixteen-option choices, and five-point ratings). In Experiment 1, with no target-study human data, pooled choice training lowers both part-worth estimation error and cross-entropy on every held-out test dataset and model scale, reducing part-worth error by 12% to 99%. Moreover, even the smallest choice-trained model (0.8B parameters) achieves nearly sevenfold lower average part-worth error across the unseen studies than the largest off-the-shelf model (9B parameters), showing that choice training improves recovery more effectively than scaling parameters alone. In Experiment 2, combining a choice-trained model with a small target-study human pilot outperforms both the human pilot alone and an off-the-shelf model combined with the same pilot across every unseen study, model scale, and pilot size. For a small pilot of 36 to 50 respondents, this combination matches the estimation error of 66 to 601 human respondents alone, compared with 41 to 264 when using an off-the-shelf model.</p>
+<p>Our research makes the following contributions to the literature on synthetic respondents in marketing and behavioral research. First, we show that pre-inference choice training enables compact decision models to transfer from only two historical studies to unseen studies across new domains and response formats, without target-study human data. Second, we establish that pre-inference choice training and post-inference adjustment operate as complements rather than substitutes. Lowering model bias before inference amplifies the efficiency gains from combining synthetic estimates with a small human pilot, allowing researchers to reach the same estimation error with substantially fewer human respondents.</p>
 </section>
 <section id="sec-methodology" class="level1">
 <h1>Methodology</h1>
@@ -189,7 +182,7 @@ Figure&nbsp;1: Choice training and unseen-study evaluation of decision models
 </div>
 <!-- .pdf figures do not render in MS Word. strictly only use high DPI png. -->
 <p><strong>Decision model parameterization.</strong> Consider a choice study composed of discrete-choice tasks indexed by <span class="math inline">\(t\)</span> (<a href="#fig-pipeline" class="quarto-xref">Figure&nbsp;1</a>, panel a). Each task context <span class="math inline">\(c_t\)</span> specifies the instructions and <span class="math inline">\(K_t \ge 2\)</span> discrete options as presented to human respondents. Let <span class="math inline">\(y_{t,k} \in \{0, 1\}\)</span> indicate whether the human respondent selects option <span class="math inline">\(k \in \{1, \dots, K_t\}\)</span> on task <span class="math inline">\(t\)</span>, with <span class="math inline">\(\sum_{k=1}^{K_t} y_{t,k} = 1\)</span>.</p>
-<p>Unlike LLMs that generate tokens autoregressively, a decision model replaces the vocabulary head of a pretrained language model with a pointer head that scores all <span class="math inline">\(K_t\)</span> options in one forward pass (<a href="#fig-pipeline" class="quarto-xref">Figure&nbsp;1</a>, panel b). For each option <span class="math inline">\(k\)</span>, the model computes a real-valued score <span class="math inline">\(z_{t,k}(\theta)\)</span> from <span class="math inline">\(c_t\)</span>, where <span class="math inline">\(\theta\)</span> consists of trainable low-rank adaptation (LoRA) weights <span class="citation" data-cites="hu2021lora">(<a href="#ref-hu2021lora" role="doc-biblioref">Hu et al. 2021</a>)</span> on the backbone and the pointer-head parameters. Applying a softmax transformation produces the conditional choice probabilities: <span id="eq-model-pmf"><span class="math display">\[
+<p>Unlike LLMs that generate tokens autoregressively, a decision model replaces the vocabulary head of a pretrained language model with a pointer head that scores all <span class="math inline">\(K_t\)</span> options in one forward pass (<a href="#fig-pipeline" class="quarto-xref">Figure&nbsp;1</a>, panel b; Web Appendix A). For each option <span class="math inline">\(k\)</span>, the model computes a real-valued score <span class="math inline">\(z_{t,k}(\theta)\)</span> from <span class="math inline">\(c_t\)</span>, where <span class="math inline">\(\theta\)</span> consists of trainable low-rank adaptation (LoRA) weights <span class="citation" data-cites="hu2021lora">(<a href="#ref-hu2021lora" role="doc-biblioref">Hu et al. 2021</a>)</span> on the backbone and the pointer-head parameters. Applying a softmax transformation produces the conditional choice probabilities: <span id="eq-model-pmf"><span class="math display">\[
 p_{t,k}(\theta) = P\big(y_{t,k} = 1 \mid c_t; \theta\big) = \frac{\exp\!\big(z_{t,k}(\theta)\big)}{\sum_{m=1}^{K_t} \exp\!\big(z_{t,m}(\theta)\big)}.
 \tag{1}\]</span></span> Formally, <a href="#eq-model-pmf" class="quarto-xref">Equation&nbsp;1</a> has the multinomial logit form, with <span class="math inline">\(z_{t,k}(\theta)\)</span> entering in place of systematic utility. Because <a href="#eq-model-pmf" class="quarto-xref">Equation&nbsp;1</a> normalizes directly over <span class="math inline">\(\{1, \dots, K_t\}\)</span> without text decoding, out-of-set outputs have zero probability by construction.</p>
 <p><strong>Choice training.</strong> Off-the-shelf decision models are trained on deterministic tasks with single-label answers, so the true conditional distribution places all probability mass on one option and minimizing cross-entropy pushes predicted probabilities <span class="math inline">\(p_{t,k}(\theta)\)</span> toward zero and one. In contrast, respondents facing the same choice task <span class="math inline">\(c_t\)</span> in human studies differ in unobserved preferences. The true population choice distribution <span class="math inline">\(\mathbf{q}_t = (q_{t,1}, \dots, q_{t,K_t})\)</span>, with <span class="math inline">\(q_{t,k} = P(y_{t,k} = 1 \mid c_t)\)</span>, therefore spreads probability mass across options rather than collapsing onto a single mode.</p>
@@ -232,7 +225,7 @@ u_{a,\ell}^{(g),\mathrm{zc}} = u_{a,\ell}^{(g)} - \frac{1}{L_{g,a}} \sum_{m=1}^{
 <p><span id="eq-eval-mse"><span class="math display">\[
 \mathrm{MSE}_{\beta}(\tilde{\boldsymbol{\beta}}) = \frac{1}{P} \left\lVert \tilde{\boldsymbol{\beta}} - \tilde{\boldsymbol{\beta}}_{\mathrm{H}} \right\rVert_2^2.
 \tag{6}\]</span></span></p>
-<p>Because differences in overall response sharpness can stretch or compress all slopes together <span class="citation" data-cites="swait1993role louviere2000stated train2009discrete">(<a href="#ref-swait1993role" role="doc-biblioref">Swait and Louviere 1993</a>, <a href="#ref-louviere2000stated" role="doc-biblioref">Louviere et al. 2000</a>, <a href="#ref-train2009discrete" role="doc-biblioref">Train 2009</a>)</span>, we also report range-normalized part-worth MSE in the Web Appendix as a scale-invariant complement, defining <span class="math inline">\(\tilde{u}_{a,\ell}^{(g),\mathrm{range}}\)</span> by dividing all zero-centered part-worths in regression <span class="math inline">\(g\)</span> jointly by their mean attribute range, computed separately for human and synthetic estimates <span class="citation" data-cites="green1978conjoint">(<a href="#ref-green1978conjoint" role="doc-biblioref">Green and Srinivasan 1978</a>)</span>. Alongside <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>, we report held-out chance-normalized cross-entropy (<span class="math inline">\(\mathrm{nCE}\)</span>; <a href="#tbl-results-mse" class="quarto-xref">Table&nbsp;2</a>), which evaluates choice-probability calibration on a common scale across heterogeneous option counts (<a href="#eq-ce-kl" class="quarto-xref">Equation&nbsp;3</a>).</p>
+<p>Alongside <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>, we report held-out chance-normalized cross-entropy (<span class="math inline">\(\mathrm{nCE}\)</span>; <a href="#tbl-results-mse" class="quarto-xref">Table&nbsp;2</a>), which evaluates choice-probability calibration on a common scale across heterogeneous option counts (<a href="#eq-ce-kl" class="quarto-xref">Equation&nbsp;3</a>).</p>
 <p><strong>Combining synthetic part-worths with a human pilot.</strong> Experiment 1 evaluates unseen-study transfer without target-study human data (<span class="math inline">\(n = 0\)</span>). In Experiment 2, a researcher collects a small target-study human pilot <span class="math inline">\(S_n\)</span> of <span class="math inline">\(n\)</span> respondents and combines it with the synthetic part-worths of a choice-trained decision model via post-inference adjustment, holding model weights <span class="math inline">\(\theta\)</span> fixed <span class="citation" data-cites="angelopoulos2023prediction wang2026large leng2026reducing">(cf.; <a href="#ref-angelopoulos2023prediction" role="doc-biblioref">Angelopoulos et al. 2023</a>, <a href="#ref-leng2026reducing" role="doc-biblioref">Leng et al. 2026</a>, <a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span>. In between-subject designs with <span class="math inline">\(H\)</span> treatment arms or experimental cells, the pilot draws <span class="math inline">\(n_h = n / H\)</span> respondents without replacement from each stratum <span class="math inline">\(h \in \{1, \dots, H\}\)</span> of size <span class="math inline">\(N_h\)</span>. In within-subject designs, <span class="math inline">\(S_n\)</span> is a simple random sample without replacement (<span class="math inline">\(H = 1\)</span>, <span class="math inline">\(n_1 = n\)</span>, <span class="math inline">\(N_1 = N\)</span>). Running <a href="#eq-pop-ols" class="quarto-xref">Equation&nbsp;4</a> on the pilot respondents and zero-centering within each attribute yields the pilot part-worth vector <span class="math inline">\(\boldsymbol{\beta}_{S_n}^{\mathrm{zc}} \in \mathbb{R}^P\)</span>. Because <span class="math inline">\(\sigma_{y,g}\)</span> requires the full sample, pilot-side estimation operates on unstandardized zero-centered part-worths.</p>
 <p>Treating the synthetic part-worths <span class="math inline">\(\boldsymbol{\beta}_{\theta}^{\mathrm{zc}}\)</span> of a fixed decision model as a prior, consider any convex combination <span class="math inline">\(\boldsymbol{\beta}^{\mathrm{zc}}(\lambda) = (1 - \lambda)\,\boldsymbol{\beta}_{\theta}^{\mathrm{zc}} + \lambda\,\boldsymbol{\beta}_{S_n}^{\mathrm{zc}}\)</span> with pilot weight <span class="math inline">\(\lambda \in [0, 1]\)</span>. Because <span class="math inline">\(\theta\)</span> is fixed before <span class="math inline">\(S_n\)</span> is drawn and pilot OLS is consistent and approximately unbiased for <span class="math inline">\(\boldsymbol{\beta}_{\mathrm{H}}^{\mathrm{zc}}\)</span> under random subsampling, the cross term vanishes approximately and the expected squared error decomposes into</p>
 <p><span id="eq-eb-risk"><span class="math display">\[
@@ -256,7 +249,7 @@ u_{a,\ell}^{(g),\mathrm{zc}} = u_{a,\ell}^{(g)} - \frac{1}{L_{g,a}} \sum_{m=1}^{
 <h1>Experiment 1</h1>
 <section id="datasets" class="level2">
 <h2 class="anchored" data-anchor-id="datasets">Datasets</h2>
-<p>For choice training and evaluation, we assemble ten empirical datasets spanning distinct product, transportation, labor, health, and nutrition domains (<a href="#tbl-datasets" class="quarto-xref">Table&nbsp;1</a>). Two datasets provide the respondent-level training microdata: a paired electricity-plan conjoint <span class="citation" data-cites="wu2025partisan">(<code>Electricity</code>; <a href="#ref-wu2025partisan" role="doc-biblioref">Wu 2025</a>)</span> and a discrete-choice experiment on drone versus ground delivery across four vendor contexts <span class="citation" data-cites="berke2023drone">(<code>Drones</code>; <a href="#ref-berke2023drone" role="doc-biblioref">Berke et al. 2023</a>)</span>, both using binary choices (<span class="math inline">\(K = 2\)</span>). Two separate conjoint studies serve as our validation datasets: an airline conjoint <span class="citation" data-cites="goldfarb2026comfort">(<code>Flights</code>; <a href="#ref-goldfarb2026comfort" role="doc-biblioref">Goldfarb et al. 2026</a>)</span> and an electric-vehicle conjoint spanning car and SUV buyers <span class="citation" data-cites="forsythe2023technology">(<code>EV adoption</code>; <a href="#ref-forsythe2023technology" role="doc-biblioref">Forsythe et al. 2023</a>)</span>. We use these two validation datasets jointly for checkpoint selection via lowest equal-weight average chance-normalized cross-entropy (<a href="#sec-methodology" class="quarto-xref">Section&nbsp;3</a>), dividing by <span class="math inline">\(\log 2\)</span> on <code>Flights</code> and <span class="math inline">\(\log 3\)</span> on <code>EV adoption</code> so both datasets enter on equal footing. Finally, six held-out test datasets never enter training or checkpoint selection and evaluate unseen-study transfer across new domains, attributes, and response formats.</p>
+<p>For choice training and evaluation, we assemble ten empirical datasets spanning distinct product, transportation, labor, health, and nutrition domains (<a href="#tbl-datasets" class="quarto-xref">Table&nbsp;1</a>). Two datasets provide the respondent-level training microdata: a paired electricity-plan conjoint <span class="citation" data-cites="wu2025partisan">(<code>Electricity</code>; <a href="#ref-wu2025partisan" role="doc-biblioref">Wu 2025</a>)</span> and a discrete-choice experiment on drone versus ground delivery across four vendor contexts <span class="citation" data-cites="berke2023drone">(<code>Drones</code>; <a href="#ref-berke2023drone" role="doc-biblioref">Berke et al. 2023</a>)</span>, both using binary choices (<span class="math inline">\(K = 2\)</span>). Two separate conjoint studies serve as our validation datasets: an airline conjoint <span class="citation" data-cites="goldfarb2026comfort">(<code>Flights</code>; <a href="#ref-goldfarb2026comfort" role="doc-biblioref">Goldfarb et al. 2026</a>)</span> and an electric-vehicle conjoint spanning car and SUV buyers <span class="citation" data-cites="forsythe2023technology">(<code>EV adoption</code>; <a href="#ref-forsythe2023technology" role="doc-biblioref">Forsythe et al. 2023</a>)</span>. We use these two validation datasets jointly for checkpoint selection via lowest equal-weight average chance-normalized cross-entropy (<a href="#sec-methodology" class="quarto-xref">Section&nbsp;2</a>), dividing by <span class="math inline">\(\log 2\)</span> on <code>Flights</code> and <span class="math inline">\(\log 3\)</span> on <code>EV adoption</code> so both datasets enter on equal footing. Finally, six held-out test datasets never enter training or checkpoint selection and evaluate unseen-study transfer across new domains, attributes, and response formats.</p>
 <p>Both domains and response formats in the validation and held-out test datasets extend well beyond the binary tasks used in training (<a href="#tbl-datasets" class="quarto-xref">Table&nbsp;1</a>). Alongside binary choices (<code>Flights</code>, <code>Consumer rights</code>, and <code>Vaccine incentives</code>), evaluation covers three-option vehicle choices (<code>EV adoption</code>), a three-option vaccine conjoint with an outside option (<code>Vaccine attributes</code>), three-option food-label selection (<code>Food labels</code>), five-point ordinal policy-support ratings (<code>AI &amp; offshoring</code>), and sixteen-option beverage and snack selection (<code>Vending choice</code>). Each choice task is serialized from its verbatim task instructions, profile attributes, and choice options in a standardized text format (<a href="#fig-pipeline" class="quarto-xref">Figure&nbsp;1</a>, panel a). We release our standalone data standardization pipeline so future work can train and evaluate models directly on these datasets.</p>
 <div id="tbl-datasets" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
@@ -394,31 +387,28 @@ Table&nbsp;1: Summary of training, validation, and held-out test datasets
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Shorthand labels in the Dataset column are used throughout the paper. <span class="math inline">\(K\)</span> is the number of response options per choice task, <span class="math inline">\(N\)</span> is the number of respondents, and <span class="math inline">\(d\)</span> is the total number of non-reference treatment or attribute slopes across each dataset’s experimental design (<a href="#sec-methodology" class="quarto-xref">Section&nbsp;3</a>). Multi-regression designs include <code>Drones</code> (four vendor contexts of 7 slopes each, 28 total), <code>EV adoption</code> (car and SUV segments of 23 slopes each, 46 total), <code>Consumer rights</code> (laptop and washing-machine conjoints of 19 slopes each, 38 total), <code>AI &amp; offshoring</code> (four country-by-arm regressions of 8 slopes each on a five-point support scale from 1 to 5, 32 total), and <code>Vending choice</code> (beverage and snack selections of 5 label slopes each across four labeling systems, 10 total). Restoring each attribute’s omitted reference level yields <span class="math inline">\(P = 18\)</span> y-standardized part-worth levels (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for <code>Flights</code>, <span class="math inline">\(58\)</span> for <code>EV adoption</code>, <span class="math inline">\(56\)</span> for <code>Consumer rights</code>, <span class="math inline">\(48\)</span> for <code>AI &amp; offshoring</code>, <span class="math inline">\(16\)</span> for <code>Vaccine incentives</code>, <span class="math inline">\(18\)</span> for <code>Vaccine attributes</code>, <span class="math inline">\(6\)</span> for <code>Food labels</code>, and <span class="math inline">\(18\)</span> for <code>Vending choice</code>.</p>
+<p><em>Note.</em> Shorthand labels in the Dataset column are used throughout the paper. <span class="math inline">\(K\)</span> is the number of response options per choice task, <span class="math inline">\(N\)</span> is the number of respondents, and <span class="math inline">\(d\)</span> is the total number of non-reference treatment or attribute slopes across each dataset’s experimental design (<a href="#sec-methodology" class="quarto-xref">Section&nbsp;2</a>). Multi-regression designs include <code>Drones</code> (four vendor contexts of 7 slopes each, 28 total), <code>EV adoption</code> (car and SUV segments of 23 slopes each, 46 total), <code>Consumer rights</code> (laptop and washing-machine conjoints of 19 slopes each, 38 total), <code>AI &amp; offshoring</code> (four country-by-arm regressions of 8 slopes each on a five-point support scale from 1 to 5, 32 total), and <code>Vending choice</code> (beverage and snack selections of 5 label slopes each across four labeling systems, 10 total). Restoring each attribute’s omitted reference level yields <span class="math inline">\(P = 18\)</span> y-standardized part-worth levels (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for <code>Flights</code>, <span class="math inline">\(58\)</span> for <code>EV adoption</code>, <span class="math inline">\(56\)</span> for <code>Consumer rights</code>, <span class="math inline">\(48\)</span> for <code>AI &amp; offshoring</code>, <span class="math inline">\(16\)</span> for <code>Vaccine incentives</code>, <span class="math inline">\(18\)</span> for <code>Vaccine attributes</code>, <span class="math inline">\(6\)</span> for <code>Food labels</code>, and <span class="math inline">\(18\)</span> for <code>Vending choice</code>.</p>
 </div>
 </section>
 <section id="choice-training-regimes-and-protocol" class="level2">
 <h2 class="anchored" data-anchor-id="choice-training-regimes-and-protocol">Choice-training regimes and protocol</h2>
 <p>At each model scale, we use a <span class="math inline">\(2 \times 2\)</span> design crossing the inclusion of <code>Electricity</code> (excluded vs.&nbsp;included) with the inclusion of <code>Drones</code> (excluded vs.&nbsp;included). This design defines four choice-training regimes: <code>Off-the-shelf</code> (neither dataset), <code>Electricity</code> (18,591 tasks), <code>Drones</code> (36,297 tasks), and <code>Drones + Electricity</code> (54,888 tasks). <code>Off-the-shelf</code> evaluates the released decision model without choice training. Comparing the four regimes tests whether single-dataset choice training transfers to unseen datasets and whether pooling both choice datasets improves transfer beyond either dataset alone.</p>
-<p>We evaluate the <code>KEV-0.8B</code>, <code>KEV-4B</code>, and <code>KEV-9B</code> open-weight decision models <span class="citation" data-cites="palmer2026kev">(<a href="#ref-palmer2026kev" role="doc-biblioref">Palmer 2026</a>)</span>. Choice training updates low-rank backbone adapters (LoRA) jointly with the trainable decision head via <a href="#eq-resp-ce" class="quarto-xref">Equation&nbsp;2</a> under identical optimization settings across all scales and regimes. During training, we evaluate checkpoints periodically on both validation datasets (<code>Flights</code> and <code>EV adoption</code>) and retain the checkpoint with the lowest equal-weight average chance-normalized cross-entropy. The Web Appendix reports full optimization hyperparameters (<a href="#apptbl-hyperparameters" class="quarto-xref">Table W1</a>), validation training curves (<a href="#appfig-training-curves" class="quarto-xref">Figure W2</a>), and complete attribute-level part-worth figures and tables for every validation and held-out test dataset (Web Appendix D).</p>
+<p>We evaluate the <code>KEV-0.8B</code>, <code>KEV-4B</code>, and <code>KEV-9B</code> open-weight decision models <span class="citation" data-cites="palmer2026kev">(<a href="#ref-palmer2026kev" role="doc-biblioref">Palmer 2026</a>)</span>. Choice training updates low-rank backbone adapters (LoRA) jointly with the trainable decision head via <a href="#eq-resp-ce" class="quarto-xref">Equation&nbsp;2</a> under identical optimization settings across all scales and regimes. During training, we evaluate checkpoints periodically on both validation datasets (<code>Flights</code> and <code>EV adoption</code>) and retain the checkpoint with the lowest equal-weight average chance-normalized cross-entropy. The Web Appendix reports full optimization hyperparameters and selected checkpoints (<a href="#apptbl-hyperparameters" class="quarto-xref">Table W1</a>; <a href="#apptbl-checkpoint-selection" class="quarto-xref">Table W2</a>), training and validation trajectories (<a href="#appfig-training-curves" class="quarto-xref">Figure W2</a>; <a href="#appfig-validation-by-dataset" class="quarto-xref">Figure W3</a>), and complete attribute-level part-worth figures and tables for every validation and held-out test dataset (Web Appendix C).</p>
 </section>
 <section id="sec-results" class="level2">
 <h2 class="anchored" data-anchor-id="sec-results">Results</h2>
-<section id="unseen-study-transfer-across-domains-and-model-scales" class="level3">
-<h3 class="anchored" data-anchor-id="unseen-study-transfer-across-domains-and-model-scales">Unseen-study transfer across domains and model scales</h3>
-<p>Relative to the off-the-shelf checkpoints, pooled choice training (<code>Drones + Electricity</code>) lowers both normalized <span class="math inline">\(\mathrm{MSE}_\beta\)</span> and CE in all 12 held-out test cells, reducing normalized <span class="math inline">\(\mathrm{MSE}_\beta\)</span> by 22% to 75% (<a href="#tbl-results-mse" class="quarto-xref">Table&nbsp;2</a>). Notably, these gains extend both to datasets that share no attributes with the training studies (<code>Food labels</code> and <code>Vaccines</code>) and to response formats absent from training (<a href="#fig-results-overall" class="quarto-xref">Figure&nbsp;2</a>). In particular, although the training data contain only binary choices, pooled models still transfer to three-option choices and five-point ordinal ratings, and unit-average-range normalization places the five-point ordinal scale of <code>AI &amp; offshoring</code> directly on the same unit scale as the binary and three-option choice datasets.</p>
+<p>Across every held-out test dataset and model scale, pooled choice training (<code>Drones + Electricity</code>) lowers both part-worth estimation error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>) and chance-normalized cross-entropy (<span class="math inline">\(\mathrm{nCE}\)</span>) relative to the off-the-shelf models (<a href="#fig-results-overall" class="quarto-xref">Figure&nbsp;2</a>; <a href="#tbl-results-mse" class="quarto-xref">Table&nbsp;2</a>). The reductions in <span class="math inline">\(\mathrm{MSE}_\beta\)</span> range from 12% to 99%, with a median reduction of 74%. Notably, although the training data contain only binary choices, choice training transfers broadly to unseen studies with new response formats (three-option and sixteen-option choices, and five-point ordinal ratings) and new domains such as labor policy, vaccines, and food labeling. Comparing training regimes in <a href="#fig-results-overall" class="quarto-xref">Figure&nbsp;2</a> further shows that training on even a single historical study (<code>Electricity</code> or <code>Drones</code> alone) captures most of this improvement, with the three choice-trained checkpoints clustering far below the off-the-shelf baseline. However, each single-dataset regime increases error on at least one held-out test dataset, whereas pooling both studies is the only regime that consistently improves over the off-the-shelf baseline everywhere while also delivering the strongest validation performance.</p>
 <div id="fig-results-overall" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
 <div aria-describedby="fig-results-overall-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <img src="manuscript-training-assets/fig-results-overall.png" class="img-fluid figure-img" style="width:100.0%">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-results-overall-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;2: Normalized part-worth error across datasets and choice-training regimes
+Figure&nbsp;2: Part-worth error across datasets and choice-training regimes
 </figcaption>
 </figure>
 </div>
-<p>Training on <code>Electricity</code> alone or <code>Drones</code> alone lowers (or matches) normalized <span class="math inline">\(\mathrm{MSE}_\beta\)</span> across all 24 held-out test cells relative to off-the-shelf models, yet pooling both datasets produces substantially stronger and more consistent transfer overall (<a href="#fig-results-overall" class="quarto-xref">Figure&nbsp;2</a>). Pooled training (<code>Drones + Electricity</code>) achieves the lowest CE in all 15 model-by-dataset cells and the lowest normalized <span class="math inline">\(\mathrm{MSE}_\beta\)</span> in 10 of 15 cells, including every held-out test dataset on <code>KEV-0.8B</code> (for example, cutting <code>Consumer rights</code> error from 0.471 to 0.133, compared with 0.272 and 0.299 for single-dataset training). At the same time, lower cross-entropy does not guarantee the lowest normalized <span class="math inline">\(\mathrm{MSE}_\beta\)</span>: pooled training trails a single-dataset run on normalized <span class="math inline">\(\mathrm{MSE}_\beta\)</span> in 5 of 15 cells despite achieving lower CE (e.g., on <code>Food labels</code> for <code>KEV-9B</code>, where <code>Drones</code> attains 0.003 at CE 0.963 versus 0.016 at CE 0.808 for pooled training), and single-dataset training still degrades isolated attribute subsets on <code>AI &amp; offshoring</code> (<a href="#apptbl-ai-offshoring-slopes" class="quarto-xref">Table W5</a>).</p>
-<p>Choice training also reduces error more reliably than scaling model parameters. Scaling off-the-shelf checkpoints from <code>KEV-4B</code> to <code>KEV-9B</code> worsens normalized <span class="math inline">\(\mathrm{MSE}_\beta\)</span> on <code>AI &amp; offshoring</code> (0.067 to 0.084). In contrast, choice-trained <code>KEV-4B</code> outperforms off-the-shelf <code>KEV-9B</code> on all four held-out test datasets (and on <code>Flights</code>), despite having less than half as many parameters.</p>
+<p>Choice training also interacts with model scale (<a href="#fig-results-overall" class="quarto-xref">Figure&nbsp;2</a>; <a href="#tbl-results-mse" class="quarto-xref">Table&nbsp;2</a>). Without choice training, scaling parameters up does not reliably improve econometric recovery. Average <span class="math inline">\(\mathrm{MSE}_\beta\)</span> across the six held-out test datasets rises from 0.0214 for off-the-shelf <code>KEV-0.8B</code> to 0.0393 for off-the-shelf <code>KEV-9B</code>, driven by severe errors on multi-option tasks such as <code>Food labels</code> and <code>Vending choice</code>. Choice training reverses this pattern in two ways. First, choice training outperforms parameter scaling alone: even the smallest choice-trained model (<code>KEV-0.8B</code>, mean <span class="math inline">\(\mathrm{MSE}_\beta = 0.0056\)</span>) achieves nearly sevenfold lower average error than the largest off-the-shelf model (<code>KEV-9B</code>, mean <span class="math inline">\(\mathrm{MSE}_\beta = 0.0393\)</span>). Second, once models undergo choice training, larger parameter counts begin to pay off monotonically. Average <span class="math inline">\(\mathrm{MSE}_\beta\)</span> falls from 0.0056 for pooled <code>KEV-0.8B</code> to 0.0050 for <code>KEV-4B</code> and 0.0022 for <code>KEV-9B</code>, with choice-trained <code>KEV-9B</code> outperforming <code>KEV-0.8B</code> on every held-out test dataset and reducing average error nearly eighteenfold relative to off-the-shelf <code>KEV-9B</code>.</p>
 <div id="tbl-results-mse" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-results-mse-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -736,14 +726,9 @@ Table&nbsp;2: Part-worth error and chance-normalized cross-entropy across datase
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> <span class="math inline">\(\mathrm{MSE}_\beta\)</span> is y-standardized part-worth mean squared error (<a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>). <span class="math inline">\(\mathrm{nCE}\)</span> is chance-normalized cross-entropy, defined as mean task cross-entropy divided by the uniform-guessing baseline <span class="math inline">\(\log K_t\)</span>, where <span class="math inline">\(1.000\)</span> equals uniform guessing (<a href="#sec-methodology" class="quarto-xref">Section&nbsp;3</a>). Within each model panel, <code>Flights</code> and <code>EV adoption</code> are validation datasets and the remaining six are held-out test datasets. Lower values indicate better performance on both metrics. Bold marks the lowest value per model, dataset, and metric, including ties at the reported precision.</p>
+<p><em>Note.</em> <span class="math inline">\(\mathrm{MSE}_\beta\)</span> is y-standardized part-worth mean squared error (<a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>). <span class="math inline">\(\mathrm{nCE}\)</span> is chance-normalized cross-entropy, defined as mean task cross-entropy divided by the uniform-guessing baseline <span class="math inline">\(\log K_t\)</span>, where <span class="math inline">\(1.000\)</span> equals uniform guessing (<a href="#sec-methodology" class="quarto-xref">Section&nbsp;2</a>). Within each model panel, <code>Flights</code> and <code>EV adoption</code> are validation datasets and the remaining six are held-out test datasets. Lower values indicate better performance on both metrics. Bold marks the lowest value per model, dataset, and metric, including ties at the reported precision.</p>
 </div>
-</section>
-<section id="attribute-level-transfer-across-shared-and-unseen-attributes" class="level3">
-<h3 class="anchored" data-anchor-id="attribute-level-transfer-across-shared-and-unseen-attributes">Attribute-level transfer across shared and unseen attributes</h3>
-<p>Because both training datasets include price, aggregate gains for the <code>Consumer rights</code> and <code>AI &amp; offshoring</code> datasets could indicate that the models have learned only price-related information. However, attribute-level estimates rule out this explanation. On <code>Consumer rights</code>, pooled choice training lowers normalized <span class="math inline">\(\mathrm{MSE}_\beta\)</span> across the 50 non-price attribute levels by 31% to 75% (74.5% on <code>KEV-0.8B</code>, 56.8% on <code>KEV-4B</code>, and 31.4% on <code>KEV-9B</code>; <a href="#appfig-consumer-rights-computers-slopes" class="quarto-xref">Figure W6</a>, <a href="#appfig-consumer-rights-laundry-slopes" class="quarto-xref">Figure W7</a>, and <a href="#apptbl-consumer-rights-slopes" class="quarto-xref">Table W4</a>). Similarly, it reduces error across the 36 non-price job levels on <code>AI &amp; offshoring</code> by 18% to 47% (41.1% on <code>KEV-0.8B</code>, 18.0% on <code>KEV-4B</code>, and 47.0% on <code>KEV-9B</code>; <a href="#appfig-ai-offshoring-us-slopes" class="quarto-xref">Figure W8</a>, <a href="#appfig-ai-offshoring-ca-slopes" class="quarto-xref">Figure W9</a>, and <a href="#apptbl-ai-offshoring-slopes" class="quarto-xref">Table W5</a>). Because <code>Food labels</code> and <code>Vaccines</code> share no attributes with training, their gains likewise cannot stem from price information learned during training.</p>
-<p>Despite these improvements, pooled choice training narrows but does not close the gap to human estimates. Some of the largest human effects remain attenuated or over-estimated at every model scale (<a href="#appfig-consumer-rights-computers-slopes" class="quarto-xref">Figure W6</a> and <a href="#appfig-vaccine-attributes-slopes" class="quarto-xref">Figure W11</a>). Complete attribute-level part-worth figures and tables for all two validation datasets and six held-out test datasets appear in Web Appendix D (<a href="#appfig-flights-slopes" class="quarto-xref">Figure W3</a> through <a href="#appfig-vending-choice-slopes" class="quarto-xref">Figure W13</a> and <a href="#apptbl-flights-slopes" class="quarto-xref">Table W2</a> through <a href="#apptbl-vending-choice-slopes" class="quarto-xref">Table W9</a>).</p>
-</section>
+<p>Attribute-level estimates illuminate why choice training works and what error remains (Web Appendix C). On multi-option and experimental studies in particular, off-the-shelf decision models severely exaggerate part-worth magnitudes, reflecting the mode collapse induced by single-label pretraining, and often distort the relative ordering of attributes. Choice training pulls these inflated slopes back toward human magnitudes while generally improving the relative ordering of predicted part-worths across attributes. These gains cannot be explained by price sensitivity learned from the training datasets alone, because large reductions appear both on studies with no price attribute (<code>Food labels</code>, <code>Vending choice</code>, and <code>Vaccine attributes</code>) and on the non-price job attributes of <code>AI &amp; offshoring</code>. At the same time, choice training narrows rather than eliminates the gap to human estimates: visible attenuation and localized bias persist on individual attributes even at the 9B scale (<a href="#appfig-consumer-rights-computers-slopes" class="quarto-xref">Figure W7</a> through <a href="#appfig-vending-choice-slopes" class="quarto-xref">Figure W14</a>). This residual gap directly motivates Experiment 2, which tests whether combining a choice-trained model with a small target-study human pilot closes the remaining error more efficiently than either the pilot alone or an off-the-shelf model.</p>
 </section>
 </section>
 <section id="sec-exp2" class="level1">
@@ -751,6 +736,10 @@ Table&nbsp;2: Part-worth error and chance-normalized cross-entropy across datase
 <section id="setup" class="level2">
 <h2 class="anchored" data-anchor-id="setup">Setup</h2>
 <p>Experiment 2 uses the six held-out test datasets of Experiment 1. We compare three estimators: the human pilot alone, the choice-trained model combined with the pilot (<a href="#eq-eb-shrinkage" class="quarto-xref">Equation&nbsp;8</a>), and, as a baseline, the off-the-shelf model combined with the pilot. Each model alone (<span class="math inline">\(n = 0\)</span>) serves as a reference. At each model scale, the choice-trained model is the <code>Drones + Electricity</code> checkpoint from Experiment 1, and the off-the-shelf model is the corresponding checkpoint prior to choice training. For each dataset, pilot sizes start at the smallest <span class="math inline">\(n\)</span> (with at least two respondents per stratum) for which the pilot OLS fit and every jackknife replicate in <a href="#eq-eb-jackknife" class="quarto-xref">Equation&nbsp;9</a> are full rank in all draws, and increase up to 200 to 400 respondents. We draw 200 pilots per pilot size and reuse the same draws across all estimators and model scales, so comparisons between estimators are paired.</p>
+</section>
+<section id="sec-exp2-results" class="level2">
+<h2 class="anchored" data-anchor-id="sec-exp2-results">Results</h2>
+<p>Across every held-out test dataset, model scale, and pilot size, combining the choice-trained model with a human pilot lowers part-worth estimation error below both the human pilot alone and the off-the-shelf model combined with the same pilot (<a href="#fig-exp2-pilot-eb" class="quarto-xref">Figure&nbsp;3</a>). The shaded band between the gray and navy curves directly demonstrates that pre-inference choice training and post-inference adjustment act as complements. When an off-the-shelf model carries severe prior bias, as on <code>Vaccine attributes</code>, <code>Food labels</code>, and <code>Vending choice</code>, Empirical Bayes shrinkage protects against that bias by placing almost all weight on the noisy pilot, leaving the off-the-shelf combination nearly indistinguishable from the human pilot alone. Because choice training removes most of that bias before inference, Empirical Bayes can safely borrow substantially more strength from the synthetic estimates. Moreover, unlike relying on a synthetic model alone, which stalls at a fixed horizontal bias floor, the Empirical Bayes combination continues to improve as pilot size grows and eventually outperforms both the model alone and the pilot alone. Scaling model parameters from <code>KEV-0.8B</code> to <code>KEV-9B</code> further widens this advantage: larger choice-trained models steadily push the combined error curve downward, whereas larger off-the-shelf models leave the combined curve stagnant or push it back toward the human pilot alone.</p>
 <div id="fig-exp2-pilot-eb" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
 <div aria-describedby="fig-exp2-pilot-eb-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -761,118 +750,14 @@ Figure&nbsp;3: Part-worth error of a human pilot alone and combined with a decis
 </figcaption>
 </figure>
 </div>
-<div id="tbl-exp2-pilot-eb" class="quarto-float quarto-figure quarto-figure-center anchored">
-<figure class="quarto-float quarto-float-tbl figure">
-<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-exp2-pilot-eb-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;3: Effective sample size of a human pilot alone and combined with choice-trained <code>KEV-9B</code>
-</figcaption>
-<div aria-describedby="tbl-exp2-pilot-eb-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<table class="caption-top table" data-custom-style="APATable">
-<colgroup>
-<col style="width: 17%">
-<col style="width: 9%">
-<col style="width: 10%">
-<col style="width: 12%">
-<col style="width: 10%">
-<col style="width: 12%">
-<col style="width: 10%">
-<col style="width: 12%">
-</colgroup>
-<thead>
-<tr class="header">
-<th rowspan="2" style="text-align: left;">Dataset</th>
-<th rowspan="2" style="text-align: right;">Pilot alone</th>
-<th colspan="2" style="text-align: center;">KEV-0.8B + pilot</th>
-<th colspan="2" style="text-align: center;">KEV-4B + pilot</th>
-<th colspan="2" style="text-align: center;">KEV-9B + pilot</th>
-</tr>
-<tr class="even">
-<th style="text-align: right;">Off-the-shelf</th>
-<th style="text-align: right;">Choice-trained</th>
-<th style="text-align: right;">Off-the-shelf</th>
-<th style="text-align: right;">Choice-trained</th>
-<th style="text-align: right;">Off-the-shelf</th>
-<th style="text-align: right;">Choice-trained</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">Consumer rights</td>
-<td style="text-align: right;">36</td>
-<td style="text-align: right;">52</td>
-<td style="text-align: right;"><strong>66</strong></td>
-<td style="text-align: right;">84</td>
-<td style="text-align: right;"><strong>93</strong></td>
-<td style="text-align: right;">77</td>
-<td style="text-align: right;"><strong>88</strong></td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">AI &amp; offshoring</td>
-<td style="text-align: right;">36</td>
-<td style="text-align: right;">264</td>
-<td style="text-align: right;"><strong>295</strong></td>
-<td style="text-align: right;">105</td>
-<td style="text-align: right;"><strong>337</strong></td>
-<td style="text-align: right;">175</td>
-<td style="text-align: right;"><strong>601</strong></td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">Vaccine incentives</td>
-<td style="text-align: right;">36</td>
-<td style="text-align: right;">48</td>
-<td style="text-align: right;"><strong>74</strong></td>
-<td style="text-align: right;">71</td>
-<td style="text-align: right;"><strong>83</strong></td>
-<td style="text-align: right;">89</td>
-<td style="text-align: right;"><strong>126</strong></td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">Vaccine attributes</td>
-<td style="text-align: right;">36</td>
-<td style="text-align: right;">49</td>
-<td style="text-align: right;"><strong>66</strong></td>
-<td style="text-align: right;">41</td>
-<td style="text-align: right;"><strong>83</strong></td>
-<td style="text-align: right;">42</td>
-<td style="text-align: right;"><strong>148</strong></td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">Food labels</td>
-<td style="text-align: right;">36</td>
-<td style="text-align: right;">47</td>
-<td style="text-align: right;"><strong>137</strong></td>
-<td style="text-align: right;">56</td>
-<td style="text-align: right;"><strong>122</strong></td>
-<td style="text-align: right;">44</td>
-<td style="text-align: right;"><strong>187</strong></td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">Vending choice</td>
-<td style="text-align: right;">50</td>
-<td style="text-align: right;">58</td>
-<td style="text-align: right;"><strong>176</strong></td>
-<td style="text-align: right;">54</td>
-<td style="text-align: right;"><strong>235</strong></td>
-<td style="text-align: right;">52</td>
-<td style="text-align: right;"><strong>323</strong></td>
-</tr>
-</tbody>
-</table>
-</div>
-</figure>
-</div>
-<div data-custom-style="Table Note">
-<p><em>Note.</em> Each column pair shows a human pilot of <span class="math inline">\(n\)</span> respondents (Pilot) and that pilot combined with choice-trained <code>KEV-9B</code> (+ <code>KEV-9B</code>); pairs are each dataset’s three smallest pilot sizes, increasing from left to right. Each + <code>KEV-9B</code> entry is the number of respondents a pilot alone needs to reach the same mean y-standardized <span class="math inline">\(\mathrm{MSE}_\beta\)</span> (<a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>) over 200 pilot draws.</p>
-</div>
+<p>Translating these error reductions into effective human sample size highlights the practical payoff for researchers (<a href="#apptbl-exp2-pilot-eb" class="quarto-xref">Table W11</a>). At a common small pilot of 36 human respondents (50 on <code>Vending choice</code>), combining the pilot with a choice-trained model matches the estimation error of 66 to 601 human respondents alone, compared with 41 to 264 when pairing the same pilot with an off-the-shelf model. The contrast is sharpest at the <code>KEV-9B</code> scale on multi-option and rating studies where off-the-shelf models fail most severely. On <code>Vending choice</code>, a 50-respondent pilot paired with off-the-shelf <code>KEV-9B</code> delivers only 52 effective human respondents, whereas pairing the same pilot with choice-trained <code>KEV-9B</code> reaches 323 effective respondents. Similarly, a 36-respondent pilot rises from 44 to 187 effective respondents on <code>Food labels</code>, from 42 to 148 on <code>Vaccine attributes</code>, and from 175 to 601 on <code>AI &amp; offshoring</code>. Post-inference adjustment alone therefore cannot rescue a heavily biased off-the-shelf model, whereas pairing pre-inference choice training with a small human pilot converts synthetic respondents into large, consistent savings in human data collection.</p>
 </section>
 </section>
 <section id="sec-conclusion" class="level1">
 <h1>Conclusion</h1>
-<p>Off-the-shelf foundation models, whether generative LLMs or decision models, struggle to recover human treatment effects in unseen choice studies. Neither larger parameter counts nor higher reasoning effort reliably mitigates regression estimates. In this research, we show that pre-inference choice training of compact open-weight decision models provides consistent improvements. Training on only two historical choice studies lowers both OLS treatment-effect error and cross-entropy across every held-out test dataset and model scale. These gains extend to unseen attributes and new response formats without any target-study human data calibration.</p>
-<p>Our results show how choice training fits alongside existing approaches for using AI models as synthetic respondents. Unlike post-inference calibration methods that require human data from the target study <span class="citation" data-cites="wang2026large leng2026reducing">(<a href="#ref-leng2026reducing" role="doc-biblioref">Leng et al. 2026</a>, <a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span>, choice training relies strictly on historical datasets and can serve as a stronger starting point before any statistical calibration <span class="citation" data-cites="hullman2026human">(<a href="#ref-hullman2026human" role="doc-biblioref">Hullman et al. 2026</a>)</span>. It also generalizes beyond the domain of the training datasets and transfers across new domains and response formats. Finally, whereas large-scale behavioral models depend on hundreds of studies and autoregressive text generation <span class="citation" data-cites="binz2025foundation kolluri2025finetuning">(<a href="#ref-binz2025foundation" role="doc-biblioref"><span class="nocase">Binz et al.</span> 2025</a>, <a href="#ref-kolluri2025finetuning" role="doc-biblioref">Kolluri et al. 2025</a>)</span>, our approach achieves unseen-study transfer from two datasets using a compact model architecture.</p>
-<p>For marketing researchers, these findings carry the following practical implications. Before any human data is collected, choice-trained decision models offer a stronger starting point that can support exploratory pre-testing and experimental design while potentially reducing the residual bias left for post-inference calibration. In addition, pooling various training datasets yields more dependable transfer than single-dataset training. Also, choice training reduces error more consistently than scaling model parameters. Because decision models also return exact choice probabilities without Monte Carlo sampling cost, these gains require far less compute than generative LLMs.</p>
-<p>Our results also expose a limitation of training on cross-entropy alone. Across training regimes, the lowest-CE checkpoint fails to achieve the lowest normalized <span class="math inline">\(\mathrm{MSE}_\beta\)</span> in 5 of 15 model-by-dataset cells, and single-dataset training can still worsen individual attribute subsets while lowering overall cross-entropy. Lower cross-entropy therefore does not guarantee the most accurate part-worth recovery. One plausible reason is that cross-entropy weights every choice task equally without directly penalizing bias in treatment-versus-control contrasts. Because decision models yield exact, differentiable expected OLS slopes (<a href="#eq-pop-ols" class="quarto-xref">Equation&nbsp;4</a>), future research can train jointly on respondent-level cross-entropy and a direct treatment-effect loss.</p>
-<p>Moreover, because pooled training combines two datasets and more choice tasks than either single-dataset run, matched-volume ablations are needed to separate dataset diversity from data volume. Similarly, choice-training generative LLMs and comparing with decision models would isolate architectural advantages of decision models from training-data gains. On the estimation side, choice-trained models still attenuate or overshoot some of the largest human effects at every scale. Extending choice training to ordinal scales, non-US samples, and richer respondent covariates therefore offers a natural next step toward generating more general synthetic respondents.</p>
+<p>Off-the-shelf foundation models struggle to recover human treatment effects in unseen choice studies, and scaling model parameters alone does not resolve this bias. Pre-inference choice training on historical choice microdata changes that calculus: compact decision models transfer broadly across domains and response formats without target-study data, and they substantially amplify the efficiency of post-inference shrinkage when paired with a small human pilot. More broadly, our findings suggest that synthetic-respondent methodology should pair pre-inference choice training with post-inference adjustment as complementary stages of a single workflow rather than treating them as competing alternatives.</p>
+<p>For marketing practitioners and research organizations, this workflow offers a direct managerial payoff. Firms routinely accumulate archives of past conjoint surveys, pricing tests, and discrete-choice experiments. By choice-training a compact open-weight decision model once on pooled archival studies, managers gain a low-bias simulator for exploratory pre-testing and experimental design before any new fieldwork begins, without the Monte Carlo sampling overhead of generative LLMs. When launching a new product, pricing, or messaging study, pairing that choice-trained model with a small human pilot reduces recruitment costs and shortens research cycles far more effectively than deploying a larger off-the-shelf model or relying on post-inference adjustment alone.</p>
+<p>Several limitations point to productive directions for future research. First, because decision models yield exact, differentiable expected OLS slopes (<a href="#eq-pop-ols" class="quarto-xref">Equation&nbsp;4</a>), future work can combine respondent-level cross-entropy with direct treatment-effect objectives to narrow the attribute-level errors that persist even after choice training. Second, matched-volume ablations are needed to separate training-dataset diversity from sample size, alongside head-to-head comparisons against choice-trained generative LLMs and extensions to ordinal scales, richer respondent covariates, and non-US populations. Finally, integrating choice-trained decision models with richer post-inference debiasing frameworks <span class="citation" data-cites="wang2026large leng2026reducing">(<a href="#ref-leng2026reducing" role="doc-biblioref">Leng et al. 2026</a>, <a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span> and extending beyond linear part-worths to heterogeneous individual-level preference models remain promising next steps.</p>
 </section>
 <section id="declarations" class="level1 unnumbered">
 <h1 class="unnumbered">Declarations</h1>
@@ -909,9 +794,6 @@ Berke A, Ding G, Chin C, Gopalakrishnan K, Larson K, Balakrishnan H, Li MZ (2023
 <div id="ref-brand2023using" class="csl-entry" role="listitem">
 Brand J, Israeli A, Ngwe D (2023) <em>Using <span>LLMs</span> for market research</em>. Working Paper 23-062 (Harvard Business School).
 </div>
-<div id="ref-deusser2026evaluatingbenchmarkingmodeljev" class="csl-entry" role="listitem">
-Deußer T, Sparrenberg L, Sifa R (2026) <a href="https://arxiv.org/abs/2609.37647">Evaluating and benchmarking the system one model <span>Jev</span></a>. <em>arXiv preprint arXiv:2609.37647</em>.
-</div>
 <div id="ref-forsythe2023technology" class="csl-entry" role="listitem">
 Forsythe CR, Gillingham KT, Michalek JJ, Whitefoot KS (2023) Technology advancement is driving electric vehicle adoption. <em>Proceedings of the National Academy of Sciences</em> 120(23):e2219396120. <a href="https://doi.org/10.1073/pnas.2219396120">https://doi.org/10.1073/pnas.2219396120</a>.
 </div>
@@ -945,14 +827,8 @@ Horton JJ, Filippas A, Manning BS (2023) <em>Large language models as simulated 
 <div id="ref-hu2021lora" class="csl-entry" role="listitem">
 Hu EJ, Shen Y, Wallis P, Allen-Zhu Z, Li Y, Wang S, Wang L, Chen W (2021) Lora: Low-rank adaptation of large language models. <em>arXiv preprint arXiv:2106.09685</em>.
 </div>
-<div id="ref-huang-etal-2026-distribution" class="csl-entry" role="listitem">
-Huang J, Li M, Shao S (2026) <a href="https://doi.org/10.18653/v1/2026.findings-acl.457">Distribution shift alignment helps <span>LLM</span>s simulate survey response distributions</a>. <em>Findings of the <span>A</span>ssociation for <span>C</span>omputational <span>L</span>inguistics: <span>ACL</span> 2026</em>, 9395–9409.
-</div>
 <div id="ref-hullman2026human" class="csl-entry" role="listitem">
 Hullman J, Broska D, Sun H, Shaw A (2026) This human study did not involve human subjects: Validating LLM simulations as behavioral evidence. <em>arXiv preprint arXiv:2602.15785</em>.
-</div>
-<div id="ref-kadavath2022language" class="csl-entry" role="listitem">
-<span class="nocase">Kadavath S, Conerly T, Askell A, Henighan T, Drain D, Perez E, Schiefer N, et al.</span> (2022) Language models (mostly) know what they know. <em>arXiv preprint arXiv:2207.05221</em>.
 </div>
 <div id="ref-kantorowicz2026consumers" class="csl-entry" role="listitem">
 Kantorowicz-Reznichenko E, Van Heusden A, Kantorowicz J (2026) Consumers’ rights in the shadow of the brand: A conjoint experiment on the valuation and trade-offs of contractual rights. <em>Journal of Law &amp; Empirical Analysis</em> 3(1):105–126.
@@ -966,17 +842,11 @@ Kreps S, Dasgupta N, Brownstein JS, Hswen Y, Kriner DL (2021) Public attitudes t
 <div id="ref-kreps2020factors" class="csl-entry" role="listitem">
 Kreps S, Prasad S, Brownstein JS, Hswen Y, Garibaldi BT, Zhang B, Kriner DL (2020) Factors associated with <span>US</span> adults’ likelihood of accepting COVID-19 vaccination. <em>JAMA Network Open</em> 3(10):e2025594.
 </div>
-<div id="ref-ku2026siliconsamplingcrosssurveytransfer" class="csl-entry" role="listitem">
-Ku CT, Hsu C, Huang PC, Liu FC, Cheng IL, Kang Y (2026) <a href="https://arxiv.org/abs/2607.03091">Silicon sampling via cross-survey transfer</a>. <em>arXiv preprint arXiv:2607.03091</em>.
-</div>
 <div id="ref-leeper2020measuring" class="csl-entry" role="listitem">
 Leeper TJ, Hobolt SB, Tilley J (2020) Measuring subgroup preferences in conjoint experiments. <em>Political Analysis</em> 28(2):207–221.
 </div>
 <div id="ref-leng2026reducing" class="csl-entry" role="listitem">
 Leng Y, Sang Y, Agarwal A (2026) Reducing disparity between <span>LLM</span>s and humans: Optimal <span>LLM</span> sample calibration. <em>Marketing Science</em>. <a href="https://doi.org/10.1287/mksc.2024.0983">https://doi.org/10.1287/mksc.2024.0983</a>.
-</div>
-<div id="ref-louviere2000stated" class="csl-entry" role="listitem">
-Louviere JJ, Hensher DA, Swait JD (2000) <em>Stated choice methods: Analysis and applications</em> (Cambridge university press).
 </div>
 <div id="ref-mackinnon2023cluster" class="csl-entry" role="listitem">
 MacKinnon JG, Nielsen MØ, Webb MD (2023) Cluster-robust inference: A guide to empirical practice. <em>Journal of Econometrics</em> 232(2):272–299.
@@ -993,32 +863,17 @@ Rosenman ET, Basse G, Owen AB, Baiocchi M (2023) Combining observational and exp
 <div id="ref-pmlr-v202-santurkar23a" class="csl-entry" role="listitem">
 Santurkar S, Durmus E, Ladhak F, Lee C, Liang P, Hashimoto T (2023) <a href="https://proceedings.mlr.press/v202/santurkar23a.html">Whose opinions do language models reflect?</a> <em>Proceedings of the 40th <span class="nocase">International Conference on Machine Learning</span></em>, 29971–30004.
 </div>
-<div id="ref-suh-etal-2025-language" class="csl-entry" role="listitem">
-Suh J, Jahanparast E, Moon S, Kang M, Chang S (2025) <a href="https://doi.org/10.18653/v1/2025.acl-long.1028">Language model fine-tuning on scaled survey data for predicting distributions of public opinions</a>. <em>Proceedings of the 63rd annual meeting of the <span>A</span>ssociation for <span>C</span>omputational <span>L</span>inguistics (volume 1: Long papers)</em>, 21147–21170.
-</div>
-<div id="ref-swait1993role" class="csl-entry" role="listitem">
-Swait J, Louviere J (1993) The role of the scale parameter in the estimation and comparison of multinomial logit models. <em>Journal of marketing research</em> 30(3):305–314.
-</div>
 <div id="ref-toubia2025database" class="csl-entry" role="listitem">
 Toubia O, Gui GZ, Peng T, Merlau DJ, Li A, Chen H (2025) Database report: <span>Twin-2K-500</span>: A data set for building digital twins of over 2,000 people based on their answers to over 500 questions. <em>Marketing Science</em> 44(6):1446–1455.
 </div>
-<div id="ref-train2009discrete" class="csl-entry" role="listitem">
-Train KE (2009) <em>Discrete choice methods with simulation</em> (Cambridge university press).
-</div>
 <div id="ref-wadi2025monte" class="csl-entry" role="listitem">
 Wadi D, Fredette M (2025) A <span>Monte-Carlo</span> sampling framework for reliable evaluation of large language models using behavioral analysis. <em>Findings of the <span class="nocase">Association for Computational Linguistics</span>: <span>EMNLP</span> 2025</em>, 9414–9432.
-</div>
-<div id="ref-wadi2026every" class="csl-entry" role="listitem">
-Wadi D, Ghodrat M, Philp M (2026) Every token counts: Exact <span>Likert</span>-scale distributions for measuring LLM attitudes and biases. <em>arXiv preprint arXiv:2608.10503</em>.
 </div>
 <div id="ref-wadi2026whom" class="csl-entry" role="listitem">
 Wadi D, Ma Y (2026) Whom do AI agents serve? Role-induced sponsorship bias in decision models and generative LLMs. <em>arXiv preprint arXiv:2609.17989</em>.
 </div>
 <div id="ref-wang2026large" class="csl-entry" role="listitem">
 Wang M, Zhang DJ, Zhang H (2026) Large language models for market research: A data-augmentation approach. <em>Marketing Science</em> 45(4):728–751. <a href="https://doi.org/10.1287/mksc.2025.0009">https://doi.org/10.1287/mksc.2025.0009</a>.
-</div>
-<div id="ref-wang2025can" class="csl-entry" role="listitem">
-Wang S, Hunt K, Tang S, Joseph K (2025) Can finetuing LLMs on small human samples increase heterogeneity, alignment, and belief-action coherence? <em>arXiv preprint arXiv:2511.21218</em>.
 </div>
 <div id="ref-wu2025partisan" class="csl-entry" role="listitem">
 Wu VY (2025) Partisan energy preferences in the united states: Republicans prioritize price, democrats also consider renewables. <em>Energy Research &amp; Social Science</em> 123:103997.
@@ -1032,7 +887,7 @@ Ye Z, Zhao J, Wang L (2025) Fine-tune, then rectify. <em>arXiv e-prints</em>:arX
 <section id="web-appendix" class="level1 unnumbered">
 <h1 class="unnumbered">Web Appendix</h1>
 <section id="app-architecture" class="level2 unnumbered">
-<h2 class="unnumbered anchored" data-anchor-id="app-architecture">Web Appendix A: Token serialization, query-key readout, and covariate mappings</h2>
+<h2 class="unnumbered anchored" data-anchor-id="app-architecture">Web Appendix A: Token serialization and pointer-head readout</h2>
 <p><strong>Serialization.</strong> Each task context <span class="math inline">\(c_t\)</span> appears as a branch that begins with a question marker and the task instructions, places each of the <span class="math inline">\(K_t\)</span> options between an option-start and an option-end marker, and ends with a decision marker (<a href="#appfig-input-vaccines" class="quarto-xref">Figure W1</a>). The five markers reuse reserved tokens from the backbone vocabulary, so the serialization introduces no new embeddings. Because every task branch attends to the same shared state block, several tasks for one respondent can be scored against a single encoded state.</p>
 <p><strong>Query-key readout.</strong> Let <span class="math inline">\(\mathbf{h}_t^{\mathrm{dec}}\)</span> be the final-layer hidden state at the decision marker of task <span class="math inline">\(t\)</span>, and <span class="math inline">\(\mathbf{h}_{t,k}\)</span> the hidden state at the option-end marker of option <span class="math inline">\(k\)</span>. The pointer head projects both into a <span class="math inline">\(d_p\)</span>-dimensional space,</p>
 <p><span id="eq-pointer-readout"><span class="math display">\[
@@ -1047,13 +902,14 @@ z_{t,k}(\theta) = \frac{\mathbf{b}_{t,k}^{\top} \mathbf{a}_t}{\sqrt{d_p}},
 <img src="diagrams-tikz/fig_input_vaccines.png" class="img-fluid figure-img" style="width:100.0%">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-appfig" id="appfig-input-vaccines-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure W1: Full decision model input for one unseen-study task (Vaccines)
+Figure W1: Full decision model input for one unseen-study task (<code>Vaccine attributes</code>)
 </figcaption>
 </figure>
 </div>
+<div style="page-break-after: always;"></div>
 </section>
 <section id="app-hyperparameters" class="level2 unnumbered">
-<h2 class="unnumbered anchored" data-anchor-id="app-hyperparameters">Web Appendix B: Choice-training hyperparameters</h2>
+<h2 class="unnumbered anchored" data-anchor-id="app-hyperparameters">Web Appendix B: Choice-training hyperparameters and checkpoint selection</h2>
 <div id="apptbl-hyperparameters" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-apptbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-apptbl" id="apptbl-hyperparameters-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -1174,7 +1030,148 @@ Table W1: Choice-training hyperparameters shared by all trained runs
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Settings are identical across the three model scales and three choice-training regimes. Revision hashes uniquely identify the base checkpoints of <span class="citation" data-cites="palmer2026kev">Palmer (<a href="#ref-palmer2026kev" role="doc-biblioref">2026</a>)</span>. Steps count single-dataset mini-batches. Selected steps report the checkpoint with the lowest <code>Flights</code> <span class="math inline">\(\mathrm{MSE}_\beta\)</span> for <code>KEV-0.8B</code>, <code>KEV-4B</code>, and <code>KEV-9B</code>, respectively.</p>
+<p><em>Note.</em> Settings are identical across the three model scales and three choice-training regimes. Revision hashes uniquely identify the base checkpoints of <span class="citation" data-cites="palmer2026kev">Palmer (<a href="#ref-palmer2026kev" role="doc-biblioref">2026</a>)</span>. Steps count single-dataset mini-batches of 40 tasks. Selected steps report the checkpoint with the lowest equal-weight average validation chance-normalized cross-entropy (<span class="math inline">\(\mathrm{nCE}\)</span>) across <code>Flights</code> and <code>EV adoption</code> for <code>KEV-0.8B</code>, <code>KEV-4B</code>, and <code>KEV-9B</code>, respectively.</p>
+</div>
+<div id="apptbl-checkpoint-selection" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-apptbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-apptbl" id="apptbl-checkpoint-selection-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table W2: Selected checkpoints and validation metrics across model scales and choice-training regimes
+</figcaption>
+<div aria-describedby="apptbl-checkpoint-selection-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table" data-custom-style="APATable">
+<colgroup>
+<col style="width: 21%">
+<col style="width: 8%">
+<col style="width: 9%">
+<col style="width: 19%">
+<col style="width: 8%">
+<col style="width: 10%">
+<col style="width: 8%">
+<col style="width: 10%">
+</colgroup>
+<thead>
+<tr class="header">
+<th rowspan="2" style="text-align: left;">Regime</th>
+<th rowspan="2" style="text-align: right;">Step</th>
+<th rowspan="2" style="text-align: right;">Epoch</th>
+<th rowspan="2" style="text-align: right;">Composite <span class="math inline">\(\mathrm{nCE}\)</span></th>
+<th colspan="2" style="text-align: center;">Flights</th>
+<th colspan="2" style="text-align: center;">EV adoption</th>
+</tr>
+<tr class="even">
+<th style="text-align: right;"><span class="math inline">\(\mathrm{nCE}\)</span></th>
+<th style="text-align: right;"><span class="math inline">\(\mathrm{MSE}_\beta\)</span></th>
+<th style="text-align: right;"><span class="math inline">\(\mathrm{nCE}\)</span></th>
+<th style="text-align: right;"><span class="math inline">\(\mathrm{MSE}_\beta\)</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td colspan="8" style="text-align: center;"><em>KEV-0.8B</em></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Electricity</td>
+<td style="text-align: right;">512</td>
+<td style="text-align: right;">1.10</td>
+<td style="text-align: right;">0.909</td>
+<td style="text-align: right;"><strong>0.889</strong></td>
+<td style="text-align: right;"><strong>0.0059</strong></td>
+<td style="text-align: right;">0.930</td>
+<td style="text-align: right;">0.0172</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Drones</td>
+<td style="text-align: right;">1,408</td>
+<td style="text-align: right;">1.55</td>
+<td style="text-align: right;">0.923</td>
+<td style="text-align: right;">0.930</td>
+<td style="text-align: right;">0.0103</td>
+<td style="text-align: right;">0.916</td>
+<td style="text-align: right;">0.0177</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Drones + Electricity</td>
+<td style="text-align: right;">512</td>
+<td style="text-align: right;">0.37</td>
+<td style="text-align: right;"><strong>0.899</strong></td>
+<td style="text-align: right;">0.901</td>
+<td style="text-align: right;">0.0072</td>
+<td style="text-align: right;"><strong>0.897</strong></td>
+<td style="text-align: right;"><strong>0.0153</strong></td>
+</tr>
+<tr class="odd">
+<td colspan="8" style="text-align: center;"><em>KEV-4B</em></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Electricity</td>
+<td style="text-align: right;">1,395</td>
+<td style="text-align: right;">3.00</td>
+<td style="text-align: right;">0.877</td>
+<td style="text-align: right;">0.849</td>
+<td style="text-align: right;"><strong>0.0023</strong></td>
+<td style="text-align: right;">0.905</td>
+<td style="text-align: right;">0.0153</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Drones</td>
+<td style="text-align: right;">1,408</td>
+<td style="text-align: right;">1.55</td>
+<td style="text-align: right;">0.870</td>
+<td style="text-align: right;">0.874</td>
+<td style="text-align: right;">0.0048</td>
+<td style="text-align: right;">0.865</td>
+<td style="text-align: right;">0.0109</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Drones + Electricity</td>
+<td style="text-align: right;">3,584</td>
+<td style="text-align: right;">2.61</td>
+<td style="text-align: right;"><strong>0.851</strong></td>
+<td style="text-align: right;"><strong>0.848</strong></td>
+<td style="text-align: right;">0.0025</td>
+<td style="text-align: right;"><strong>0.854</strong></td>
+<td style="text-align: right;"><strong>0.0099</strong></td>
+</tr>
+<tr class="odd">
+<td colspan="8" style="text-align: center;"><em>KEV-9B</em></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Electricity</td>
+<td style="text-align: right;">1,395</td>
+<td style="text-align: right;">3.00</td>
+<td style="text-align: right;">0.864</td>
+<td style="text-align: right;">0.847</td>
+<td style="text-align: right;">0.0022</td>
+<td style="text-align: right;">0.881</td>
+<td style="text-align: right;">0.0127</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Drones</td>
+<td style="text-align: right;">1,408</td>
+<td style="text-align: right;">1.55</td>
+<td style="text-align: right;">0.851</td>
+<td style="text-align: right;">0.849</td>
+<td style="text-align: right;">0.0023</td>
+<td style="text-align: right;">0.854</td>
+<td style="text-align: right;"><strong>0.0085</strong></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Drones + Electricity</td>
+<td style="text-align: right;">3,584</td>
+<td style="text-align: right;">2.61</td>
+<td style="text-align: right;"><strong>0.842</strong></td>
+<td style="text-align: right;"><strong>0.839</strong></td>
+<td style="text-align: right;"><strong>0.0018</strong></td>
+<td style="text-align: right;"><strong>0.844</strong></td>
+<td style="text-align: right;">0.0086</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<div data-custom-style="Table Note">
+<p><em>Note.</em> Each row reports the checkpoint achieving the lowest composite validation chance-normalized cross-entropy (<span class="math inline">\(\mathrm{nCE}\)</span>), defined as the equal-weight average of <span class="math inline">\(\mathrm{nCE}\)</span> across <code>Flights</code> and <code>EV adoption</code>, evaluated every 128 training steps (plus step 0 and the final step). Bold marks the lowest value within each model scale and column.</p>
 </div>
 <div id="appfig-training-curves" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-appfig figure">
@@ -1182,21 +1179,30 @@ Table W1: Choice-training hyperparameters shared by all trained runs
 <img src="manuscript-training-assets/training-regimes/appfig-training-curves.png" class="img-fluid figure-img" style="width:100.0%">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-appfig" id="appfig-training-curves-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure W2: Training cross-entropy and validation metrics over choice training
+Figure W2: Training cross-entropy and composite validation metrics over choice training
 </figcaption>
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Training CE is a moving average over 0.1 epoch of the per-mini-batch loss. Validation metrics are evaluated on <code>Flights</code> every 32 steps, starting from the off-the-shelf model at epoch 0. Dots mark the checkpoint with the lowest <code>Flights</code> <span class="math inline">\(\mathrm{MSE}_\beta\)</span>, which is used for all test evaluations.</p>
+<p><em>Note.</em> Training CE is a 0.1-epoch moving average of the per-mini-batch cross-entropy loss. Validation <span class="math inline">\(\mathrm{nCE}\)</span> and validation <span class="math inline">\(\mathrm{MSE}_\beta\)</span> report equal-weight averages across <code>Flights</code> and <code>EV adoption</code>, evaluated every 128 steps (plus step 0 and the final step). Epoch 0 evaluates the rank-128 initialized training checkpoint (<span class="math inline">\(\alpha_{\mathrm{LoRA}} / r = 1\)</span>; <a href="#apptbl-hyperparameters" class="quarto-xref">Table W1</a>), which differs from the unmodified shipped rank-16 checkpoint (<span class="math inline">\(\alpha_{\mathrm{LoRA}} / r = 2\)</span>) reported as Off-the-shelf in <a href="#tbl-results-mse" class="quarto-xref">Table&nbsp;2</a>. The dashed line marks the uniform-guessing baseline (<span class="math inline">\(\mathrm{nCE} = 1\)</span>). Dots mark the checkpoint with the lowest composite validation <span class="math inline">\(\mathrm{nCE}\)</span>, which is used for all test evaluations (<a href="#apptbl-checkpoint-selection" class="quarto-xref">Table W2</a>).</p>
+</div>
+<div id="appfig-validation-by-dataset" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-appfig figure">
+<div aria-describedby="appfig-validation-by-dataset-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="manuscript-training-assets/training-regimes/appfig-validation-by-dataset.png" class="img-fluid figure-img" style="width:100.0%">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-appfig" id="appfig-validation-by-dataset-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure W3: Validation chance-normalized cross-entropy and part-worth error by validation dataset over choice training
+</figcaption>
+</figure>
+</div>
+<div data-custom-style="Table Note">
+<p><em>Note.</em> Curves disaggregate the composite validation trajectories in <a href="#appfig-training-curves" class="quarto-xref">Figure W2</a> into <code>Flights</code> and <code>EV adoption</code> separately, evaluated every 128 steps (plus step 0 and the final step). As in <a href="#appfig-training-curves" class="quarto-xref">Figure W2</a>, epoch 0 evaluates the rank-128 initialized training checkpoint (<span class="math inline">\(\alpha_{\mathrm{LoRA}} / r = 1\)</span>) rather than the unmodified shipped rank-16 checkpoint reported as Off-the-shelf in <a href="#tbl-results-mse" class="quarto-xref">Table&nbsp;2</a>. The dashed line marks the uniform-guessing baseline (<span class="math inline">\(\mathrm{nCE} = 1\)</span>). Dots mark the checkpoint selected by lowest composite validation <span class="math inline">\(\mathrm{nCE}\)</span> (<a href="#apptbl-checkpoint-selection" class="quarto-xref">Table W2</a>).</p>
 </div>
 <div style="page-break-after: always;"></div>
 </section>
-<section id="app-sup-assets" class="level2 unnumbered">
-<h2 class="unnumbered anchored" data-anchor-id="app-sup-assets">Web Appendix C: Supplementary tables and figure</h2>
-<div style="page-break-after: always;"></div>
-</section>
 <section id="app-ols-partworths" class="level2 unnumbered">
-<h2 class="unnumbered anchored" data-anchor-id="app-ols-partworths">Web Appendix D: Attribute-level OLS part-worth estimates</h2>
+<h2 class="unnumbered anchored" data-anchor-id="app-ols-partworths">Web Appendix C: Experiment 1 attribute-level OLS part-worth estimates</h2>
 <p>This appendix reports complete attribute-level y-standardized OLS part-worth estimates (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for both validation datasets and all six held-out test datasets listed in <a href="#tbl-datasets" class="quarto-xref">Table&nbsp;1</a>. For each dataset, figures and companion tables compare the full-sample human benchmark against off-the-shelf and pooled (<code>Drones + Electricity</code>) choice-trained decision models across <code>KEV-0.8B</code>, <code>KEV-4B</code>, and <code>KEV-9B</code>, with summary y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>) matching <a href="#tbl-results-mse" class="quarto-xref">Table&nbsp;2</a>.</p>
 <section id="validation-datasets" class="level3 unnumbered">
 <h3 class="unnumbered anchored" data-anchor-id="validation-datasets">Validation datasets</h3>
@@ -1208,17 +1214,17 @@ Figure W2: Training cross-entropy and validation metrics over choice training
 <img src="manuscript-training-assets/appendix-ols/appfig-flights-slopes.png" class="img-fluid figure-img" style="width:100.0%">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-appfig" id="appfig-flights-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure W3: Flights y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+Figure W4: Flights y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
 </figcaption>
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) on the validation dataset <code>Flights</code> <span class="citation" data-cites="goldfarb2026comfort">(<a href="#ref-goldfarb2026comfort" role="doc-biblioref">Goldfarb et al. 2026</a>)</span> across all three model scales, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-flights-slopes" class="quarto-xref">Table W2</a>.</p>
+<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) on the validation dataset <code>Flights</code> <span class="citation" data-cites="goldfarb2026comfort">(<a href="#ref-goldfarb2026comfort" role="doc-biblioref">Goldfarb et al. 2026</a>)</span> across all three model scales, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-flights-slopes" class="quarto-xref">Table W3</a>.</p>
 </div>
 <div id="apptbl-flights-slopes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-apptbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-apptbl" id="apptbl-flights-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table W2: Flights y-standardized part-worths by attribute
+Table W3: Flights y-standardized part-worths by attribute
 </figcaption>
 <div aria-describedby="apptbl-flights-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table" data-custom-style="APATable">
@@ -1446,7 +1452,7 @@ Table W2: Flights y-standardized part-worths by attribute
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across all 18 attribute levels on the validation dataset <code>Flights</code> <span class="citation" data-cites="goldfarb2026comfort">(<a href="#ref-goldfarb2026comfort" role="doc-biblioref">Goldfarb et al. 2026</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>), with bold marking the lower value per model scale. Values correspond to <a href="#appfig-flights-slopes" class="quarto-xref">Figure W3</a>.</p>
+<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across all 18 attribute levels on the validation dataset <code>Flights</code> <span class="citation" data-cites="goldfarb2026comfort">(<a href="#ref-goldfarb2026comfort" role="doc-biblioref">Goldfarb et al. 2026</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>), with bold marking the lower value per model scale. Values correspond to <a href="#appfig-flights-slopes" class="quarto-xref">Figure W4</a>.</p>
 </div>
 </section>
 <section id="ev-adoption" class="level4 unnumbered">
@@ -1457,12 +1463,12 @@ Table W2: Flights y-standardized part-worths by attribute
 <img src="manuscript-training-assets/appendix-ols/appfig-ev-adoption-car-slopes.png" class="img-fluid figure-img" style="width:100.0%">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-appfig" id="appfig-ev-adoption-car-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure W4: EV adoption (car segment) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+Figure W5: EV adoption (car segment) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
 </figcaption>
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for the car segment (29 attribute levels) of the validation dataset <code>EV adoption</code> <span class="citation" data-cites="forsythe2023technology">(<a href="#ref-forsythe2023technology" role="doc-biblioref">Forsythe et al. 2023</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-ev-adoption-slopes" class="quarto-xref">Table W3</a>.</p>
+<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for the car segment (29 attribute levels) of the validation dataset <code>EV adoption</code> <span class="citation" data-cites="forsythe2023technology">(<a href="#ref-forsythe2023technology" role="doc-biblioref">Forsythe et al. 2023</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-ev-adoption-slopes" class="quarto-xref">Table W4</a>.</p>
 </div>
 <div id="appfig-ev-adoption-suv-slopes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-appfig figure">
@@ -1470,17 +1476,17 @@ Figure W4: EV adoption (car segment) y-standardized part-worths by attribute for
 <img src="manuscript-training-assets/appendix-ols/appfig-ev-adoption-suv-slopes.png" class="img-fluid figure-img" style="width:100.0%">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-appfig" id="appfig-ev-adoption-suv-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure W5: EV adoption (SUV segment) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+Figure W6: EV adoption (SUV segment) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
 </figcaption>
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for the SUV segment (29 attribute levels) of the validation dataset <code>EV adoption</code> <span class="citation" data-cites="forsythe2023technology">(<a href="#ref-forsythe2023technology" role="doc-biblioref">Forsythe et al. 2023</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-ev-adoption-slopes" class="quarto-xref">Table W3</a>.</p>
+<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for the SUV segment (29 attribute levels) of the validation dataset <code>EV adoption</code> <span class="citation" data-cites="forsythe2023technology">(<a href="#ref-forsythe2023technology" role="doc-biblioref">Forsythe et al. 2023</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-ev-adoption-slopes" class="quarto-xref">Table W4</a>.</p>
 </div>
 <div id="apptbl-ev-adoption-slopes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-apptbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-apptbl" id="apptbl-ev-adoption-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table W3: EV adoption y-standardized part-worths by vehicle segment and attribute
+Table W4: EV adoption y-standardized part-worths by vehicle segment and attribute
 </figcaption>
 <div aria-describedby="apptbl-ev-adoption-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table" data-custom-style="APATable">
@@ -2114,7 +2120,7 @@ Table W3: EV adoption y-standardized part-worths by vehicle segment and attribut
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across the 29 car and 29 SUV attribute levels (58 total) on the validation dataset <code>EV adoption</code> <span class="citation" data-cites="forsythe2023technology">(<a href="#ref-forsythe2023technology" role="doc-biblioref">Forsythe et al. 2023</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>) averaged across both segments, with bold marking the lower value per model scale. Values correspond to <a href="#appfig-ev-adoption-car-slopes" class="quarto-xref">Figure W4</a> and <a href="#appfig-ev-adoption-suv-slopes" class="quarto-xref">Figure W5</a>.</p>
+<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across the 29 car and 29 SUV attribute levels (58 total) on the validation dataset <code>EV adoption</code> <span class="citation" data-cites="forsythe2023technology">(<a href="#ref-forsythe2023technology" role="doc-biblioref">Forsythe et al. 2023</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>) averaged across both segments, with bold marking the lower value per model scale. Values correspond to <a href="#appfig-ev-adoption-car-slopes" class="quarto-xref">Figure W5</a> and <a href="#appfig-ev-adoption-suv-slopes" class="quarto-xref">Figure W6</a>.</p>
 </div>
 </section>
 </section>
@@ -2128,12 +2134,12 @@ Table W3: EV adoption y-standardized part-worths by vehicle segment and attribut
 <img src="manuscript-training-assets/appendix-ols/appfig-consumer-rights-computers-slopes.png" class="img-fluid figure-img" style="width:100.0%">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-appfig" id="appfig-consumer-rights-computers-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure W6: Consumer rights (computers) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+Figure W7: Consumer rights (computers) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
 </figcaption>
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for the laptop conjoint (28 attribute levels) in the held-out test dataset <code>Consumer rights</code> <span class="citation" data-cites="kantorowicz2026consumers">(<a href="#ref-kantorowicz2026consumers" role="doc-biblioref">Kantorowicz-Reznichenko et al. 2026</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-consumer-rights-slopes" class="quarto-xref">Table W4</a>.</p>
+<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for the laptop conjoint (28 attribute levels) in the held-out test dataset <code>Consumer rights</code> <span class="citation" data-cites="kantorowicz2026consumers">(<a href="#ref-kantorowicz2026consumers" role="doc-biblioref">Kantorowicz-Reznichenko et al. 2026</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-consumer-rights-slopes" class="quarto-xref">Table W5</a>.</p>
 </div>
 <div id="appfig-consumer-rights-laundry-slopes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-appfig figure">
@@ -2141,17 +2147,17 @@ Figure W6: Consumer rights (computers) y-standardized part-worths by attribute f
 <img src="manuscript-training-assets/appendix-ols/appfig-consumer-rights-laundry-slopes.png" class="img-fluid figure-img" style="width:100.0%">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-appfig" id="appfig-consumer-rights-laundry-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure W7: Consumer rights (laundry) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+Figure W8: Consumer rights (laundry) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
 </figcaption>
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for the washing-machine conjoint (28 attribute levels) in the held-out test dataset <code>Consumer rights</code> <span class="citation" data-cites="kantorowicz2026consumers">(<a href="#ref-kantorowicz2026consumers" role="doc-biblioref">Kantorowicz-Reznichenko et al. 2026</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-consumer-rights-slopes" class="quarto-xref">Table W4</a>.</p>
+<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for the washing-machine conjoint (28 attribute levels) in the held-out test dataset <code>Consumer rights</code> <span class="citation" data-cites="kantorowicz2026consumers">(<a href="#ref-kantorowicz2026consumers" role="doc-biblioref">Kantorowicz-Reznichenko et al. 2026</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-consumer-rights-slopes" class="quarto-xref">Table W5</a>.</p>
 </div>
 <div id="apptbl-consumer-rights-slopes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-apptbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-apptbl" id="apptbl-consumer-rights-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table W4: Consumer rights y-standardized part-worths by product category and attribute
+Table W5: Consumer rights y-standardized part-worths by product category and attribute
 </figcaption>
 <div aria-describedby="apptbl-consumer-rights-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table" data-custom-style="APATable">
@@ -2765,7 +2771,7 @@ Table W4: Consumer rights y-standardized part-worths by product category and att
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across the 28 laptop (<code>Computers</code>) and 28 washing-machine (<code>Laundry</code>) attribute levels (56 total) on the held-out test dataset <code>Consumer rights</code> <span class="citation" data-cites="kantorowicz2026consumers">(<a href="#ref-kantorowicz2026consumers" role="doc-biblioref">Kantorowicz-Reznichenko et al. 2026</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>) averaged across both product categories, with bold marking the lower value per model scale. Values correspond to <a href="#appfig-consumer-rights-computers-slopes" class="quarto-xref">Figure W6</a> and <a href="#appfig-consumer-rights-laundry-slopes" class="quarto-xref">Figure W7</a>.</p>
+<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across the 28 laptop (<code>Computers</code>) and 28 washing-machine (<code>Laundry</code>) attribute levels (56 total) on the held-out test dataset <code>Consumer rights</code> <span class="citation" data-cites="kantorowicz2026consumers">(<a href="#ref-kantorowicz2026consumers" role="doc-biblioref">Kantorowicz-Reznichenko et al. 2026</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>) averaged across both product categories, with bold marking the lower value per model scale. Values correspond to <a href="#appfig-consumer-rights-computers-slopes" class="quarto-xref">Figure W7</a> and <a href="#appfig-consumer-rights-laundry-slopes" class="quarto-xref">Figure W8</a>.</p>
 </div>
 </section>
 <section id="ai-offshoring" class="level4 unnumbered">
@@ -2776,12 +2782,12 @@ Table W4: Consumer rights y-standardized part-worths by product category and att
 <img src="manuscript-training-assets/appendix-ols/appfig-ai-offshoring-us-slopes.png" class="img-fluid figure-img" style="width:100.0%">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-appfig" id="appfig-ai-offshoring-us-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure W8: AI &amp; offshoring (US arms) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+Figure W9: AI &amp; offshoring (US arms) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
 </figcaption>
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for the US AI and US offshoring arms (24 attribute levels) on the five-point support scale of the held-out test dataset <code>AI &amp; offshoring</code> <span class="citation" data-cites="magistro2026attitudes">(<a href="#ref-magistro2026attitudes" role="doc-biblioref">Magistro et al. 2026</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-ai-offshoring-slopes" class="quarto-xref">Table W5</a>.</p>
+<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for the US AI and US offshoring arms (24 attribute levels) on the five-point support scale of the held-out test dataset <code>AI &amp; offshoring</code> <span class="citation" data-cites="magistro2026attitudes">(<a href="#ref-magistro2026attitudes" role="doc-biblioref">Magistro et al. 2026</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-ai-offshoring-slopes" class="quarto-xref">Table W6</a>.</p>
 </div>
 <div id="appfig-ai-offshoring-ca-slopes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-appfig figure">
@@ -2789,17 +2795,17 @@ Figure W8: AI &amp; offshoring (US arms) y-standardized part-worths by attribute
 <img src="manuscript-training-assets/appendix-ols/appfig-ai-offshoring-ca-slopes.png" class="img-fluid figure-img" style="width:100.0%">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-appfig" id="appfig-ai-offshoring-ca-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure W9: AI &amp; offshoring (Canada arms) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+Figure W10: AI &amp; offshoring (Canada arms) y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
 </figcaption>
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for the Canada AI and Canada offshoring arms (24 attribute levels) on the five-point support scale of the held-out test dataset <code>AI &amp; offshoring</code> <span class="citation" data-cites="magistro2026attitudes">(<a href="#ref-magistro2026attitudes" role="doc-biblioref">Magistro et al. 2026</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-ai-offshoring-slopes" class="quarto-xref">Table W5</a>.</p>
+<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for the Canada AI and Canada offshoring arms (24 attribute levels) on the five-point support scale of the held-out test dataset <code>AI &amp; offshoring</code> <span class="citation" data-cites="magistro2026attitudes">(<a href="#ref-magistro2026attitudes" role="doc-biblioref">Magistro et al. 2026</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-ai-offshoring-slopes" class="quarto-xref">Table W6</a>.</p>
 </div>
 <div id="apptbl-ai-offshoring-slopes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-apptbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-apptbl" id="apptbl-ai-offshoring-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table W5: AI &amp; offshoring y-standardized part-worths by country, arm, and attribute
+Table W6: AI &amp; offshoring y-standardized part-worths by country, arm, and attribute
 </figcaption>
 <div aria-describedby="apptbl-ai-offshoring-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table" data-custom-style="APATable">
@@ -3339,7 +3345,7 @@ Table W5: AI &amp; offshoring y-standardized part-worths by country, arm, and at
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across four country-by-arm regressions (12 attribute levels each, 48 total) on the five-point support scale of the held-out test dataset <code>AI &amp; offshoring</code> <span class="citation" data-cites="magistro2026attitudes">(<a href="#ref-magistro2026attitudes" role="doc-biblioref">Magistro et al. 2026</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>) averaged across all four arms, with bold marking the lower value per model scale. Values correspond to <a href="#appfig-ai-offshoring-us-slopes" class="quarto-xref">Figure W8</a> and <a href="#appfig-ai-offshoring-ca-slopes" class="quarto-xref">Figure W9</a>.</p>
+<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across four country-by-arm regressions (12 attribute levels each, 48 total) on the five-point support scale of the held-out test dataset <code>AI &amp; offshoring</code> <span class="citation" data-cites="magistro2026attitudes">(<a href="#ref-magistro2026attitudes" role="doc-biblioref">Magistro et al. 2026</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>) averaged across all four arms, with bold marking the lower value per model scale. Values correspond to <a href="#appfig-ai-offshoring-us-slopes" class="quarto-xref">Figure W9</a> and <a href="#appfig-ai-offshoring-ca-slopes" class="quarto-xref">Figure W10</a>.</p>
 </div>
 </section>
 <section id="vaccine-incentives" class="level4 unnumbered">
@@ -3350,17 +3356,17 @@ Table W5: AI &amp; offshoring y-standardized part-worths by country, arm, and at
 <img src="manuscript-training-assets/appendix-ols/appfig-vaccine-incentives-slopes.png" class="img-fluid figure-img" style="width:100.0%">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-appfig" id="appfig-vaccine-incentives-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure W10: Vaccine incentives y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+Figure W11: Vaccine incentives y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
 </figcaption>
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across all 16 attribute levels on the held-out test dataset <code>Vaccine incentives</code> <span class="citation" data-cites="kreps2021public">(<a href="#ref-kreps2021public" role="doc-biblioref">Kreps et al. 2021</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-vaccine-incentives-slopes" class="quarto-xref">Table W6</a>.</p>
+<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across all 16 attribute levels on the held-out test dataset <code>Vaccine incentives</code> <span class="citation" data-cites="kreps2021public">(<a href="#ref-kreps2021public" role="doc-biblioref">Kreps et al. 2021</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-vaccine-incentives-slopes" class="quarto-xref">Table W7</a>.</p>
 </div>
 <div id="apptbl-vaccine-incentives-slopes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-apptbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-apptbl" id="apptbl-vaccine-incentives-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table W6: Vaccine incentives y-standardized part-worths by attribute
+Table W7: Vaccine incentives y-standardized part-worths by attribute
 </figcaption>
 <div aria-describedby="apptbl-vaccine-incentives-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table" data-custom-style="APATable">
@@ -3568,7 +3574,7 @@ Table W6: Vaccine incentives y-standardized part-worths by attribute
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across all 16 attribute levels on the held-out test dataset <code>Vaccine incentives</code> <span class="citation" data-cites="kreps2021public">(<a href="#ref-kreps2021public" role="doc-biblioref">Kreps et al. 2021</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>), with bold marking the lower value per model scale. Values correspond to <a href="#appfig-vaccine-incentives-slopes" class="quarto-xref">Figure W10</a>.</p>
+<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across all 16 attribute levels on the held-out test dataset <code>Vaccine incentives</code> <span class="citation" data-cites="kreps2021public">(<a href="#ref-kreps2021public" role="doc-biblioref">Kreps et al. 2021</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>), with bold marking the lower value per model scale. Values correspond to <a href="#appfig-vaccine-incentives-slopes" class="quarto-xref">Figure W11</a>.</p>
 </div>
 </section>
 <section id="vaccine-attributes" class="level4 unnumbered">
@@ -3579,17 +3585,17 @@ Table W6: Vaccine incentives y-standardized part-worths by attribute
 <img src="manuscript-training-assets/appendix-ols/appfig-vaccine-attributes-slopes.png" class="img-fluid figure-img" style="width:100.0%">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-appfig" id="appfig-vaccine-attributes-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure W11: Vaccine attributes y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
+Figure W12: Vaccine attributes y-standardized part-worths by attribute for off-the-shelf and pooled choice-trained models
 </figcaption>
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across all 18 attribute levels on the held-out test dataset <code>Vaccine attributes</code> <span class="citation" data-cites="kreps2020factors">(<a href="#ref-kreps2020factors" role="doc-biblioref">Kreps et al. 2020</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-vaccine-attributes-slopes" class="quarto-xref">Table W7</a>.</p>
+<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across all 18 attribute levels on the held-out test dataset <code>Vaccine attributes</code> <span class="citation" data-cites="kreps2020factors">(<a href="#ref-kreps2020factors" role="doc-biblioref">Kreps et al. 2020</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-vaccine-attributes-slopes" class="quarto-xref">Table W8</a>.</p>
 </div>
 <div id="apptbl-vaccine-attributes-slopes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-apptbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-apptbl" id="apptbl-vaccine-attributes-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table W7: Vaccine attributes y-standardized part-worths by attribute
+Table W8: Vaccine attributes y-standardized part-worths by attribute
 </figcaption>
 <div aria-describedby="apptbl-vaccine-attributes-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table" data-custom-style="APATable">
@@ -3817,7 +3823,7 @@ Table W7: Vaccine attributes y-standardized part-worths by attribute
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across all 18 attribute levels on the held-out test dataset <code>Vaccine attributes</code> <span class="citation" data-cites="kreps2020factors">(<a href="#ref-kreps2020factors" role="doc-biblioref">Kreps et al. 2020</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>), with bold marking the lower value per model scale. Values correspond to <a href="#appfig-vaccine-attributes-slopes" class="quarto-xref">Figure W11</a>.</p>
+<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across all 18 attribute levels on the held-out test dataset <code>Vaccine attributes</code> <span class="citation" data-cites="kreps2020factors">(<a href="#ref-kreps2020factors" role="doc-biblioref">Kreps et al. 2020</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>), with bold marking the lower value per model scale. Values correspond to <a href="#appfig-vaccine-attributes-slopes" class="quarto-xref">Figure W12</a>.</p>
 </div>
 </section>
 <section id="food-labels" class="level4 unnumbered">
@@ -3828,17 +3834,17 @@ Table W7: Vaccine attributes y-standardized part-worths by attribute
 <img src="manuscript-training-assets/appendix-ols/appfig-food-labels-slopes.png" class="img-fluid figure-img" style="width:100.0%">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-appfig" id="appfig-food-labels-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure W12: Food labels y-standardized part-worths by experimental arm for off-the-shelf and pooled choice-trained models
+Figure W13: Food labels y-standardized part-worths by experimental arm for off-the-shelf and pooled choice-trained models
 </figcaption>
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across all 6 labeling arms on the held-out test dataset <code>Food labels</code> <span class="citation" data-cites="grummon2025nutrition">(<a href="#ref-grummon2025nutrition" role="doc-biblioref">Grummon et al. 2025</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-food-labels-slopes" class="quarto-xref">Table W8</a>.</p>
+<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across all 6 labeling arms on the held-out test dataset <code>Food labels</code> <span class="citation" data-cites="grummon2025nutrition">(<a href="#ref-grummon2025nutrition" role="doc-biblioref">Grummon et al. 2025</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-food-labels-slopes" class="quarto-xref">Table W9</a>.</p>
 </div>
 <div id="apptbl-food-labels-slopes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-apptbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-apptbl" id="apptbl-food-labels-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table W8: Food labels y-standardized part-worths by experimental arm
+Table W9: Food labels y-standardized part-worths by experimental arm
 </figcaption>
 <div aria-describedby="apptbl-food-labels-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table" data-custom-style="APATable">
@@ -3946,7 +3952,7 @@ Table W8: Food labels y-standardized part-worths by experimental arm
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across all 6 labeling arms on the held-out test dataset <code>Food labels</code> <span class="citation" data-cites="grummon2025nutrition">(<a href="#ref-grummon2025nutrition" role="doc-biblioref">Grummon et al. 2025</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>), with bold marking the lower value per model scale. Values correspond to <a href="#appfig-food-labels-slopes" class="quarto-xref">Figure W12</a>.</p>
+<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across all 6 labeling arms on the held-out test dataset <code>Food labels</code> <span class="citation" data-cites="grummon2025nutrition">(<a href="#ref-grummon2025nutrition" role="doc-biblioref">Grummon et al. 2025</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>), with bold marking the lower value per model scale. Values correspond to <a href="#appfig-food-labels-slopes" class="quarto-xref">Figure W13</a>.</p>
 </div>
 </section>
 <section id="vending-choice" class="level4 unnumbered">
@@ -3957,17 +3963,17 @@ Table W8: Food labels y-standardized part-worths by experimental arm
 <img src="manuscript-training-assets/appendix-ols/appfig-vending-choice-slopes.png" class="img-fluid figure-img" style="width:100.0%">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-appfig" id="appfig-vending-choice-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure W13: Vending choice y-standardized part-worths by product category and labeling system for off-the-shelf and pooled choice-trained models
+Figure W14: Vending choice y-standardized part-worths by product category and labeling system for off-the-shelf and pooled choice-trained models
 </figcaption>
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across the 9 beverage and 9 snack label levels (18 total) on the held-out test dataset <code>Vending choice</code> <span class="citation" data-cites="grummon2023effects">(<a href="#ref-grummon2023effects" role="doc-biblioref">Grummon et al. 2023</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-vending-choice-slopes" class="quarto-xref">Table W9</a>.</p>
+<p><em>Note.</em> Bars show y-standardized OLS part-worths (<span class="math inline">\(\tilde{u}\)</span>, <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across the 9 beverage and 9 snack label levels (18 total) on the held-out test dataset <code>Vending choice</code> <span class="citation" data-cites="grummon2023effects">(<a href="#ref-grummon2023effects" role="doc-biblioref">Grummon et al. 2023</a>)</span>, with vertical ticks marking the full-sample human benchmark. Underlying values appear in <a href="#apptbl-vending-choice-slopes" class="quarto-xref">Table W10</a>.</p>
 </div>
 <div id="apptbl-vending-choice-slopes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-apptbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-apptbl" id="apptbl-vending-choice-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table W9: Vending choice y-standardized part-worths by product category and labeling system
+Table W10: Vending choice y-standardized part-worths by product category and labeling system
 </figcaption>
 <div aria-describedby="apptbl-vending-choice-slopes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table" data-custom-style="APATable">
@@ -4201,10 +4207,117 @@ Table W9: Vending choice y-standardized part-worths by product category and labe
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across the 9 beverage (<code>Beverage choice</code>) and 9 snack (<code>Snack choice</code>) label levels (18 total) on the held-out test dataset <code>Vending choice</code> <span class="citation" data-cites="grummon2023effects">(<a href="#ref-grummon2023effects" role="doc-biblioref">Grummon et al. 2023</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>) averaged across both product categories, with bold marking the lower value per model scale. Values correspond to <a href="#appfig-vending-choice-slopes" class="quarto-xref">Figure W13</a>.</p>
+<p><em>Note.</em> Human reports y-standardized OLS part-worths (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) across the 9 beverage (<code>Beverage choice</code>) and 9 snack (<code>Snack choice</code>) label levels (18 total) on the held-out test dataset <code>Vending choice</code> <span class="citation" data-cites="grummon2023effects">(<a href="#ref-grummon2023effects" role="doc-biblioref">Grummon et al. 2023</a>)</span>. Off-the-shelf denotes the unmodified decision model, and Pooled denotes choice training on <code>Drones + Electricity</code>. The bottom row reports y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>) averaged across both product categories, with bold marking the lower value per model scale. Values correspond to <a href="#appfig-vending-choice-slopes" class="quarto-xref">Figure W14</a>.</p>
 </div>
+<div style="page-break-after: always;"></div>
 </section>
 </section>
+</section>
+<section id="app-exp2" class="level2 unnumbered">
+<h2 class="unnumbered anchored" data-anchor-id="app-exp2">Web Appendix D: Experiment 2 effective sample size</h2>
+<div id="apptbl-exp2-pilot-eb" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-apptbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-apptbl" id="apptbl-exp2-pilot-eb-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table W11: Effective sample size of a human pilot alone and combined with off-the-shelf or choice-trained decision models
+</figcaption>
+<div aria-describedby="apptbl-exp2-pilot-eb-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table" data-custom-style="APATable">
+<colgroup>
+<col style="width: 17%">
+<col style="width: 9%">
+<col style="width: 10%">
+<col style="width: 12%">
+<col style="width: 10%">
+<col style="width: 12%">
+<col style="width: 10%">
+<col style="width: 12%">
+</colgroup>
+<thead>
+<tr class="header">
+<th rowspan="2" style="text-align: left;">Dataset</th>
+<th rowspan="2" style="text-align: right;">Pilot alone</th>
+<th colspan="2" style="text-align: center;">KEV-0.8B + pilot</th>
+<th colspan="2" style="text-align: center;">KEV-4B + pilot</th>
+<th colspan="2" style="text-align: center;">KEV-9B + pilot</th>
+</tr>
+<tr class="even">
+<th style="text-align: right;">Off-the-shelf</th>
+<th style="text-align: right;">Choice-trained</th>
+<th style="text-align: right;">Off-the-shelf</th>
+<th style="text-align: right;">Choice-trained</th>
+<th style="text-align: right;">Off-the-shelf</th>
+<th style="text-align: right;">Choice-trained</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Consumer rights</td>
+<td style="text-align: right;">36</td>
+<td style="text-align: right;">52</td>
+<td style="text-align: right;"><strong>66</strong></td>
+<td style="text-align: right;">84</td>
+<td style="text-align: right;"><strong>93</strong></td>
+<td style="text-align: right;">77</td>
+<td style="text-align: right;"><strong>88</strong></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">AI &amp; offshoring</td>
+<td style="text-align: right;">36</td>
+<td style="text-align: right;">264</td>
+<td style="text-align: right;"><strong>295</strong></td>
+<td style="text-align: right;">105</td>
+<td style="text-align: right;"><strong>337</strong></td>
+<td style="text-align: right;">175</td>
+<td style="text-align: right;"><strong>601</strong></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Vaccine incentives</td>
+<td style="text-align: right;">36</td>
+<td style="text-align: right;">48</td>
+<td style="text-align: right;"><strong>74</strong></td>
+<td style="text-align: right;">71</td>
+<td style="text-align: right;"><strong>83</strong></td>
+<td style="text-align: right;">89</td>
+<td style="text-align: right;"><strong>126</strong></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Vaccine attributes</td>
+<td style="text-align: right;">36</td>
+<td style="text-align: right;">49</td>
+<td style="text-align: right;"><strong>66</strong></td>
+<td style="text-align: right;">41</td>
+<td style="text-align: right;"><strong>83</strong></td>
+<td style="text-align: right;">42</td>
+<td style="text-align: right;"><strong>148</strong></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Food labels</td>
+<td style="text-align: right;">36</td>
+<td style="text-align: right;">47</td>
+<td style="text-align: right;"><strong>137</strong></td>
+<td style="text-align: right;">56</td>
+<td style="text-align: right;"><strong>122</strong></td>
+<td style="text-align: right;">44</td>
+<td style="text-align: right;"><strong>187</strong></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Vending choice</td>
+<td style="text-align: right;">50</td>
+<td style="text-align: right;">58</td>
+<td style="text-align: right;"><strong>176</strong></td>
+<td style="text-align: right;">54</td>
+<td style="text-align: right;"><strong>235</strong></td>
+<td style="text-align: right;">52</td>
+<td style="text-align: right;"><strong>323</strong></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<div data-custom-style="Table Note">
+<p><em>Note.</em> Pilot alone reports each dataset’s common small-pilot size (<span class="math inline">\(n = 36\)</span>; <span class="math inline">\(n = 50\)</span> for <code>Vending choice</code>, its smallest saved grid point at or above 36). Off-the-shelf and Choice-trained report effective sample sizes under Empirical Bayes shrinkage (<a href="#eq-eb-shrinkage" class="quarto-xref">Equation&nbsp;8</a>) paired with the unmodified or pooled (<code>Drones + Electricity</code>) choice-trained decision model, matching mean y-standardized <span class="math inline">\(\mathrm{MSE}_\beta\)</span> (<a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>) over 200 pilot draws. Bold marks the higher effective sample size within each dataset and model scale.</p>
+</div>
 </section>
 </section>
 

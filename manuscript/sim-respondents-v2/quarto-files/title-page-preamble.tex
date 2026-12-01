@@ -1,0 +1,15 @@
+\usepackage{setspace}
+\setstretch{1.15}
+\usepackage{parskip}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\pagestyle{empty}
+
+\makeatletter
+\renewcommand\@maketitle{%
+  \null\vskip -1.5em
+  \begin{center}
+    {\setstretch{1.1}\Large\bfseries \@title\par}
+  \end{center}
+  \par\vskip 0.4em}
+\makeatother
