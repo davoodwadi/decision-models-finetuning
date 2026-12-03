@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 
-<title>Unified methodology notation and key equations</title>
+<title>Revision plan: open-weight CHOICE release models</title>
 <style>
 /* Default styles provided by pandoc.
 ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
@@ -82,7 +82,7 @@ window.Quarto = {
 
 <header id="title-block-header" class="quarto-title-block default">
 <div class="quarto-title">
-<h1 class="title">Unified methodology notation and key equations</h1>
+<h1 class="title">Revision plan: open-weight CHOICE release models</h1>
 </div>
 
 
@@ -99,334 +99,42 @@ window.Quarto = {
 </header>
 
 
-<section id="design-conventions" class="level2">
-<h2 class="anchored" data-anchor-id="design-conventions">Design conventions</h2>
-<p>The unified notation follows five conventions across the entire methodology section. Probability and expectation use blackboard-bold operators (<span class="math inline">\(\mathbb{P}, \mathbb{E}\)</span>), and totals drop the subscripts of their components (<span class="math inline">\(L = \sum_{g=1}^G \sum_{a=1}^{A_g} L_{g,a}\)</span>, <span class="math inline">\(N = \sum_{j=1}^J N_j\)</span>, <span class="math inline">\(n = \sum_{j=1}^J n_j\)</span>). Source subscripts identify the estimator across econometric evaluation and pilot calibration, with <span class="math inline">\(\mathrm{H}\)</span> for the full-sample human estimates, <span class="math inline">\(\theta\)</span> for the decision model, <span class="math inline">\(n\)</span> for the <span class="math inline">\(n\)</span>-respondent human pilot, and <span class="math inline">\(\mathrm{EB}\)</span> for the empirical Bayes combination. Each accent carries one meaning: tilde (<span class="math inline">\(\tilde{\cdot}\)</span>) marks y-standardization (<span class="math inline">\(\div \sigma_g\)</span>), hat (<span class="math inline">\(\hat{\cdot}\)</span>) marks a pilot-estimated scalar (<span class="math inline">\(\hat{\lambda}, \hat{V}_n\)</span>), star (<span class="math inline">\(\cdot^*\)</span>) marks the oracle weight (<span class="math inline">\(\lambda^*\)</span>), and bar (<span class="math inline">\(\bar{\cdot}\)</span>) marks a sample mean (<span class="math inline">\(\bar{\boldsymbol{\beta}}_{n,j}\)</span> only). Regression indexing places <span class="math inline">\((g)\)</span> as a superscript on vectors, matrices, and level entries and <span class="math inline">\(g\)</span> as a subscript on scalar counts and <span class="math inline">\(\sigma_g\)</span>. All regression parameters use Greek letters and follow a three-stage chain from raw dummy-coded OLS parameters (<span class="math inline">\((\alpha^{(g)}, \boldsymbol{\gamma}^{(g)})\)</span>) to stacked zero-centered part-worths (<span class="math inline">\(\boldsymbol{\beta} \in \mathbb{R}^L\)</span>) to y-standardized part-worths (<span class="math inline">\(\tilde{\boldsymbol{\beta}} \in \mathbb{R}^L\)</span>).</p>
+<section id="overview" class="level2">
+<h2 class="anchored" data-anchor-id="overview">Overview</h2>
+<p>To highlight our open-weight release checkpoints (<code>CHOICE-0.8B</code>, <code>CHOICE-4B</code>, and <code>CHOICE-9B</code>) without compromising the two-train, two-validation, six-test evaluation firewall in the middle sections of the paper, we bookend the manuscript. The Abstract and Introduction introduce the released pipeline and <code>CHOICE</code> models up front, the Methodology, Data and empirical setup, Unseen-study transfer, and Post-inference calibration sections remain completely untouched, and the Conclusion, Data and code availability, and <span class="citation" data-cites="app-release">@app-release</span> document the release checkpoints and their validation-selected diagnostics.</p>
 </section>
-<section id="optimal-methodology-notation-table" class="level2">
-<h2 class="anchored" data-anchor-id="optimal-methodology-notation-table">Optimal methodology notation table</h2>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Subsection</th>
-<th>Symbol</th>
-<th>Meaning</th>
-<th>Replaces / resolves</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>Parameterization</td>
-<td><span class="math inline">\(t\)</span>, <span class="math inline">\(c_t\)</span>, <span class="math inline">\(K_t\)</span></td>
-<td>Choice task index, task context, and option count (<span class="math inline">\(k \in \{1, \dots, K_t\}\)</span>)</td>
-<td>Unchanged</td>
-</tr>
-<tr class="even">
-<td>Parameterization</td>
-<td><span class="math inline">\(\mathbf{y}_t = (y_{t,1}, \dots, y_{t,K_t})\)</span></td>
-<td>Observed human one-hot choice vector (<span class="math inline">\(y_{t,k} \in \{0, 1\}\)</span>, <span class="math inline">\(\sum_k y_{t,k} = 1\)</span>)</td>
-<td>Unchanged</td>
-</tr>
-<tr class="odd">
-<td>Parameterization</td>
-<td><span class="math inline">\(\theta\)</span>, <span class="math inline">\(z_{t,k}(\theta)\)</span></td>
-<td>Trainable model parameters (LoRA + pointer head) and option score</td>
-<td>Unchanged</td>
-</tr>
-<tr class="even">
-<td>Parameterization</td>
-<td><span class="math inline">\(\mathbf{p}_t(\theta) = (p_{t,1}(\theta), \dots, p_{t,K_t}(\theta))\)</span></td>
-<td>Model-predicted choice probabilities, <span class="math inline">\(p_{t,k}(\theta) = \mathbb{P}(y_{t,k} = 1 \mid c_t; \theta)\)</span> (<strong>?@eq-model-pmf</strong>)</td>
-<td>Replaces <span class="math inline">\(P(\cdot)\)</span> with <span class="math inline">\(\mathbb{P}(\cdot)\)</span> to pair with <span class="math inline">\(\mathbb{E}\)</span></td>
-</tr>
-<tr class="odd">
-<td>Choice training</td>
-<td><span class="math inline">\(T\)</span>, <span class="math inline">\(\mathcal{L}_{\mathrm{CE}}(\theta)\)</span></td>
-<td>Historical training tasks and empirical cross-entropy loss (<strong>?@eq-resp-ce</strong>)</td>
-<td>Mini-batch <span class="math inline">\(S\)</span> removed</td>
-</tr>
-<tr class="even">
-<td>Choice training</td>
-<td><span class="math inline">\(\mathbf{q}_t = (q_{t,1}, \dots, q_{t,K_t})\)</span></td>
-<td>True human population choice distribution, <span class="math inline">\(q_{t,k} = \mathbb{P}(y_{t,k} = 1 \mid c_t)\)</span></td>
-<td>Replaces <span class="math inline">\(P(\cdot)\)</span> with <span class="math inline">\(\mathbb{P}(\cdot)\)</span></td>
-</tr>
-<tr class="odd">
-<td>Choice training</td>
-<td><span class="math inline">\(H(\mathbf{q}_t)\)</span>, <span class="math inline">\(D_{\mathrm{KL}}(\mathbf{q}_t \,\|\, \mathbf{p}_t(\theta))\)</span></td>
-<td>Shannon entropy of human choices and Kullback-Leibler divergence (<strong>?@eq-ce-kl</strong>)</td>
-<td>Frees <span class="math inline">\(H\)</span> exclusively for entropy</td>
-</tr>
-<tr class="even">
-<td>Choice training</td>
-<td><span class="math inline">\(\mathrm{nCE}\)</span></td>
-<td>Chance-normalized cross-entropy (mean of task CE divided by <span class="math inline">\(\log K_t\)</span>; <span class="math inline">\(\mathrm{CE} / \log K\)</span> for fixed <span class="math inline">\(K\)</span>)</td>
-<td>Drops one-off <span class="math inline">\(v\)</span>, <span class="math inline">\(K_v\)</span>, <span class="math inline">\(\mathrm{CE}_v\)</span></td>
-</tr>
-<tr class="odd">
-<td>Econometric evaluation</td>
-<td><span class="math inline">\(g \in \{1, \dots, G\}\)</span>, <span class="math inline">\(\mathbf{X}^{(g)}\)</span></td>
-<td>Regression index and full-column-rank OLS design matrix</td>
-<td>Drops <span class="math inline">\(\mathbf{A}^{(g)}\)</span> and <span class="math inline">\(d_g\)</span></td>
-</tr>
-<tr class="even">
-<td>Econometric evaluation</td>
-<td><span class="math inline">\(\mathbf{o}_{\mathrm{H}}^{(g)}\)</span>, <span class="math inline">\(\mathbf{o}_{\theta}^{(g)}\)</span></td>
-<td>Human and model-predicted outcome vectors for regression <span class="math inline">\(g\)</span></td>
-<td>Replaces <span class="math inline">\(\mathbf{o}^{(g)}\)</span>, <span class="math inline">\(\bar{\mathbf{o}}^{(g)}(\theta)\)</span>; frees bar for means</td>
-</tr>
-<tr class="odd">
-<td>Econometric evaluation</td>
-<td><span class="math inline">\((\alpha_{\mathrm{H}}^{(g)}, \boldsymbol{\gamma}_{\mathrm{H}}^{(g)})\)</span>, <span class="math inline">\((\alpha_{\theta}^{(g)}, \boldsymbol{\gamma}_{\theta}^{(g)})\)</span></td>
-<td>Human and model-implied OLS intercepts and raw dummy-coded slopes (<a href="#eq-pop-ols" class="quarto-xref">Equation&nbsp;1</a>)</td>
-<td>Replaces <span class="math inline">\(\hat{\alpha}^{(g)}, \bar{\alpha}^{(g)}(\theta), \hat{\boldsymbol{\beta}}^{(g)}, \bar{\boldsymbol{\beta}}^{(g)}(\theta)\)</span>; keeps all regression parameters Greek</td>
-</tr>
-<tr class="even">
-<td>Econometric evaluation</td>
-<td><span class="math inline">\(A_g\)</span>, <span class="math inline">\(L_{g,a}\)</span>, <span class="math inline">\(L\)</span></td>
-<td>Attributes (<span class="math inline">\(a = 1,\dots,A_g\)</span>), levels (<span class="math inline">\(\ell = 1,\dots,L_{g,a}\)</span>), total <span class="math inline">\(L = \sum_{g=1}^G \sum_{a=1}^{A_g} L_{g,a}\)</span></td>
-<td>Replaces <span class="math inline">\(P\)</span> and drops <span class="math inline">\(P_g\)</span> (mirrors <span class="math inline">\(N = \sum_j N_j\)</span>)</td>
-</tr>
-<tr class="odd">
-<td>Econometric evaluation</td>
-<td><span class="math inline">\(\gamma_{a,\ell}^{(g)}\)</span>, <span class="math inline">\(\beta_{a,\ell}^{(g)}\)</span>, <span class="math inline">\(\tilde{\beta}_{a,\ell}^{(g)}\)</span></td>
-<td>Raw slope (<span class="math inline">\(\gamma_{a,1}^{(g)} = 0\)</span>), zero-centered part-worth, and y-standardized part-worth (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;2</a>)</td>
-<td>Drops throwaway <span class="math inline">\(u_{a,\ell}^{(g)}, u_{a,\ell}^{(g),\mathrm{zc}}, \tilde{u}_{a,\ell}^{(g)}\)</span></td>
-</tr>
-<tr class="even">
-<td>Econometric evaluation</td>
-<td><span class="math inline">\(\sigma_g = \mathrm{SD}(\mathbf{o}_{\mathrm{H}}^{(g)})\)</span></td>
-<td>Marginal human outcome standard deviation in regression <span class="math inline">\(g\)</span></td>
-<td>Replaces <span class="math inline">\(\sigma_{y,g}\)</span> (removes <span class="math inline">\(y\)</span>-vs.-<span class="math inline">\(\mathbf{o}\)</span> mismatch)</td>
-</tr>
-<tr class="odd">
-<td>Econometric evaluation</td>
-<td><span class="math inline">\(\boldsymbol{\beta}_{\mathrm{H}}, \boldsymbol{\beta}_{\theta} \in \mathbb{R}^L\)</span>; <span class="math inline">\(\tilde{\boldsymbol{\beta}}_{\mathrm{H}}, \tilde{\boldsymbol{\beta}}_{\theta} \in \mathbb{R}^L\)</span></td>
-<td>Stacked unstandardized and y-standardized part-worths (full-sample human, model-implied)</td>
-<td>Drops <code>.zc</code> superscript everywhere</td>
-</tr>
-<tr class="even">
-<td>Econometric evaluation</td>
-<td><span class="math inline">\(\mathrm{MSE}_{\beta}(\tilde{\boldsymbol{\beta}})\)</span></td>
-<td>Y-standardized part-worth mean squared error against <span class="math inline">\(\tilde{\boldsymbol{\beta}}_{\mathrm{H}}\)</span> (<a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;3</a>)</td>
-<td>Unchanged</td>
-</tr>
-<tr class="odd">
-<td>Human pilot &amp; EB</td>
-<td><span class="math inline">\(S\)</span>, <span class="math inline">\(n\)</span>, <span class="math inline">\(N\)</span></td>
-<td>Human pilot sample of <span class="math inline">\(n\)</span> respondents drawn from <span class="math inline">\(N\)</span> full-sample respondents</td>
-<td>Replaces <span class="math inline">\(S_n\)</span> (eliminates <span class="math inline">\(S_n\)</span>-vs.-<span class="math inline">\(S_j\)</span> clash)</td>
-</tr>
-<tr class="even">
-<td>Human pilot &amp; EB</td>
-<td><span class="math inline">\(J\)</span>, <span class="math inline">\(S_j\)</span>, <span class="math inline">\(n_j\)</span>, <span class="math inline">\(N_j\)</span></td>
-<td>Strata <span class="math inline">\(j \in \{1,\dots,J\}\)</span> with pilot subset <span class="math inline">\(S_j \subset S\)</span>, pilot size <span class="math inline">\(n_j\)</span>, full-sample size <span class="math inline">\(N_j\)</span></td>
-<td>Replaces <span class="math inline">\(H, h, S_h, n_h, N_h\)</span></td>
-</tr>
-<tr class="odd">
-<td>Human pilot &amp; EB</td>
-<td><span class="math inline">\(\boldsymbol{\beta}_{n}\)</span>, <span class="math inline">\(\tilde{\boldsymbol{\beta}}_{n}\)</span></td>
-<td>Pilot unstandardized and y-standardized part-worths</td>
-<td>Replaces <span class="math inline">\(\boldsymbol{\beta}_{S_n}^{\mathrm{zc}}, \tilde{\boldsymbol{\beta}}_{S_n}\)</span></td>
-</tr>
-<tr class="even">
-<td>Human pilot &amp; EB</td>
-<td><span class="math inline">\(\boldsymbol{\beta}(\lambda)\)</span>, <span class="math inline">\(\lambda\)</span>, <span class="math inline">\(\lambda^*\)</span>, <span class="math inline">\(\hat{\lambda}\)</span></td>
-<td>Convex combination <span class="math inline">\((1 - \lambda)\boldsymbol{\beta}_{\theta} + \lambda\boldsymbol{\beta}_{n}\)</span> and pilot weight (generic, oracle, EB)</td>
-<td>Drops <code>.zc</code> superscript</td>
-</tr>
-<tr class="odd">
-<td>Human pilot &amp; EB</td>
-<td><span class="math inline">\(\boldsymbol{\beta}_{\mathrm{EB}}\)</span>, <span class="math inline">\(\tilde{\boldsymbol{\beta}}_{\mathrm{EB}}\)</span></td>
-<td>Empirical Bayes combined part-worths (unstandardized and y-standardized)</td>
-<td>Drops <code>.zc</code> superscript</td>
-</tr>
-<tr class="even">
-<td>Human pilot &amp; EB</td>
-<td><span class="math inline">\(B_{\theta}^2\)</span>, <span class="math inline">\(V_n\)</span> (<span class="math inline">\(\hat{V}_n\)</span>), <span class="math inline">\(D^2\)</span></td>
-<td>Unstandardized model-implied squared bias, pilot sampling MSE (and estimate), squared discrepancy</td>
-<td>Replaces <span class="math inline">\(B^2(\theta)\)</span> for parallel <span class="math inline">\(B_\theta^2\)</span> vs.&nbsp;<span class="math inline">\(V_n\)</span></td>
-</tr>
-<tr class="odd">
-<td>Human pilot &amp; EB</td>
-<td><span class="math inline">\(\boldsymbol{\beta}_{n}^{(-i)}\)</span>, <span class="math inline">\(\bar{\boldsymbol{\beta}}_{n,j}\)</span></td>
-<td>Leave-respondent-<span class="math inline">\(i\)</span>-out jackknife replicate (<span class="math inline">\(i \in S_j\)</span>) and stratum-<span class="math inline">\(j\)</span> mean (<a href="#eq-eb-jackknife" class="quarto-xref">Equation&nbsp;6</a>)</td>
-<td>Replaces <span class="math inline">\(\boldsymbol{\beta}_{(-h,i)}^{\mathrm{zc}}, \mathbf{m}_h\)</span> (avoids <code>(-j)</code> delete-stratum reading)</td>
-</tr>
-</tbody>
-</table>
+<section id="front-end-additions-applied" class="level2">
+<h2 class="anchored" data-anchor-id="front-end-additions-applied">Front-end additions (applied)</h2>
+<section id="abstract" class="level3">
+<h3 class="anchored" data-anchor-id="abstract">Abstract</h3>
+<p><strong>Before.</strong> Researchers increasingly use large language models (LLMs) as synthetic respondents in conjoint analysis and randomized experiments, yet off-the-shelf models severely bias downstream econometric inference. Post-inference calibration methods debias synthetic outputs with target-study human data, yet their efficiency depends on how closely the underlying model approximates human preferences. We study open-weight KEV decision models (System One architectures), which output choice probabilities over valid options in a single forward pass. We update decision-model weights on historical choice microdata via conditional maximum likelihood. Across three model scales (0.8B, 4B, and 9B), choice training on only two binary-choice studies lowers part-worth error by 12% to 99% across six unseen studies spanning new domains and response formats. Even the smallest choice-trained model (0.8B) achieves nearly sevenfold lower average error than the largest off-the-shelf model (9B). For researchers, combining a small human pilot (36 or 50 respondents) with a choice-trained model via empirical Bayes matches the performance of 66 to 601 human respondents (vs.&nbsp;41 to 264 respondents when using an off-the-shelf model). Choice training on archival studies thus complements post-inference calibration to reduce recruitment costs and accelerate behavioral research.</p>
+<p><strong>After.</strong> Researchers increasingly use large language models (LLMs) as synthetic respondents in behavioral experiments, yet off-the-shelf models severely bias downstream inference. Post-inference calibration methods debias synthetic outputs with target-study human data, yet their efficiency depends on how closely the underlying model approximates human preferences. We study open-weight decision models (System One architectures), which output choice probabilities over valid options in a single forward pass. We train decision models on historical choice microdata via conditional maximum likelihood. Across three model scales (KEV-0.8B, 4B, and 9B), choice training on only two binary-choice studies lowers part-worth error by 12% to 99% across six unseen studies spanning new domains and response formats. Even the smallest choice-trained model (0.8B) achieves nearly sevenfold lower average error than the largest off-the-shelf model (9B). For researchers, combining a small human pilot (36 or 50 respondents) with a choice-trained model via empirical Bayes matches the performance of 66 to 601 human respondents (vs.&nbsp;41 to 264 respondents when using an off-the-shelf model). Choice training on archival studies complements post-inference calibration to reduce recruitment costs and accelerate behavioral research. To support adoption, we also release our choice-data standardization pipeline and open-weight <code>CHOICE-0.8B</code>, <code>CHOICE-4B</code>, and <code>CHOICE-9B</code> decision models trained on eight datasets.</p>
 </section>
-<section id="key-terminology-alignments" class="level2">
-<h2 class="anchored" data-anchor-id="key-terminology-alignments">Key terminology alignments</h2>
-<p>The prose reserves synthetic choice data for the data paradigm, uses model-predicted for direct model outputs (<span class="math inline">\(\mathbf{p}_t(\theta)\)</span> and <span class="math inline">\(\mathbf{o}_{\theta}^{(g)}\)</span>), uses model-implied for OLS parameters extracted from those outcomes (<span class="math inline">\(\boldsymbol{\gamma}_{\theta}^{(g)}\)</span>, <span class="math inline">\(\boldsymbol{\beta}_{\theta}\)</span>, and <span class="math inline">\(\tilde{\boldsymbol{\beta}}_{\theta}\)</span>), and uses random draws from <span class="math inline">\(\mathbf{p}_t(\theta)\)</span> for discrete Monte Carlo samples. The four stacked estimators keep parallel names across both subsections: full-sample human part-worths (<span class="math inline">\(\boldsymbol{\beta}_{\mathrm{H}}, \tilde{\boldsymbol{\beta}}_{\mathrm{H}}\)</span>), model-implied part-worths (<span class="math inline">\(\boldsymbol{\beta}_{\theta}, \tilde{\boldsymbol{\beta}}_{\theta}\)</span>), pilot part-worths (<span class="math inline">\(\boldsymbol{\beta}_{n}, \tilde{\boldsymbol{\beta}}_{n}\)</span>), and combined part-worths or empirical Bayes estimator (<span class="math inline">\(\boldsymbol{\beta}_{\mathrm{EB}}, \tilde{\boldsymbol{\beta}}_{\mathrm{EB}}\)</span>). Experiment 2 uses post-inference calibration (replacing post-inference adjustment), the <span class="math inline">\(\mathrm{nCE}\)</span> reference in Econometric evaluation uses choice-probability accuracy (reserving calibration for post-inference calibration), and the evaluation paragraph replaces post-hoc evaluation and raw-unit shrinkage with common-scale evaluation and unstandardized shrinkage. In the Parameterization and Choice training subsections, probability switches from <span class="math inline">\(P(\cdot)\)</span> to <span class="math inline">\(\mathbb{P}(\cdot)\)</span> in <strong>?@eq-model-pmf</strong> and the definition of <span class="math inline">\(q_{t,k}\)</span> (matching <span class="math inline">\(\mathbb{E}\)</span>), and the one-off dataset index in <span class="math inline">\(\mathrm{CE}_v / \log K_v\)</span> simplifies to <span class="math inline">\(\mathrm{CE} / \log K\)</span> when a dataset has a fixed option count <span class="math inline">\(K\)</span>.</p>
-</section>
-<section id="key-equations-in-the-optimal-unified-notation" class="level2">
-<h2 class="anchored" data-anchor-id="key-equations-in-the-optimal-unified-notation">Key equations in the optimal unified notation</h2>
-<section id="equation-4-dummy-coded-ols-slopes-replaces-eq-pop-ols" class="level3">
-<h3 class="anchored" data-anchor-id="equation-4-dummy-coded-ols-slopes-replaces-eq-pop-ols">Equation 4: dummy-coded OLS slopes (replaces <code>@eq-pop-ols</code>)</h3>
-<p><strong>Before.</strong> <span class="math display">\[
-\begin{pmatrix}
-\hat{\alpha}^{(g)} \\
-\hat{\boldsymbol{\beta}}^{(g)}
-\end{pmatrix}
-= \mathbf{A}^{(g)}\mathbf{o}^{(g)},
-\qquad
-\begin{pmatrix}
-\bar{\alpha}^{(g)}(\theta) \\
-\bar{\boldsymbol{\beta}}^{(g)}(\theta)
-\end{pmatrix}
-= \mathbf{A}^{(g)}\bar{\mathbf{o}}^{(g)}(\theta),
-\]</span></p>
-<p><strong>After.</strong> <span class="math display">\[
-\begin{gathered}
-\begin{pmatrix}
-\alpha_{\mathrm{H}}^{(g)} \\
-\boldsymbol{\gamma}_{\mathrm{H}}^{(g)}
-\end{pmatrix}
-= \big(\mathbf{X}^{(g)\top}\mathbf{X}^{(g)}\big)^{-1}\mathbf{X}^{(g)\top}\mathbf{o}_{\mathrm{H}}^{(g)}, \\
-\begin{pmatrix}
-\alpha_{\theta}^{(g)} \\
-\boldsymbol{\gamma}_{\theta}^{(g)}
-\end{pmatrix}
-= \big(\mathbf{X}^{(g)\top}\mathbf{X}^{(g)}\big)^{-1}\mathbf{X}^{(g)\top}\mathbf{o}_{\theta}^{(g)}.
-\end{gathered}
-\]</span></p>
-</section>
-<section id="equation-5-zero-centering-and-y-standardization-replaces-eq-std-partworth" class="level3">
-<h3 class="anchored" data-anchor-id="equation-5-zero-centering-and-y-standardization-replaces-eq-std-partworth">Equation 5: zero-centering and y-standardization (replaces <code>@eq-std-partworth</code>)</h3>
-<p>For any dummy-coded slope vector <span class="math inline">\(\boldsymbol{\gamma}^{(g)}\)</span> (such as <span class="math inline">\(\boldsymbol{\gamma}_{\mathrm{H}}^{(g)}\)</span> or <span class="math inline">\(\boldsymbol{\gamma}_{\theta}^{(g)}\)</span>), let <span class="math inline">\(\gamma_{a,1}^{(g)} = 0\)</span> denote the omitted reference level of attribute <span class="math inline">\(a \in \{1, \dots, A_g\}\)</span> and let <span class="math inline">\(\gamma_{a,\ell}^{(g)}\)</span> for <span class="math inline">\(\ell \in \{2, \dots, L_{g,a}\}\)</span> denote its corresponding slope entry. Zero-centering within each attribute produces the unstandardized part-worths <span class="math inline">\(\beta_{a,\ell}^{(g)}\)</span>, and dividing by <span class="math inline">\(\sigma_g = \mathrm{SD}(\mathbf{o}_{\mathrm{H}}^{(g)})\)</span> produces the y-standardized part-worths <span class="math inline">\(\tilde{\beta}_{a,\ell}^{(g)}\)</span>:</p>
-<p><strong>Before.</strong> <span class="math display">\[
-u_{a,\ell}^{(g),\mathrm{zc}} = u_{a,\ell}^{(g)} - \frac{1}{L_{g,a}} \sum_{m=1}^{L_{g,a}} u_{a,m}^{(g)},
-\qquad
-\tilde{u}_{a,\ell}^{(g)} = \frac{u_{a,\ell}^{(g),\mathrm{zc}}}{\sigma_{y,g}}.
-\]</span></p>
-<p><strong>After.</strong> <span class="math display">\[
-\beta_{a,\ell}^{(g)} = \gamma_{a,\ell}^{(g)} - \frac{1}{L_{g,a}} \sum_{m=1}^{L_{g,a}} \gamma_{a,m}^{(g)},
-\qquad
-\tilde{\beta}_{a,\ell}^{(g)} = \frac{\beta_{a,\ell}^{(g)}}{\sigma_g}.
-\]</span></p>
-<p>Let <span class="math inline">\(L = \sum_{g=1}^G \sum_{a=1}^{A_g} L_{g,a}\)</span> denote the total number of part-worth levels across all <span class="math inline">\(G\)</span> regressions. Applying this transformation to <span class="math inline">\(\boldsymbol{\gamma}_{\mathrm{H}}^{(g)}\)</span>, <span class="math inline">\(\boldsymbol{\gamma}_{\theta}^{(g)}\)</span>, and the pilot OLS slopes and stacking across all <span class="math inline">\(G\)</span> regressions yields the unstandardized vectors <span class="math inline">\(\boldsymbol{\beta}_{\mathrm{H}}, \boldsymbol{\beta}_{\theta}, \boldsymbol{\beta}_{n} \in \mathbb{R}^L\)</span> and their y-standardized counterparts <span class="math inline">\(\tilde{\boldsymbol{\beta}}_{\mathrm{H}}, \tilde{\boldsymbol{\beta}}_{\theta}, \tilde{\boldsymbol{\beta}}_{n} \in \mathbb{R}^L\)</span>.</p>
-</section>
-<section id="equation-6-part-worth-mse-replaces-eq-eval-mse" class="level3">
-<h3 class="anchored" data-anchor-id="equation-6-part-worth-mse-replaces-eq-eval-mse">Equation 6: part-worth MSE (replaces <code>@eq-eval-mse</code>)</h3>
-<p><strong>Before.</strong> <span class="math display">\[
-\mathrm{MSE}_{\beta}(\tilde{\boldsymbol{\beta}}) = \frac{1}{P} \left\lVert \tilde{\boldsymbol{\beta}} - \tilde{\boldsymbol{\beta}}_{\mathrm{H}} \right\rVert_2^2.
-\]</span></p>
-<p><strong>After.</strong> <span class="math display">\[
-\mathrm{MSE}_{\beta}(\tilde{\boldsymbol{\beta}}) = \frac{1}{L} \left\lVert \tilde{\boldsymbol{\beta}} - \tilde{\boldsymbol{\beta}}_{\mathrm{H}} \right\rVert_2^2.
-\]</span></p>
-</section>
-<section id="equation-7-convex-combination-risk-decomposition-replaces-eq-eb-risk" class="level3">
-<h3 class="anchored" data-anchor-id="equation-7-convex-combination-risk-decomposition-replaces-eq-eb-risk">Equation 7: convex-combination risk decomposition (replaces <code>@eq-eb-risk</code>)</h3>
-<p>For any convex combination <span class="math inline">\(\boldsymbol{\beta}(\lambda) = (1 - \lambda)\,\boldsymbol{\beta}_{\theta} + \lambda\,\boldsymbol{\beta}_{n}\)</span> with pilot weight <span class="math inline">\(\lambda \in [0, 1]\)</span>:</p>
-<p><strong>Before.</strong> <span class="math display">\[
-\mathbb{E}_{S_n}\!\left[\frac{1}{P}\left\lVert \boldsymbol{\beta}^{\mathrm{zc}}(\lambda) - \boldsymbol{\beta}_{\mathrm{H}}^{\mathrm{zc}} \right\rVert_2^2\right] \approx (1 - \lambda)^2 B^2(\theta) + \lambda^2 V_n,
-\]</span></p>
-<p><strong>After.</strong> <span class="math display">\[
-\begin{gathered}
-\mathbb{E}_{S}\!\left[\frac{1}{L}\left\lVert \boldsymbol{\beta}(\lambda) - \boldsymbol{\beta}_{\mathrm{H}} \right\rVert_2^2\right] \\
-\text{} \approx (1 - \lambda)^2 \frac{1}{L}\left\lVert \boldsymbol{\beta}_{\theta} - \boldsymbol{\beta}_{\mathrm{H}} \right\rVert_2^2 + \lambda^2 \mathbb{E}_{S}\!\left[\frac{1}{L}\left\lVert \boldsymbol{\beta}_{n} - \boldsymbol{\beta}_{\mathrm{H}} \right\rVert_2^2\right] \\
-\text{} = (1 - \lambda)^2 B_{\theta}^2 + \lambda^2 V_n,
-\end{gathered}
-\]</span></p>
-<p>where <span class="math inline">\(B_{\theta}^2\)</span> is the unstandardized squared bias of the decision model and <span class="math inline">\(V_n\)</span> is the pilot’s expected sampling MSE.</p>
-</section>
-<section id="equation-8-positive-part-empirical-bayes-estimator-replaces-eq-eb-shrinkage" class="level3">
-<h3 class="anchored" data-anchor-id="equation-8-positive-part-empirical-bayes-estimator-replaces-eq-eb-shrinkage">Equation 8: positive-part empirical Bayes estimator (replaces <code>@eq-eb-shrinkage</code>)</h3>
-<p>With <span class="math inline">\(D^2 = \frac{1}{L}\lVert \boldsymbol{\beta}_{n} - \boldsymbol{\beta}_{\theta} \rVert_2^2\)</span>:</p>
-<p><strong>Before.</strong> <span class="math display">\[
-\boldsymbol{\beta}_{\mathrm{EB}}^{\mathrm{zc}} = (1 - \hat{\lambda})\,\boldsymbol{\beta}_{\theta}^{\mathrm{zc}} + \hat{\lambda}\,\boldsymbol{\beta}_{S_n}^{\mathrm{zc}},
-\qquad
-\hat{\lambda} = \frac{\max(D^2 - \hat{V}_n,\, 0)}{\max(D^2 - \hat{V}_n,\, 0) + \hat{V}_n}.
-\]</span></p>
-<p><strong>After.</strong> <span class="math display">\[
-\boldsymbol{\beta}_{\mathrm{EB}} = (1 - \hat{\lambda})\,\boldsymbol{\beta}_{\theta} + \hat{\lambda}\,\boldsymbol{\beta}_{n},
-\qquad
-\hat{\lambda} = \frac{\max(D^2 - \hat{V}_n,\, 0)}{\max(D^2 - \hat{V}_n,\, 0) + \hat{V}_n}.
-\]</span></p>
-</section>
-<section id="equation-9-stratified-delete-1-cluster-jackknife-replaces-eq-eb-jackknife" class="level3">
-<h3 class="anchored" data-anchor-id="equation-9-stratified-delete-1-cluster-jackknife-replaces-eq-eb-jackknife">Equation 9: stratified delete-1 cluster jackknife (replaces <code>@eq-eb-jackknife</code>)</h3>
-<p><strong>Before.</strong> <span class="math display">\[
-\hat{V}_n = \sum_{h=1}^{H} \left(1 - \frac{n_h}{N_h}\right)\frac{n_h - 1}{n_h} \sum_{i \in S_h} \frac{1}{P}\left\lVert \boldsymbol{\beta}_{(-h,i)}^{\mathrm{zc}} - \mathbf{m}_{h} \right\rVert_2^2,
-\]</span></p>
-<p><strong>After.</strong> <span class="math display">\[
-\hat{V}_n = \sum_{j=1}^{J} \left(1 - \frac{n_j}{N_j}\right)\frac{n_j - 1}{n_j} \sum_{i \in S_j} \frac{1}{L}\left\lVert \boldsymbol{\beta}_{n}^{(-i)} - \bar{\boldsymbol{\beta}}_{n,j} \right\rVert_2^2,
-\]</span></p>
-<p>where <span class="math inline">\(S_j \subset S\)</span> is the subset of <span class="math inline">\(n_j\)</span> pilot respondents in stratum <span class="math inline">\(j \in \{1, \dots, J\}\)</span>, <span class="math inline">\(\boldsymbol{\beta}_{n}^{(-i)}\)</span> is the zero-centered pilot part-worth vector recomputed without respondent <span class="math inline">\(i \in S_j\)</span>, and <span class="math inline">\(\bar{\boldsymbol{\beta}}_{n,j} = \frac{1}{n_j}\sum_{i \in S_j} \boldsymbol{\beta}_{n}^{(-i)}\)</span>.</p>
+<section id="introduction-contributions-paragraph" class="level3">
+<h3 class="anchored" data-anchor-id="introduction-contributions-paragraph">Introduction (contributions paragraph)</h3>
+<p><strong>Before.</strong> Our research makes the following contributions to the literature on synthetic respondents in marketing and behavioral research. First, we show that choice training enables compact decision models to learn from small datasets of human choice data and generalize to unseen studies across new domains and response formats. Second, we show that pre-inference choice training and post-inference calibration can be combined to reduce the number of human participants required for pilot studies, allowing researchers to reach the same estimation error with substantially fewer human respondents.</p>
+<p><strong>After.</strong> Our research makes the following contributions to the literature on synthetic respondents in marketing and behavioral research. First, we show that choice training enables compact decision models to learn from small datasets of human choice data and generalize to unseen studies across new domains and response formats. Second, we show that pre-inference choice training and post-inference calibration can be combined to reduce the number of human participants required for pilot studies, allowing researchers to reach the same estimation error with substantially fewer human respondents. Third, independent of our unseen-study evaluation, we release our reproducible choice-data standardization pipeline alongside open-weight <code>CHOICE-0.8B</code>, <code>CHOICE-4B</code>, and <code>CHOICE-9B</code> decision models trained on all eight non-validation datasets (<span class="citation" data-cites="app-release">@app-release</span>), which provide researchers and practitioners with ready-to-use models for exploratory pre-testing and post-inference calibration.</p>
 </section>
 </section>
-<section id="full-revised-subsections" class="level2">
-<h2 class="anchored" data-anchor-id="full-revised-subsections">Full revised subsections</h2>
-<p><strong>Econometric evaluation.</strong> On a held-out evaluation dataset, we hold <span class="math inline">\(\theta\)</span> fixed and evaluate treatment-effect recovery using ordinary least squares (OLS) regressions defined by the dataset’s experimental design (<strong>?@fig-pipeline</strong>, panel d). When attributes are randomized independently, additive OLS nonparametrically identifies average marginal component effects <span class="citation" data-cites="hainmueller2014causal bansak2023using">[@hainmueller2014causal; @bansak2023using]</span>. The same identification extends to restricted designs once interactions among constrained attributes are included. Applying the same linear specification symmetrically to both human outcomes and model-predicted outcomes places the human and synthetic choice data on a common estimator.</p>
-<p>Consider each regression <span class="math inline">\(g \in \{1, \dots, G\}\)</span> in the dataset, with full-column-rank design matrix <span class="math inline">\(\mathbf{X}^{(g)}\)</span> and human outcome vector <span class="math inline">\(\mathbf{o}_{\mathrm{H}}^{(g)}\)</span>. The matrix <span class="math inline">\(\mathbf{X}^{(g)}\)</span> contains an intercept and dummy-coded treatment or attribute indicators from the experiment design. Each entry of <span class="math inline">\(\mathbf{o}_{\mathrm{H}}^{(g)}\)</span> is a linear function of <span class="math inline">\(\mathbf{y}_t\)</span>, such as a choice indicator <span class="math inline">\(y_{t,k}\)</span> or a numeric rating <span class="math inline">\(\sum_{k=1}^{K_t} k\,y_{t,k}\)</span>. By linearity of expectation, replacing <span class="math inline">\(\mathbf{y}_t\)</span> with its predicted choice distribution <span class="math inline">\(\mathbf{p}_t(\theta)\)</span> from <strong>?@eq-model-pmf</strong> yields the model-predicted outcome vector <span class="math inline">\(\mathbf{o}_{\theta}^{(g)}\)</span>. Equivalently, <span class="math inline">\(\mathbf{o}_{\theta}^{(g)}\)</span> equals the exact expectation of the regression outcome over random draws from <span class="math inline">\(\mathbf{p}_t(\theta)\)</span>.</p>
-<p>Estimating OLS on the human and model-predicted outcome vectors defines the intercepts and dummy-coded OLS slopes:</p>
-<p><span id="eq-pop-ols"><span class="math display">\[
-\begin{gathered}
-\begin{pmatrix}
-\alpha_{\mathrm{H}}^{(g)} \\
-\boldsymbol{\gamma}_{\mathrm{H}}^{(g)}
-\end{pmatrix}
-= \big(\mathbf{X}^{(g)\top}\mathbf{X}^{(g)}\big)^{-1}\mathbf{X}^{(g)\top}\mathbf{o}_{\mathrm{H}}^{(g)}, \\
-\begin{pmatrix}
-\alpha_{\theta}^{(g)} \\
-\boldsymbol{\gamma}_{\theta}^{(g)}
-\end{pmatrix}
-= \big(\mathbf{X}^{(g)\top}\mathbf{X}^{(g)}\big)^{-1}\mathbf{X}^{(g)\top}\mathbf{o}_{\theta}^{(g)},
-\end{gathered}
-\tag{1}\]</span></span></p>
-<p>where <span class="math inline">\(\alpha_{\mathrm{H}}^{(g)}\)</span> and <span class="math inline">\(\alpha_{\theta}^{(g)}\)</span> are the intercepts, <span class="math inline">\(\boldsymbol{\gamma}_{\mathrm{H}}^{(g)}\)</span> is the vector of full-sample human slopes, and <span class="math inline">\(\boldsymbol{\gamma}_{\theta}^{(g)}\)</span> is the vector of model-implied slopes. Because <span class="math inline">\(\mathbf{X}^{(g)}\)</span> is fixed and OLS is linear in the outcome vector, <span class="math inline">\(\boldsymbol{\gamma}_{\theta}^{(g)}\)</span> equals the exact expectation of the OLS slope estimator over random draws from <span class="math inline">\(\mathbf{p}_t(\theta)\)</span>, with zero Monte Carlo variance.<a href="#fn1" class="footnote-ref" id="fnref1" role="doc-noteref"><sup>1</sup></a></p>
-<p>Raw dummy-coded OLS slopes depend on the arbitrary omitted reference level within each attribute. In addition, raw slope magnitudes are not directly comparable across designs whose outcome scales and dispersion differ markedly (e.g., ordinal ratings versus multi-option choice tasks). Suppose regression <span class="math inline">\(g\)</span> contains <span class="math inline">\(A_g\)</span> discrete attributes or treatment factors, where attribute <span class="math inline">\(a \in \{1, \dots, A_g\}\)</span> has <span class="math inline">\(L_{g,a}\)</span> levels. For any dummy-coded slope vector <span class="math inline">\(\boldsymbol{\gamma}^{(g)}\)</span> (e.g., <span class="math inline">\(\boldsymbol{\gamma}_{\mathrm{H}}^{(g)}\)</span> or <span class="math inline">\(\boldsymbol{\gamma}_{\theta}^{(g)}\)</span>), let <span class="math inline">\(\gamma_{a,1}^{(g)} = 0\)</span> denote the omitted reference level of attribute <span class="math inline">\(a\)</span> and let <span class="math inline">\(\gamma_{a,\ell}^{(g)}\)</span> for <span class="math inline">\(\ell \in \{2, \dots, L_{g,a}\}\)</span> denote the corresponding slope entry in <span class="math inline">\(\boldsymbol{\gamma}^{(g)}\)</span>. To remove reference-category dependence, we zero-center the <span class="math inline">\(L_{g,a}\)</span> levels within each attribute to form unstandardized part-worths <span class="math inline">\(\beta_{a,\ell}^{(g)}\)</span>. Moreover, to place all designs in common outcome standard-deviation units, we divide by the marginal human outcome standard deviation <span class="math inline">\(\sigma_g = \mathrm{SD}(\mathbf{o}_{\mathrm{H}}^{(g)})\)</span> to form y-standardized part-worths <span class="math inline">\(\tilde{\beta}_{a,\ell}^{(g)}\)</span>:</p>
-<p><span id="eq-std-partworth"><span class="math display">\[
-\beta_{a,\ell}^{(g)} = \gamma_{a,\ell}^{(g)} - \frac{1}{L_{g,a}} \sum_{m=1}^{L_{g,a}} \gamma_{a,m}^{(g)},
-\qquad
-\tilde{\beta}_{a,\ell}^{(g)} = \frac{\beta_{a,\ell}^{(g)}}{\sigma_g}.
-\tag{2}\]</span></span></p>
-<p>By linearity of OLS, dividing by <span class="math inline">\(\sigma_g\)</span> in <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;2</a> is algebraically identical to applying <a href="#eq-pop-ols" class="quarto-xref">Equation&nbsp;1</a> to y-standardized outcomes <span class="math inline">\(\mathbf{o}_{\mathrm{H}}^{(g)} / \sigma_g\)</span> and <span class="math inline">\(\mathbf{o}_{\theta}^{(g)} / \sigma_g\)</span> before zero-centering within each attribute. Because <span class="math inline">\(\sigma_g\)</span> depends only on the human outcome distribution and not on <span class="math inline">\(\theta\)</span>, y-standardization preserves both relative attribute trade-offs and effect magnitudes on a fixed, <span class="math inline">\(\theta\)</span>-independent scale.</p>
-<p>Let <span class="math inline">\(L = \sum_{g=1}^G \sum_{a=1}^{A_g} L_{g,a}\)</span> denote the total number of part-worth levels across all <span class="math inline">\(G\)</span> regressions. Applying <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;2</a> to <span class="math inline">\(\boldsymbol{\gamma}_{\mathrm{H}}^{(g)}\)</span> and stacking across all <span class="math inline">\(G\)</span> regressions yields the unstandardized full-sample human part-worths <span class="math inline">\(\boldsymbol{\beta}_{\mathrm{H}} \in \mathbb{R}^L\)</span> and their y-standardized counterparts <span class="math inline">\(\tilde{\boldsymbol{\beta}}_{\mathrm{H}} \in \mathbb{R}^L\)</span>. Applying the same transformation to <span class="math inline">\(\boldsymbol{\gamma}_{\theta}^{(g)}\)</span> yields the model-implied part-worths <span class="math inline">\(\boldsymbol{\beta}_{\theta}\)</span> and <span class="math inline">\(\tilde{\boldsymbol{\beta}}_{\theta}\)</span>. For any y-standardized part-worth vector <span class="math inline">\(\tilde{\boldsymbol{\beta}} \in \mathbb{R}^L\)</span> (such as <span class="math inline">\(\tilde{\boldsymbol{\beta}}_{\theta}\)</span> or the pilot-based estimators introduced next), we measure econometric recovery via part-worth mean squared error <span class="citation" data-cites="wang2026large">[cf.\; @wang2026large]</span>:</p>
-<p><span id="eq-eval-mse"><span class="math display">\[
-\mathrm{MSE}_{\beta}(\tilde{\boldsymbol{\beta}}) = \frac{1}{L} \left\lVert \tilde{\boldsymbol{\beta}} - \tilde{\boldsymbol{\beta}}_{\mathrm{H}} \right\rVert_2^2.
-\tag{3}\]</span></span></p>
-<p>Alongside <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;3</a>, we report held-out chance-normalized cross-entropy (<span class="math inline">\(\mathrm{nCE}\)</span>), which evaluates choice-probability accuracy on a common scale across heterogeneous option counts (<strong>?@eq-ce-kl</strong>).</p>
-<p><strong>Post-inference calibration with a human pilot.</strong> Now suppose that, for a new study, a researcher seeks to combine the model-implied part-worths <span class="math inline">\(\boldsymbol{\beta}_{\theta}\)</span> of a fixed decision model with a small human pilot <span class="math inline">\(S\)</span> of <span class="math inline">\(n\)</span> respondents <span class="citation" data-cites="angelopoulos2023prediction wang2026large leng2026reducing">[cf.\; @angelopoulos2023prediction; @wang2026large; @leng2026reducing]</span>. The goal of this post-inference calibration is to reduce the sampling noise of the small pilot and achieve lower estimation error than using the human pilot alone. Formally, partition the <span class="math inline">\(N\)</span> full-sample respondents into <span class="math inline">\(J\)</span> strata of sizes <span class="math inline">\(N_1, \dots, N_J\)</span> (<span class="math inline">\(\sum_{j=1}^J N_j = N\)</span>). In between-subject designs, strata correspond to experimental cells, whereas in within-subject designs, <span class="math inline">\(J = 1\)</span>. From each stratum <span class="math inline">\(j\)</span>, the pilot draws a subset <span class="math inline">\(S_j\)</span> of <span class="math inline">\(n_j\)</span> respondents without replacement. Combining all strata forms the pilot sample <span class="math inline">\(S = \bigcup_{j=1}^J S_j\)</span> of total size <span class="math inline">\(n = \sum_{j=1}^J n_j\)</span>. Applying <a href="#eq-pop-ols" class="quarto-xref">Equation&nbsp;1</a> and the zero-centering step of <a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;2</a> to <span class="math inline">\(S\)</span> yields the stacked pilot part-worths <span class="math inline">\(\boldsymbol{\beta}_{n} \in \mathbb{R}^L\)</span>. Because the full-sample outcome standard deviation <span class="math inline">\(\sigma_g\)</span> is unknown from a pilot alone, calibration operates on unstandardized part-worths.</p>
-<p>Consider a weighted average of the model-implied and pilot part-worths, <span class="math inline">\(\boldsymbol{\beta}(\lambda) = (1 - \lambda)\,\boldsymbol{\beta}_{\theta} + \lambda\,\boldsymbol{\beta}_{n}\)</span>, where <span class="math inline">\(\lambda \in [0, 1]\)</span> is the weight placed on the pilot. Because <span class="math inline">\(\theta\)</span> is fixed before <span class="math inline">\(S\)</span> is drawn, <span class="math inline">\(\boldsymbol{\beta}_{\theta}\)</span> is non-random, whereas <span class="math inline">\(\boldsymbol{\beta}_{n}\)</span> is approximately unbiased for <span class="math inline">\(\boldsymbol{\beta}_{\mathrm{H}}\)</span> under random subsampling. The cross term between model bias and pilot noise therefore vanishes approximately, yielding the expected squared error</p>
-<p><span id="eq-eb-risk"><span class="math display">\[
-\begin{gathered}
-\mathbb{E}_{S}\!\left[\frac{1}{L}\left\lVert \boldsymbol{\beta}(\lambda) - \boldsymbol{\beta}_{\mathrm{H}} \right\rVert_2^2\right] \\
-\text{} \approx (1 - \lambda)^2 \frac{1}{L}\left\lVert \boldsymbol{\beta}_{\theta} - \boldsymbol{\beta}_{\mathrm{H}} \right\rVert_2^2 + \lambda^2 \mathbb{E}_{S}\!\left[\frac{1}{L}\left\lVert \boldsymbol{\beta}_{n} - \boldsymbol{\beta}_{\mathrm{H}} \right\rVert_2^2\right] \\
-\text{} = (1 - \lambda)^2 B_{\theta}^2 + \lambda^2 V_n.
-\end{gathered}
-\tag{4}\]</span></span></p>
-<p>Here, <span class="math inline">\(B_{\theta}^2\)</span> is the unstandardized squared bias of the decision model, and <span class="math inline">\(V_n\)</span> is the pilot’s expected sampling MSE. Minimizing <a href="#eq-eb-risk" class="quarto-xref">Equation&nbsp;4</a> over <span class="math inline">\(\lambda \in [0, 1]\)</span> yields the oracle pilot weight <span class="math inline">\(\lambda^* = B_{\theta}^2 / (B_{\theta}^2 + V_n)\)</span>. Substituting <span class="math inline">\(\lambda^*\)</span> into <a href="#eq-eb-risk" class="quarto-xref">Equation&nbsp;4</a> produces the minimum expected squared error <span class="math inline">\(B_{\theta}^2 V_n / (B_{\theta}^2 + V_n)\)</span>. Relative to the pilot alone, this reduces MSE by a fraction <span class="math inline">\(V_n / (B_{\theta}^2 + V_n)\)</span>. This identity links pre-inference choice training to post-inference calibration. Whenever choice training lowers <span class="math inline">\(B_{\theta}^2\)</span>, it reduces the optimal pilot weight and enlarges the MSE reduction at every pilot size <span class="math inline">\(n\)</span>.</p>
-<p>In practice, both <span class="math inline">\(B_{\theta}^2\)</span> and <span class="math inline">\(V_n\)</span> are unknown and must be estimated from the pilot <span class="math inline">\(S\)</span> alone. Let <span class="math inline">\(D^2 = \frac{1}{L}\lVert \boldsymbol{\beta}_{n} - \boldsymbol{\beta}_{\theta} \rVert_2^2\)</span> measure the observed squared discrepancy between the pilot and model-implied part-worths. Under the same unbiasedness approximation, <span class="math inline">\(\mathbb{E}_{S}[D^2] \approx B_{\theta}^2 + V_n\)</span>. Given a pilot estimate <span class="math inline">\(\hat{V}_n\)</span> of <span class="math inline">\(V_n\)</span>, we estimate the model’s squared bias by <span class="math inline">\(\max(D^2 - \hat{V}_n,\, 0)\)</span>, truncating negative noise realizations at zero. Substituting this bias estimate and <span class="math inline">\(\hat{V}_n\)</span> into <span class="math inline">\(\lambda^*\)</span> yields the empirical Bayes estimator <span class="citation" data-cites="armstrong2022robust rosenman2023combining">[@armstrong2022robust; @rosenman2023combining]</span>:</p>
-<p><span id="eq-eb-shrinkage"><span class="math display">\[
-\boldsymbol{\beta}_{\mathrm{EB}} = (1 - \hat{\lambda})\,\boldsymbol{\beta}_{\theta} + \hat{\lambda}\,\boldsymbol{\beta}_{n},
-\qquad
-\hat{\lambda} = \frac{\max(D^2 - \hat{V}_n,\, 0)}{\max(D^2 - \hat{V}_n,\, 0) + \hat{V}_n}.
-\tag{5}\]</span></span></p>
-<p>When the observed discrepancy does not exceed sampling noise (<span class="math inline">\(D^2 \le \hat{V}_n\)</span>), <span class="math inline">\(\hat{\lambda} = 0\)</span> assigns full weight to <span class="math inline">\(\boldsymbol{\beta}_{\theta}\)</span>. Conversely, when sampling noise <span class="math inline">\(\hat{V}_n\)</span> is small relative to <span class="math inline">\(D^2\)</span>, <span class="math inline">\(\hat{\lambda}\)</span> approaches one and concentrates weight on the human pilot.</p>
-<p>To estimate <span class="math inline">\(V_n\)</span> from <span class="math inline">\(S\)</span>, we use a respondent-level delete-one jackknife <span class="citation" data-cites="mackinnon2023cluster">[cf.\; @mackinnon2023cluster]</span>. Deleting one respondent at a time accounts for within-respondent clustering when a respondent completes multiple tasks. For each respondent <span class="math inline">\(i \in S_j\)</span>, we omit respondent <span class="math inline">\(i\)</span> and reweight the remaining <span class="math inline">\(n_j - 1\)</span> respondents in stratum <span class="math inline">\(j\)</span> by <span class="math inline">\(n_j / (n_j - 1)\)</span>. Re-estimating the zero-centered part-worths on this reweighted sample produces the leave-one-out replicate <span class="math inline">\(\boldsymbol{\beta}_{n}^{(-i)}\)</span>, while preserving stratum proportions in regressions that pool observations across strata. Aggregating replicate dispersion across strata with a finite-population correction yields</p>
-<p><span id="eq-eb-jackknife"><span class="math display">\[
-\hat{V}_n = \sum_{j=1}^{J} \left(1 - \frac{n_j}{N_j}\right)\frac{n_j - 1}{n_j} \sum_{i \in S_j} \frac{1}{L}\left\lVert \boldsymbol{\beta}_{n}^{(-i)} - \bar{\boldsymbol{\beta}}_{n,j} \right\rVert_2^2,
-\tag{6}\]</span></span></p>
-<p>where <span class="math inline">\(\bar{\boldsymbol{\beta}}_{n,j} = \frac{1}{n_j}\sum_{i \in S_j} \boldsymbol{\beta}_{n}^{(-i)}\)</span> is the average replicate in stratum <span class="math inline">\(j\)</span>.</p>
-<p>For evaluation on a common scale, we divide each regression block of <span class="math inline">\(\boldsymbol{\beta}_{n}\)</span> and <span class="math inline">\(\boldsymbol{\beta}_{\mathrm{EB}}\)</span> by <span class="math inline">\(\sigma_g\)</span> to form <span class="math inline">\(\tilde{\boldsymbol{\beta}}_{n}\)</span> and <span class="math inline">\(\tilde{\boldsymbol{\beta}}_{\mathrm{EB}}\)</span>. Both vectors are then evaluated against <span class="math inline">\(\tilde{\boldsymbol{\beta}}_{\mathrm{H}}\)</span> via <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;3</a>. Because <span class="math inline">\(\sigma_g\)</span> enters only at evaluation time, no full-sample information leaks into <span class="math inline">\(\boldsymbol{\beta}_{n}\)</span>, <span class="math inline">\(\hat{V}_n\)</span>, <span class="math inline">\(D^2\)</span>, or <span class="math inline">\(\hat{\lambda}\)</span>.<a href="#fn2" class="footnote-ref" id="fnref2" role="doc-noteref"><sup>2</sup></a> Finally, to quantify data-collection savings in managerial terms, we also report the empirical Bayes estimator’s effective sample size. This quantity is the number of human respondents a standalone human study would require to achieve the same expected <span class="math inline">\(\mathrm{MSE}_\beta\)</span>.</p>
+<section id="applied-manuscript-changes-for-review" class="level2">
+<h2 class="anchored" data-anchor-id="applied-manuscript-changes-for-review">Applied manuscript changes (for review)</h2>
+<section id="conclusion-release-paragraph" class="level3">
+<h3 class="anchored" data-anchor-id="conclusion-release-paragraph">Conclusion (release paragraph)</h3>
+<p>To facilitate adoption, and independent of the unseen-study evaluation above, we also release open-weight <code>CHOICE-0.8B</code>, <code>CHOICE-4B</code>, and <code>CHOICE-9B</code> decision models, choice-trained on all eight non-validation datasets while holding out <code>Flights</code> and <code>EV adoption</code> for checkpoint selection (<span class="citation" data-cites="app-release">@app-release</span>). These <code>CHOICE</code> checkpoints provide researchers and practitioners with a ready-to-use, broadly trained model for exploratory pre-testing and post-inference calibration on new studies without the need to perform choice training themselves.</p>
+</section>
+<section id="data-and-code-availability" class="level3">
+<h3 class="anchored" data-anchor-id="data-and-code-availability">Data and code availability</h3>
+<p>All underlying choice and survey microdata are publicly archived by their original authors under the repository DOIs listed in our source manifest. To respect original dataset licenses and respondent privacy, no third-party microdata or derived Parquet tables are redistributed. Instead, we release the MIT-licensed choice-data standardization pipeline (source manifest with SHA-256 checksums, declarative covariate harmonization specification, verbatim stimulus reconstructors, curated question audit files, and automated build and schema verification CLI) so researchers can reproduce every standardized dataset locally on CPU from the upstream public archives. We also release the open-weight model checkpoints publicly, including both the experimental checkpoints used for replication of all main-paper results and the eight-dataset release checkpoints (<code>CHOICE-0.8B</code>, <code>CHOICE-4B</code>, and <code>CHOICE-9B</code>; <span class="citation" data-cites="app-release">@app-release</span>) for downstream pre-testing and empirical research.</p>
+</section>
+<section id="web-appendix-e-open-weight-release-checkpoints" class="level3">
+<h3 class="anchored" data-anchor-id="web-appendix-e-open-weight-release-checkpoints">Web Appendix E: Open-weight release checkpoints</h3>
+<p>Separate from the unseen-study evaluation in the main paper, we release three open-weight choice-trained models (<code>CHOICE-0.8B</code>, <code>CHOICE-4B</code>, and <code>CHOICE-9B</code>), initialized from <code>KEV-0.8B</code>, <code>KEV-4B</code>, and <code>KEV-9B</code> <span class="citation" data-cites="palmer2026kev">[@palmer2026kev]</span> and choice-trained on all eight non-validation datasets in <strong>?@tbl-datasets</strong>. These release checkpoints are intended as a practitioner and research artifact and never enter any main-paper experiment.</p>
+<p>Training pools all 169,927 choice tasks across <code>Electricity</code>, <code>Drones</code>, <code>Consumer rights</code>, <code>AI &amp; offshoring</code>, <code>Vaccine incentives</code>, <code>Vaccine attributes</code>, <code>Food labels</code>, and <code>Vending choice</code>, partitioned into 14 single-task variants so each mini-batch of up to 40 tasks comes from one task variant (4,255 steps per epoch and 12,765 total steps over 3 epochs). Optimization hyperparameters match <span class="citation" data-cites="apptbl-hyperparameters">@apptbl-hyperparameters</span>, except that validation is evaluated every 256 steps because of the larger training pool. <code>Flights</code> and <code>EV adoption</code> remain excluded from training and are used for checkpoint selection by lowest equal-weight average validation chance-normalized cross-entropy (<span class="math inline">\(\mathrm{nCE}\)</span>). <span class="citation" data-cites="apptbl-release-models">@apptbl-release-models</span> reports validation-selected unseen-study diagnostics.</p>
+<p><strong>Pending asset generation.</strong> <code>CHOICE-0.8B</code> (step 6,400, composite validation <span class="math inline">\(\mathrm{nCE} = 0.886\)</span>) and <code>CHOICE-4B</code> (step 8,960, composite validation <span class="math inline">\(\mathrm{nCE} = 0.846\)</span>) have finished training, while <code>CHOICE-9B</code> (<code>kev-9b-8train-2val</code>) is still running. Once <code>kev-9b-8train-2val</code> completes, running <code>assets/release-models/apptbl-release-models.ipynb</code> on CPU will populate <span class="citation" data-cites="apptbl-release-models">@apptbl-release-models</span> (<code>apptbl-release-models.md</code>) with all three scales alongside the off-the-shelf and two-dataset pooled baselines.</p>
+</section>
 </section>
 
-
-<div id="quarto-appendix" class="default"><section id="footnotes" class="footnotes footnotes-end-of-document" role="doc-endnotes"><h2 class="anchored quarto-appendix-heading">Footnotes</h2>
-
-<ol>
-<li id="fn1"><p>Note that <a href="#eq-pop-ols" class="quarto-xref">Equation&nbsp;1</a> evaluates point estimates rather than OLS standard errors, because replacing random draws with model-predicted outcomes removes choice-level variance.<a href="#fnref1" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
-<li id="fn2"><p>When <span class="math inline">\(\sigma_g\)</span> is constant across regressions within a dataset, rescaling cancels in <span class="math inline">\(\hat{\lambda}\)</span>, making unstandardized shrinkage exact for <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;3</a>. When <span class="math inline">\(\sigma_g\)</span> varies across regressions, unstandardized shrinkage weights regressions differently from <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;3</a>.<a href="#fnref2" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
-</ol>
-</section></div></main>
+</main>
 <!-- /main column -->
 <script id="quarto-html-after-body" type="application/javascript">
   window.document.addEventListener("DOMContentLoaded", function (event) {

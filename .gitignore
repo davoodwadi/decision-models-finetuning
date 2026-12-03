@@ -54,4 +54,7 @@ kev/runs/
 # beta-training run checkpoints (stats CSVs and run.json stay trackable)
 code/train-notebooks/beta-training/runs/*/*/checkpoints/
 
+# Hugging Face release staging binaries (exported on CPU before upload)
+code/papers/sim-respondents-v2/release/staging/
+
 /.luarc.json

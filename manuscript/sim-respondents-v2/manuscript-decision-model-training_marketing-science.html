@@ -158,7 +158,7 @@ TERMINOLOGY GUIDE (synced with .github/skills/paper-terminology/SKILL.md):
 8. Regression-error metric -> "y-standardized part-worth MSE" in prose ("Standardized part-worth MSE" / "Standardized part-worth" in figures), never "Cohen's d".
 -->
 <p><strong>Abstract.</strong><br>
-Researchers increasingly use large language models (LLMs) as synthetic respondents in conjoint analysis and randomized experiments, yet off-the-shelf models severely bias downstream econometric inference. Post-inference calibration methods debias synthetic outputs with target-study human data, yet their efficiency depends on how closely the underlying model approximates human preferences. We study open-weight KEV decision models (System One architectures), which output choice probabilities over valid options in a single forward pass. We update decision-model weights on historical choice microdata via conditional maximum likelihood. Across three model scales (0.8B, 4B, and 9B), choice training on only two binary-choice studies lowers part-worth error by 12% to 99% across six unseen studies spanning new domains and response formats. Even the smallest choice-trained model (0.8B) achieves nearly sevenfold lower average error than the largest off-the-shelf model (9B). For researchers, combining a small human pilot (36 or 50 respondents) with a choice-trained model via empirical Bayes matches the performance of 66 to 601 human respondents (vs.&nbsp;41 to 264 respondents when using an off-the-shelf model). Choice training on archival studies thus complements post-inference calibration to reduce recruitment costs and accelerate behavioral research.</p>
+Researchers increasingly use large language models (LLMs) as synthetic respondents in behavioral experiments, yet off-the-shelf models severely bias downstream inference. Post-inference calibration methods debias synthetic outputs with target-study human data, yet their efficiency depends on how closely the underlying model approximates human preferences. We study open-weight decision models (System One architectures), which output choice probabilities over valid options. We train decision models on historical choice microdata via conditional maximum likelihood. Across three model scales (KEV-0.8B, 4B, and 9B), choice training on only two binary-choice studies lowers part-worth error by 12% to 99% across six unseen studies spanning new domains and response formats. Even the smallest choice-trained model (0.8B) achieves nearly sevenfold lower average error than the largest off-the-shelf model (9B). For researchers, combining a small human pilot (36 or 50 respondents) with a choice-trained model via empirical Bayes matches the performance of 66 to 601 human respondents (vs.&nbsp;41 to 264 respondents when using an off-the-shelf model). Choice training on archival studies complements post-inference calibration to reduce recruitment costs and accelerate behavioral research. To support adoption, we also release our choice-data standardization pipeline and open-weight <code>CHOICE-0.8B</code>, <code>CHOICE-4B</code>, and <code>CHOICE-9B</code> decision models.</p>
 <p><strong>Keywords.</strong> decision models, large language models, synthetic respondents, econometric inference, marketing research</p>
 <section id="sec-intro" class="level1">
 <h1>Introduction</h1>
@@ -166,7 +166,7 @@ Researchers increasingly use large language models (LLMs) as synthetic responden
 <p>Recent work addresses these biases by updating model weights or post-inference calibration. Updating model weights on human data in marketing has struggled to remove regression bias or generalize to new domains <span class="citation" data-cites="wang2026large brand2023using ye2025fine">(<a href="#ref-brand2023using" role="doc-biblioref">Brand et al. 2023</a>, <a href="#ref-ye2025fine" role="doc-biblioref">Ye et al. 2025</a>, <a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span>. Outside marketing, behavioral foundation models rely on hundreds of studies and evaluate choice prediction or response distributions rather than econometric treatment effects <span class="citation" data-cites="binz2025foundation kolluri2025finetuning">(<a href="#ref-binz2025foundation" role="doc-biblioref"><span class="nocase">Binz et al.</span> 2025</a>, <a href="#ref-kolluri2025finetuning" role="doc-biblioref">Kolluri et al. 2025</a>)</span>. Alternatively, post-inference calibration methods keep model weights fixed and use target-study human data to debias or reweight synthetic outputs <span class="citation" data-cites="wang2026large leng2026reducing">(<a href="#ref-leng2026reducing" role="doc-biblioref">Leng et al. 2026</a>, <a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span>. For these methods, the gain over using human respondents alone hinges on how closely the underlying model approximates human preferences <span class="citation" data-cites="hullman2026human">(<a href="#ref-hullman2026human" role="doc-biblioref">Hullman et al. 2026</a>)</span>.</p>
 <p>In this research, we instead study decision models, which adapt a language model’s backbone to score candidate options directly <span class="citation" data-cites="geuter2026releasinginnerjevsimple palmer2026kev wadi2026whom">(<a href="#ref-geuter2026releasinginnerjevsimple" role="doc-biblioref">Geuter et al. 2026</a>, <a href="#ref-palmer2026kev" role="doc-biblioref">Palmer 2026</a>, <a href="#ref-wadi2026whom" role="doc-biblioref">Wadi and Ma 2026</a>)</span>. In a single forward pass, these models return choice probabilities over only the valid options, which eliminates Monte Carlo sampling cost and yields exact expected OLS treatment effects. However, because off-the-shelf decision models are also trained on single-label objective benchmarks, they still concentrate probability mass onto a single option at inference and incur substantial econometric error. To address this error, we use choice training (i.e., updating decision-model weights). Choice training minimizes respondent-level cross-entropy, which is equivalent to conditional maximum likelihood estimation. We first ask whether choice training on two historical studies lowers treatment-effect error on unseen studies without target-study human data. We then test whether combining a choice-trained model with a small target-study human pilot via empirical Bayes shrinkage outperforms both the human pilot alone and an off-the-shelf model combined with the same pilot.</p>
 <p>We perform choice training across three open-weight decision-model scales <span class="citation" data-cites="palmer2026kev">(0.8B, 4B, and 9B parameters; <a href="#ref-palmer2026kev" role="doc-biblioref">Palmer 2026</a>)</span> using ten empirical choice datasets. We train on two binary-choice datasets, select checkpoints on two validation datasets, and evaluate unseen-study transfer on six held-out test datasets spanning new domains and response formats (including three-option and sixteen-option choices, and five-point ratings). Without target-study human data, choice training lowers both part-worth estimation error and cross-entropy on every held-out test dataset and model scale compared to off-the-shelf models. Moreover, even the smallest choice-trained model (0.8B parameters) achieves nearly sevenfold lower average part-worth error across the unseen studies than the largest off-the-shelf model (9B parameters). When combined with a small target-study human pilot, a choice-trained model outperforms both the human pilot alone and an off-the-shelf model combined with the same pilot across every unseen study, model scale, and pilot size. For a small pilot of 36 to 50 respondents, this combination matches the estimation error of 66 to 601 human respondents alone, compared with 41 to 264 when using an off-the-shelf model.</p>
-<p>Our research makes the following contributions to the literature on synthetic respondents in marketing and behavioral research. First, we show that choice training enables compact decision models to learn from small datasets of human choice data and generalize to unseen studies across new domains and response formats. Second, we show that pre-inference choice training and post-inference calibration can be combined to reduce the number of human participants required for pilot studies, allowing researchers to reach the same estimation error with substantially fewer human respondents.</p>
+<p>Our research makes the following contributions to the literature on synthetic respondents in marketing and behavioral research. First, we show that choice training enables compact decision models to learn from small datasets of human choice data and generalize to unseen studies across new domains and response formats. Second, we show that pre-inference choice training and post-inference calibration can be combined to reduce the number of human participants required for pilot studies, allowing researchers to reach the same estimation error with substantially fewer human respondents. Third, independent of our unseen-study evaluation, we release our reproducible choice-data standardization pipeline alongside open-weight <code>CHOICE-0.8B</code>, <code>CHOICE-4B</code>, and <code>CHOICE-9B</code> decision models trained on all eight non-validation datasets (Web Appendix E), which provide researchers and practitioners with ready-to-use models for exploratory pre-testing and post-inference calibration.</p>
 </section>
 <section id="sec-methodology" class="level1">
 <h1>Methodology</h1>
@@ -770,7 +770,7 @@ Figure&nbsp;3: Human and model choice distributions on high- and low-entropy tas
 <p>We evaluate post-inference calibration (<a href="#sec-method-calibration" class="quarto-xref">Section&nbsp;2.4</a>) on the six held-out test datasets using the models from <a href="#sec-setup" class="quarto-xref">Section&nbsp;3</a>. We compare three estimators: the human pilot alone, the choice-trained model combined with the pilot (<a href="#eq-eb-shrinkage" class="quarto-xref">Equation&nbsp;8</a>), and, as a baseline, the off-the-shelf model combined with the pilot. Each model alone (<span class="math inline">\(n = 0\)</span>) serves as a reference. At each model scale, the choice-trained model is the pooled <code>Drones + Electricity</code> checkpoint, and the off-the-shelf model is the corresponding checkpoint prior to choice training. For each dataset, pilot sizes start at the smallest <span class="math inline">\(n\)</span> (with at least two respondents per stratum) for which the pilot OLS fit. Every jackknife replicate in <a href="#eq-eb-jackknife" class="quarto-xref">Equation&nbsp;9</a> are full rank in all draws. We draw 200 pilots per pilot size and reuse the same draws across all estimators and model scales, so comparisons between estimators are paired.</p>
 <section id="sec-calibration-results" class="level2">
 <h2 class="anchored" data-anchor-id="sec-calibration-results">Results</h2>
-<p>Across every held-out test dataset, model scale, and pilot size, combining the choice-trained model with a human pilot lowers part-worth estimation error below both the human pilot alone and the off-the-shelf model combined with the same pilot (<a href="#fig-exp2-pilot-eb" class="quarto-xref">Figure&nbsp;4</a>). The results show that choice training and post-inference calibration act as complements. When a model carries severe bias (see off-the-shelf on <code>Vaccine attributes</code>, <code>Food labels</code>, and <code>Vending choice</code>), empirical Bayes shrinkage places most of the weight on the noisy pilot. Because choice training eliminates most of this bias before inference, empirical Bayes places more weight on model-implied part-worths. Moreover, unlike relying on a decision model alone, whose error reamins at a fixed horizontal floor, the empirical Bayes combination continues to improve as pilot size grows and eventually outperforms both the model alone and the pilot alone. Increasing model scale consistently lowers the combined estimator’s <span class="math inline">\(\mathrm{MSE}_\beta\)</span> for choice-trained models, whereas for off-the-shelf models it yields little improvement or raises error back toward the human pilot alone.</p>
+<p>Across every held-out test dataset, model scale, and pilot size, combining the choice-trained model with a human pilot lowers part-worth estimation error below both the human pilot alone and the off-the-shelf model combined with the same pilot (<a href="#fig-exp2-pilot-eb" class="quarto-xref">Figure&nbsp;4</a>). The results show that choice training and post-inference calibration act as complements. When a model carries severe bias (see off-the-shelf on <code>Vaccine attributes</code>, <code>Food labels</code>, and <code>Vending choice</code>), empirical Bayes shrinkage places most of the weight on the noisy pilot. Because choice training eliminates most of this bias before inference, empirical Bayes places more weight on model-implied part-worths. Moreover, unlike relying on a decision model alone, whose error remains at a fixed horizontal floor, the empirical Bayes combination continues to improve as pilot size grows and eventually outperforms both the model alone and the pilot alone. Increasing model scale consistently lowers the combined estimator’s <span class="math inline">\(\mathrm{MSE}_\beta\)</span> for choice-trained models, whereas for off-the-shelf models it yields little improvement or raises error back toward the human pilot alone.</p>
 <div id="fig-exp2-pilot-eb" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
 <div aria-describedby="fig-exp2-pilot-eb-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -788,6 +788,7 @@ Figure&nbsp;4: Part-worth error under post-inference calibration across held-out
 <h1>Conclusion</h1>
 <p>This study shows that off-the-shelf foundation models do not reliably recover human treatment effects in unseen choice studies, and increasing parameter scale alone does not resolve this bias. Choice training on historical human choice microdata addresses this limitation. Across held-out test datasets, compact choice-trained decision models generalize across domains and response formats without target-study data. Moreover, they substantially improve estimation efficiency when paired with a small human pilot under post-inference calibration. Taken together, these findings indicate that pre-inference choice training and post-inference calibration can be paired as complementary stages of a unified workflow.</p>
 <p>This workflow has direct implications for marketing practitioners and researchers. Firms routinely accumulate archives of historical conjoint surveys, pricing studies, and discrete-choice experiments. Training compact open-weight decision models on pooled archival studies provides a reusable, lower-bias choice model for exploratory pre-testing and experimental design prior to fieldwork. When a new product, pricing, or messaging study is fielded, combining this choice-trained model with a small human pilot can reduce data-collection costs more effectively than deploying a larger off-the-shelf model or applying post-inference calibration alone.</p>
+<p>To facilitate adoption, and independent of the unseen-study evaluation above, we also release open-weight <code>CHOICE-0.8B</code>, <code>CHOICE-4B</code>, and <code>CHOICE-9B</code> decision models, choice-trained on all eight non-validation datasets while holding out <code>Flights</code> and <code>EV adoption</code> for checkpoint selection (Web Appendix E). These <code>CHOICE</code> models provide researchers and practitioners with ready-to-use, broadly trained models for exploratory pre-testing and post-inference calibration on new studies without the need to perform choice training themselves.</p>
 <p>Several limitations of this study suggest directions for future research. First, because decision models produce differentiable model-implied OLS slopes (<a href="#eq-pop-ols" class="quarto-xref">Equation&nbsp;4</a>), future work can combine respondent-level cross-entropy with treatment-effect objectives to further reduce residual attribute-level error. Second, matched-volume training experiments can help isolate the effect of training-dataset diversity from sample size. Third, systematic benchmarks of choice-trained generative LLMs would clarify the relative contribution of architecture versus choice training. Fourth, expanding choice training beyond binary US datasets to multi-option, ordinal, and cross-national studies with richer respondent covariates would test the boundaries of unseen-study transfer. Finally, combining choice-trained decision models with broader post-inference calibration methods <span class="citation" data-cites="wang2026large leng2026reducing">(<a href="#ref-leng2026reducing" role="doc-biblioref">Leng et al. 2026</a>, <a href="#ref-wang2026large" role="doc-biblioref">Wang et al. 2026</a>)</span> and extending evaluation from linear part-worths to nonlinear or individual-level preference models warrant further investigation.</p>
 </section>
 <section id="declarations" class="level1 unnumbered">
@@ -798,7 +799,7 @@ Figure&nbsp;4: Part-worth error under post-inference calibration across held-out
 </section>
 <section id="data-and-code-availability" class="level2 unnumbered">
 <h2 class="unnumbered anchored" data-anchor-id="data-and-code-availability">Data and code availability</h2>
-<p>All underlying choice and survey microdata are publicly archived by their original authors under the repository DOIs listed in our source manifest. To respect original dataset licenses and respondent privacy, no third-party microdata or derived Parquet tables are redistributed. Instead, we release the MIT-licensed choice-data standardization pipeline (source manifest with SHA-256 checksums, declarative covariate harmonization specification, verbatim stimulus reconstructors, curated question audit files, and automated build and schema verification CLI) so researchers can reproduce every standardized dataset locally on CPU from the upstream public archives.</p>
+<p>We release the choice-data standardization pipeline so researchers can reproduce the standardized dataset from the upstream public archives. We also release the open-weight model checkpoints publicly, including both the experimental checkpoints used for replication of all main-paper results and the eight-dataset release checkpoints (<code>CHOICE-0.8B</code>, <code>CHOICE-4B</code>, and <code>CHOICE-9B</code>; Web Appendix E) for practitioners and empirical researchers.</p>
 </section>
 </section>
 <section id="references" class="level1 unnumbered">
@@ -1279,7 +1280,7 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">0.066</td>
 <td style="text-align: right;">-0.013</td>
 <td style="text-align: right;">0.006</td>
-<td style="text-align: right;">0.094</td>
+<td style="text-align: right;">0.095</td>
 <td style="text-align: right;">0.013</td>
 <td style="text-align: right;">0.081</td>
 <td style="text-align: right;">0.014</td>
@@ -1319,9 +1320,9 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">-0.069</td>
 <td style="text-align: right;">0.055</td>
 <td style="text-align: right;">-0.033</td>
-<td style="text-align: right;">-0.113</td>
+<td style="text-align: right;">-0.114</td>
 <td style="text-align: right;">-0.063</td>
-<td style="text-align: right;">-0.049</td>
+<td style="text-align: right;">-0.048</td>
 <td style="text-align: right;">-0.061</td>
 </tr>
 <tr class="even">
@@ -1329,9 +1330,9 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">0.069</td>
 <td style="text-align: right;">-0.055</td>
 <td style="text-align: right;">0.033</td>
-<td style="text-align: right;">0.113</td>
+<td style="text-align: right;">0.114</td>
 <td style="text-align: right;">0.063</td>
-<td style="text-align: right;">0.049</td>
+<td style="text-align: right;">0.048</td>
 <td style="text-align: right;">0.061</td>
 </tr>
 <tr class="odd">
@@ -1351,7 +1352,7 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">-0.007</td>
 <td style="text-align: right;">0.304</td>
 <td style="text-align: right;">0.094</td>
-<td style="text-align: right;">0.260</td>
+<td style="text-align: right;">0.261</td>
 <td style="text-align: right;">0.132</td>
 </tr>
 <tr class="odd">
@@ -1391,7 +1392,7 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">0.000</td>
 <td style="text-align: right;">0.062</td>
 <td style="text-align: right;">0.041</td>
-<td style="text-align: right;">0.050</td>
+<td style="text-align: right;">0.051</td>
 <td style="text-align: right;">0.031</td>
 </tr>
 <tr class="odd">
@@ -1399,7 +1400,7 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">-0.146</td>
 <td style="text-align: right;">-0.005</td>
 <td style="text-align: right;">-0.013</td>
-<td style="text-align: right;">-0.150</td>
+<td style="text-align: right;">-0.151</td>
 <td style="text-align: right;">-0.061</td>
 <td style="text-align: right;">-0.096</td>
 <td style="text-align: right;">-0.066</td>
@@ -1421,7 +1422,7 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">0.281</td>
 <td style="text-align: right;">0.125</td>
 <td style="text-align: right;">0.319</td>
-<td style="text-align: right;">0.059</td>
+<td style="text-align: right;">0.060</td>
 <td style="text-align: right;">0.305</td>
 </tr>
 <tr class="even">
@@ -1451,7 +1452,7 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">-0.288</td>
 <td style="text-align: right;">-0.135</td>
 <td style="text-align: right;">-0.331</td>
-<td style="text-align: right;">-0.083</td>
+<td style="text-align: right;">-0.084</td>
 <td style="text-align: right;">-0.318</td>
 </tr>
 <tr class="odd">
@@ -1546,7 +1547,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.011</td>
 <td style="text-align: right;">-0.047</td>
 <td style="text-align: right;">-0.008</td>
-<td style="text-align: right;">0.005</td>
+<td style="text-align: right;">0.006</td>
 <td style="text-align: right;">0.011</td>
 </tr>
 <tr class="odd">
@@ -1554,7 +1555,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.131</td>
 <td style="text-align: right;">-0.003</td>
 <td style="text-align: right;">0.006</td>
-<td style="text-align: right;">-0.024</td>
+<td style="text-align: right;">-0.025</td>
 <td style="text-align: right;">0.018</td>
 <td style="text-align: right;">0.026</td>
 <td style="text-align: right;">0.037</td>
@@ -1584,9 +1585,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.239</td>
 <td style="text-align: right;">0.014</td>
 <td style="text-align: right;">0.004</td>
-<td style="text-align: right;">-0.005</td>
+<td style="text-align: right;">-0.004</td>
 <td style="text-align: right;">-0.081</td>
-<td style="text-align: right;">-0.076</td>
+<td style="text-align: right;">-0.075</td>
 <td style="text-align: right;">-0.128</td>
 </tr>
 <tr class="odd">
@@ -1596,7 +1597,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.003</td>
 <td style="text-align: right;">0.016</td>
 <td style="text-align: right;">-0.042</td>
-<td style="text-align: right;">-0.057</td>
+<td style="text-align: right;">-0.056</td>
 <td style="text-align: right;">-0.083</td>
 </tr>
 <tr class="even">
@@ -1606,7 +1607,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.020</td>
 <td style="text-align: right;">0.034</td>
 <td style="text-align: right;">0.023</td>
-<td style="text-align: right;">0.006</td>
+<td style="text-align: right;">0.005</td>
 <td style="text-align: right;">0.019</td>
 </tr>
 <tr class="odd">
@@ -1614,7 +1615,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.036</td>
 <td style="text-align: right;">-0.016</td>
 <td style="text-align: right;">-0.013</td>
-<td style="text-align: right;">0.046</td>
+<td style="text-align: right;">0.047</td>
 <td style="text-align: right;">0.056</td>
 <td style="text-align: right;">0.040</td>
 <td style="text-align: right;">0.079</td>
@@ -1674,7 +1675,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.411</td>
 <td style="text-align: right;">0.018</td>
 <td style="text-align: right;">0.209</td>
-<td style="text-align: right;">0.042</td>
+<td style="text-align: right;">0.043</td>
 <td style="text-align: right;">0.321</td>
 <td style="text-align: right;">0.023</td>
 <td style="text-align: right;">0.302</td>
@@ -1716,7 +1717,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.201</td>
 <td style="text-align: right;">-0.068</td>
 <td style="text-align: right;">-0.340</td>
-<td style="text-align: right;">-0.067</td>
+<td style="text-align: right;">-0.066</td>
 <td style="text-align: right;">-0.329</td>
 </tr>
 <tr class="even">
@@ -1784,9 +1785,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.155</td>
 <td style="text-align: right;">-0.011</td>
 <td style="text-align: right;">-0.092</td>
-<td style="text-align: right;">-0.035</td>
+<td style="text-align: right;">-0.036</td>
 <td style="text-align: right;">-0.118</td>
-<td style="text-align: right;">-0.037</td>
+<td style="text-align: right;">-0.036</td>
 <td style="text-align: right;">-0.127</td>
 </tr>
 <tr class="odd">
@@ -1794,7 +1795,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.075</td>
 <td style="text-align: right;">0.363</td>
 <td style="text-align: right;">0.176</td>
-<td style="text-align: right;">0.756</td>
+<td style="text-align: right;">0.757</td>
 <td style="text-align: right;">0.159</td>
 <td style="text-align: right;">0.789</td>
 <td style="text-align: right;">0.219</td>
@@ -1806,7 +1807,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.054</td>
 <td style="text-align: right;">0.289</td>
 <td style="text-align: right;">0.048</td>
-<td style="text-align: right;">0.268</td>
+<td style="text-align: right;">0.269</td>
 <td style="text-align: right;">0.087</td>
 </tr>
 <tr class="odd">
@@ -1837,7 +1838,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.199</td>
 <td style="text-align: right;">0.025</td>
 <td style="text-align: right;">-0.012</td>
-<td style="text-align: right;">0.064</td>
+<td style="text-align: right;">0.065</td>
 <td style="text-align: right;">0.011</td>
 <td style="text-align: right;">0.037</td>
 <td style="text-align: right;">0.024</td>
@@ -1847,9 +1848,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.184</td>
 <td style="text-align: right;">0.005</td>
 <td style="text-align: right;">0.004</td>
-<td style="text-align: right;">0.124</td>
+<td style="text-align: right;">0.126</td>
 <td style="text-align: right;">0.016</td>
-<td style="text-align: right;">0.238</td>
+<td style="text-align: right;">0.240</td>
 <td style="text-align: right;">0.037</td>
 </tr>
 <tr class="even">
@@ -1857,9 +1858,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.145</td>
 <td style="text-align: right;">-0.057</td>
 <td style="text-align: right;">0.015</td>
-<td style="text-align: right;">0.082</td>
+<td style="text-align: right;">0.083</td>
 <td style="text-align: right;">-0.001</td>
-<td style="text-align: right;">0.109</td>
+<td style="text-align: right;">0.108</td>
 <td style="text-align: right;">0.017</td>
 </tr>
 <tr class="odd">
@@ -1867,7 +1868,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.165</td>
 <td style="text-align: right;">-0.072</td>
 <td style="text-align: right;">0.020</td>
-<td style="text-align: right;">0.094</td>
+<td style="text-align: right;">0.096</td>
 <td style="text-align: right;">0.041</td>
 <td style="text-align: right;">0.168</td>
 <td style="text-align: right;">0.055</td>
@@ -1877,7 +1878,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.330</td>
 <td style="text-align: right;">-0.034</td>
 <td style="text-align: right;">-0.004</td>
-<td style="text-align: right;">-0.408</td>
+<td style="text-align: right;">-0.409</td>
 <td style="text-align: right;">-0.099</td>
 <td style="text-align: right;">-0.574</td>
 <td style="text-align: right;">-0.152</td>
@@ -1887,7 +1888,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.279</td>
 <td style="text-align: right;">-0.019</td>
 <td style="text-align: right;">-0.006</td>
-<td style="text-align: right;">-0.253</td>
+<td style="text-align: right;">-0.255</td>
 <td style="text-align: right;">-0.051</td>
 <td style="text-align: right;">-0.370</td>
 <td style="text-align: right;">-0.092</td>
@@ -1897,9 +1898,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.088</td>
 <td style="text-align: right;">0.047</td>
 <td style="text-align: right;">-0.005</td>
-<td style="text-align: right;">0.095</td>
+<td style="text-align: right;">0.093</td>
 <td style="text-align: right;">0.033</td>
-<td style="text-align: right;">0.107</td>
+<td style="text-align: right;">0.106</td>
 <td style="text-align: right;">0.032</td>
 </tr>
 <tr class="odd">
@@ -1907,7 +1908,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.003</td>
 <td style="text-align: right;">0.105</td>
 <td style="text-align: right;">-0.012</td>
-<td style="text-align: right;">0.203</td>
+<td style="text-align: right;">0.201</td>
 <td style="text-align: right;">0.050</td>
 <td style="text-align: right;">0.286</td>
 <td style="text-align: right;">0.079</td>
@@ -1927,7 +1928,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.259</td>
 <td style="text-align: right;">-0.033</td>
 <td style="text-align: right;">-0.015</td>
-<td style="text-align: right;">-0.006</td>
+<td style="text-align: right;">-0.005</td>
 <td style="text-align: right;">-0.008</td>
 <td style="text-align: right;">-0.006</td>
 <td style="text-align: right;">-0.028</td>
@@ -1949,7 +1950,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.016</td>
 <td style="text-align: right;">0.013</td>
 <td style="text-align: right;">0.009</td>
-<td style="text-align: right;">0.027</td>
+<td style="text-align: right;">0.026</td>
 <td style="text-align: right;">0.016</td>
 </tr>
 <tr class="even">
@@ -1967,7 +1968,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.364</td>
 <td style="text-align: right;">0.034</td>
 <td style="text-align: right;">0.258</td>
-<td style="text-align: right;">0.141</td>
+<td style="text-align: right;">0.139</td>
 <td style="text-align: right;">0.347</td>
 <td style="text-align: right;">0.061</td>
 <td style="text-align: right;">0.333</td>
@@ -1987,9 +1988,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.047</td>
 <td style="text-align: right;">-0.004</td>
 <td style="text-align: right;">-0.020</td>
-<td style="text-align: right;">0.032</td>
+<td style="text-align: right;">0.033</td>
 <td style="text-align: right;">-0.002</td>
-<td style="text-align: right;">0.042</td>
+<td style="text-align: right;">0.043</td>
 <td style="text-align: right;">-0.004</td>
 </tr>
 <tr class="even">
@@ -1997,7 +1998,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.196</td>
 <td style="text-align: right;">-0.021</td>
 <td style="text-align: right;">-0.121</td>
-<td style="text-align: right;">-0.053</td>
+<td style="text-align: right;">-0.052</td>
 <td style="text-align: right;">-0.165</td>
 <td style="text-align: right;">-0.018</td>
 <td style="text-align: right;">-0.155</td>
@@ -2007,9 +2008,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.428</td>
 <td style="text-align: right;">-0.004</td>
 <td style="text-align: right;">-0.231</td>
-<td style="text-align: right;">-0.194</td>
+<td style="text-align: right;">-0.192</td>
 <td style="text-align: right;">-0.328</td>
-<td style="text-align: right;">-0.155</td>
+<td style="text-align: right;">-0.156</td>
 <td style="text-align: right;">-0.323</td>
 </tr>
 <tr class="even">
@@ -2037,9 +2038,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.186</td>
 <td style="text-align: right;">0.037</td>
 <td style="text-align: right;">0.114</td>
-<td style="text-align: right;">0.162</td>
+<td style="text-align: right;">0.161</td>
 <td style="text-align: right;">0.177</td>
-<td style="text-align: right;">0.351</td>
+<td style="text-align: right;">0.350</td>
 <td style="text-align: right;">0.206</td>
 </tr>
 <tr class="odd">
@@ -2049,7 +2050,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.044</td>
 <td style="text-align: right;">0.078</td>
 <td style="text-align: right;">0.066</td>
-<td style="text-align: right;">0.187</td>
+<td style="text-align: right;">0.188</td>
 <td style="text-align: right;">0.084</td>
 </tr>
 <tr class="even">
@@ -2089,7 +2090,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.068</td>
 <td style="text-align: right;">0.115</td>
 <td style="text-align: right;">0.073</td>
-<td style="text-align: right;">0.058</td>
+<td style="text-align: right;">0.059</td>
 <td style="text-align: right;">0.080</td>
 </tr>
 <tr class="even">
@@ -2107,7 +2108,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.000</td>
 <td style="text-align: right;">-0.026</td>
 <td style="text-align: right;">-0.021</td>
-<td style="text-align: right;">-0.014</td>
+<td style="text-align: right;">-0.015</td>
 <td style="text-align: right;">-0.018</td>
 <td style="text-align: right;">-0.006</td>
 <td style="text-align: right;">-0.017</td>
@@ -4335,6 +4336,153 @@ Table W11: Effective sample size of a human pilot alone and combined with off-th
 </div>
 <div data-custom-style="Table Note">
 <p><em>Note.</em> Pilot alone reports the small-pilot sample size for each dataset (<span class="math inline">\(n = 36\)</span>, or <span class="math inline">\(n = 50\)</span> for <code>Vending choice</code>, its smallest evaluated grid point at or above 36). Off-the-shelf and Choice-trained pair that same human pilot with either the off-the-shelf model or the pooled (<code>Drones + Electricity</code>) choice-trained model under empirical Bayes shrinkage (<a href="#eq-eb-shrinkage" class="quarto-xref">Equation&nbsp;8</a>). Each entry reports the effective human sample size across 200 random pilot draws. Bold marks the larger effective sample size within each dataset and model scale.</p>
+</div>
+<div style="page-break-after: always;"></div>
+</section>
+<section id="app-release" class="level2 unnumbered">
+<h2 class="unnumbered anchored" data-anchor-id="app-release">Web Appendix E: Open-weight release checkpoints</h2>
+<p>Separate from the unseen-study evaluation in the main paper, we release three open-weight choice-trained models (<code>CHOICE-0.8B</code>, <code>CHOICE-4B</code>, and <code>CHOICE-9B</code>), initialized from <code>KEV-0.8B</code>, <code>KEV-4B</code>, and <code>KEV-9B</code> <span class="citation" data-cites="palmer2026kev">(<a href="#ref-palmer2026kev" role="doc-biblioref">Palmer 2026</a>)</span> and choice-trained on all eight non-validation datasets in <a href="#tbl-datasets" class="quarto-xref">Table&nbsp;1</a>. These release checkpoints are intended as a practitioner and research artifact and never enter any main-paper experiment.</p>
+<p>Training pools all 169,927 choice tasks across <code>Electricity</code>, <code>Drones</code>, <code>Consumer rights</code>, <code>AI &amp; offshoring</code>, <code>Vaccine incentives</code>, <code>Vaccine attributes</code>, <code>Food labels</code>, and <code>Vending choice</code>, partitioned into 14 single-task variants so each mini-batch of up to 40 tasks comes from one task variant (4,255 steps per epoch and 12,765 total steps over 3 epochs). Optimization hyperparameters match <a href="#apptbl-hyperparameters" class="quarto-xref">Table W1</a>, except that validation is evaluated every 256 steps because of the larger training pool. <code>Flights</code> and <code>EV adoption</code> remain excluded from training and are used for checkpoint selection by lowest equal-weight average validation chance-normalized cross-entropy (<span class="math inline">\(\mathrm{nCE}\)</span>). <a href="#apptbl-release-models" class="quarto-xref">Table W12</a> reports validation-selected unseen-study diagnostics.</p>
+<div id="apptbl-release-models" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-apptbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-apptbl" id="apptbl-release-models-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table W12: Validation-selected performance of the eight-dataset release checkpoints (<code>CHOICE-0.8B</code>, <code>CHOICE-4B</code>, and <code>CHOICE-9B</code>) alongside off-the-shelf and two-dataset pooled baselines on <code>Flights</code> and <code>EV adoption</code>
+</figcaption>
+<div aria-describedby="apptbl-release-models-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table" data-custom-style="APATable">
+<colgroup>
+<col style="width: 28%">
+<col style="width: 8%">
+<col style="width: 8%">
+<col style="width: 17%">
+<col style="width: 8%">
+<col style="width: 9%">
+<col style="width: 8%">
+<col style="width: 9%">
+</colgroup>
+<thead>
+<tr class="header">
+<th rowspan="2" style="text-align: left;">Model</th>
+<th rowspan="2" style="text-align: right;">Step</th>
+<th rowspan="2" style="text-align: right;">Epoch</th>
+<th rowspan="2" style="text-align: right;">Composite <span class="math inline">\(\mathrm{nCE}\)</span></th>
+<th colspan="2" style="text-align: center;">Flights</th>
+<th colspan="2" style="text-align: center;">EV adoption</th>
+</tr>
+<tr class="even">
+<th style="text-align: right;"><span class="math inline">\(\mathrm{nCE}\)</span></th>
+<th style="text-align: right;"><span class="math inline">\(\mathrm{MSE}_\beta\)</span></th>
+<th style="text-align: right;"><span class="math inline">\(\mathrm{nCE}\)</span></th>
+<th style="text-align: right;"><span class="math inline">\(\mathrm{MSE}_\beta\)</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td colspan="8" style="text-align: center;"><em>0.8B scale</em></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">KEV-0.8B (Off-the-shelf)</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;">1.391</td>
+<td style="text-align: right;">1.576</td>
+<td style="text-align: right;">0.0207</td>
+<td style="text-align: right;">1.206</td>
+<td style="text-align: right;">0.0300</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">KEV-0.8B (Drones + Electricity)</td>
+<td style="text-align: right;">512</td>
+<td style="text-align: right;">0.37</td>
+<td style="text-align: right;">0.899</td>
+<td style="text-align: right;">0.901</td>
+<td style="text-align: right;">0.0072</td>
+<td style="text-align: right;">0.897</td>
+<td style="text-align: right;">0.0153</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">CHOICE-0.8B (8 datasets)</td>
+<td style="text-align: right;">6,400</td>
+<td style="text-align: right;">1.50</td>
+<td style="text-align: right;"><strong>0.886</strong></td>
+<td style="text-align: right;"><strong>0.885</strong></td>
+<td style="text-align: right;"><strong>0.0055</strong></td>
+<td style="text-align: right;"><strong>0.886</strong></td>
+<td style="text-align: right;"><strong>0.0136</strong></td>
+</tr>
+<tr class="odd">
+<td colspan="8" style="text-align: center;"><em>4B scale</em></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">KEV-4B (Off-the-shelf)</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;">1.494</td>
+<td style="text-align: right;">1.174</td>
+<td style="text-align: right;">0.0078</td>
+<td style="text-align: right;">1.814</td>
+<td style="text-align: right;">0.0353</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">KEV-4B (Drones + Electricity)</td>
+<td style="text-align: right;">3,584</td>
+<td style="text-align: right;">2.61</td>
+<td style="text-align: right;">0.851</td>
+<td style="text-align: right;"><strong>0.848</strong></td>
+<td style="text-align: right;">0.0025</td>
+<td style="text-align: right;">0.854</td>
+<td style="text-align: right;">0.0099</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">CHOICE-4B (8 datasets)</td>
+<td style="text-align: right;">8,960</td>
+<td style="text-align: right;">2.11</td>
+<td style="text-align: right;"><strong>0.846</strong></td>
+<td style="text-align: right;">0.850</td>
+<td style="text-align: right;"><strong>0.0021</strong></td>
+<td style="text-align: right;"><strong>0.842</strong></td>
+<td style="text-align: right;"><strong>0.0091</strong></td>
+</tr>
+<tr class="odd">
+<td colspan="8" style="text-align: center;"><em>9B scale</em></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">KEV-9B (Off-the-shelf)</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;">1.476</td>
+<td style="text-align: right;">1.085</td>
+<td style="text-align: right;">0.0085</td>
+<td style="text-align: right;">1.866</td>
+<td style="text-align: right;">0.0385</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">KEV-9B (Drones + Electricity)</td>
+<td style="text-align: right;">3,584</td>
+<td style="text-align: right;">2.61</td>
+<td style="text-align: right;"><strong>0.842</strong></td>
+<td style="text-align: right;"><strong>0.839</strong></td>
+<td style="text-align: right;"><strong>0.0018</strong></td>
+<td style="text-align: right;"><strong>0.844</strong></td>
+<td style="text-align: right;"><strong>0.0086</strong></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">CHOICE-9B (8 datasets)</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;"></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<div data-custom-style="Table Note">
+<p><em>Note.</em> Off-the-shelf denotes the unmodified base checkpoint of <span class="citation" data-cites="palmer2026kev">Palmer (<a href="#ref-palmer2026kev" role="doc-biblioref">2026</a>)</span>, <code>Drones + Electricity</code> denotes the two-dataset pooled checkpoint evaluated in the main paper (<a href="#apptbl-checkpoint-selection" class="quarto-xref">Table W2</a>), and <code>CHOICE-0.8B</code>, <code>CHOICE-4B</code>, and <code>CHOICE-9B</code> denote the corresponding eight-dataset release checkpoints trained on all eight non-validation datasets in <a href="#tbl-datasets" class="quarto-xref">Table&nbsp;1</a>. Bold marks the lowest value within each model scale and column.</p>
 </div>
 </section>
 </section>

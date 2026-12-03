@@ -16,6 +16,7 @@ Nothing is copied into `manuscript/sim-respondents-v2/`. The symlink `manuscript
 | `training-regimes/appfig-validation-by-dataset.{png,pdf}` | Web Appendix B figure | `training-regimes/appfig-validation-by-dataset.ipynb` |
 | `appendix-ols/appfig-*-slopes.{png,pdf}` (11 figures) | Web Appendix C figures | `appendix-ols/build-appendix-ols.ipynb` |
 | `appendix-ols/apptbl-*-slopes.md` (8 tables) | Web Appendix C tables | `appendix-ols/build-appendix-ols.ipynb` |
+| `release-models/apptbl-release-models.md` | Web Appendix E table | `release-models/apptbl-release-models.ipynb` |
 
 Shared CPU plotting and cache-loading helpers live in `../exp1/src/eval_plots.py`.
 TikZ diagrams (`fig_pipeline_v8.png` and `fig_input_vaccines.png`) live in `manuscript/sim-respondents-v2/diagrams-tikz/`.

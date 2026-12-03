@@ -104,14 +104,15 @@ TERMINOLOGY GUIDE (synced with .github/skills/paper-terminology/SKILL.md):
 -->
 
 **Abstract.**  
-Researchers increasingly use large language models (LLMs) as synthetic respondents in conjoint analysis and randomized experiments, yet off-the-shelf models severely bias downstream econometric inference.
+Researchers increasingly use large language models (LLMs) as synthetic respondents in behavioral experiments, yet off-the-shelf models severely bias downstream inference.
 Post-inference calibration methods debias synthetic outputs with target-study human data, yet their efficiency depends on how closely the underlying model approximates human preferences.
-We study open-weight KEV decision models (System One architectures), which output choice probabilities over valid options in a single forward pass.
-We update decision-model weights on historical choice microdata via conditional maximum likelihood.
-Across three model scales (0.8B, 4B, and 9B), choice training on only two binary-choice studies lowers part-worth error by 12% to 99% across six unseen studies spanning new domains and response formats.
+We study open-weight decision models (System One architectures), which output choice probabilities over valid options.
+We train decision models on historical choice microdata via conditional maximum likelihood.
+Across three model scales (KEV-0.8B, 4B, and 9B), choice training on only two binary-choice studies lowers part-worth error by 12% to 99% across six unseen studies spanning new domains and response formats.
 Even the smallest choice-trained model (0.8B) achieves nearly sevenfold lower average error than the largest off-the-shelf model (9B).
-For researchers, combining a small human pilot (36 or 50 respondents) with a choice-trained model via empirical Bayes matches the performance of 66 to 601 human respondents (vs. 41 to 264 respondents when using an off-the-shelf model). Choice training on archival studies thus complements post-inference calibration to reduce recruitment costs and accelerate behavioral research.
-
+For researchers, combining a small human pilot (36 or 50 respondents) with a choice-trained model via empirical Bayes matches the performance of 66 to 601 human respondents (vs. 41 to 264 respondents when using an off-the-shelf model).
+Choice training on archival studies complements post-inference calibration to reduce recruitment costs and accelerate behavioral research.
+To support adoption, we also release our choice-data standardization pipeline and open-weight `CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B` decision models.
 
 **Keywords.** decision models, large language models, synthetic respondents, econometric inference, marketing research
 
@@ -150,6 +151,7 @@ For a small pilot of 36 to 50 respondents, this combination matches the estimati
 Our research makes the following contributions to the literature on synthetic respondents in marketing and behavioral research.
 First, we show that choice training enables compact decision models to learn from small datasets of human choice data and generalize to unseen studies across new domains and response formats.
 Second, we show that pre-inference choice training and post-inference calibration can be combined to reduce the number of human participants required for pilot studies, allowing researchers to reach the same estimation error with substantially fewer human respondents.
+Third, independent of our unseen-study evaluation, we release our reproducible choice-data standardization pipeline alongside open-weight `CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B` decision models trained on all eight non-validation datasets (@app-release), which provide researchers and practitioners with ready-to-use models for exploratory pre-testing and post-inference calibration.
 
 
 
@@ -461,7 +463,7 @@ Across every held-out test dataset, model scale, and pilot size, combining the c
 The results show that choice training and post-inference calibration act as complements.
 When a model carries severe bias (see off-the-shelf on `Vaccine attributes`, `Food labels`, and `Vending choice`), empirical Bayes shrinkage places most of the weight on the noisy pilot.
 Because choice training eliminates most of this bias before inference, empirical Bayes places more weight on model-implied part-worths.
-Moreover, unlike relying on a decision model alone, whose error reamins at a fixed horizontal floor, the empirical Bayes combination continues to improve as pilot size grows and eventually outperforms both the model alone and the pilot alone.
+Moreover, unlike relying on a decision model alone, whose error remains at a fixed horizontal floor, the empirical Bayes combination continues to improve as pilot size grows and eventually outperforms both the model alone and the pilot alone.
 Increasing model scale consistently lowers the combined estimator's $\mathrm{MSE}_\beta$ for choice-trained models, whereas for off-the-shelf models it yields little improvement or raises error back toward the human pilot alone.
 
 ![Part-worth error under post-inference calibration across held-out test datasets, model scales, and pilot sizes](manuscript-training-assets/fig-exp2-pilot-eb.png){#fig-exp2-pilot-eb width=90%}
@@ -485,6 +487,9 @@ Firms routinely accumulate archives of historical conjoint surveys, pricing stud
 Training compact open-weight decision models on pooled archival studies provides a reusable, lower-bias choice model for exploratory pre-testing and experimental design prior to fieldwork.
 When a new product, pricing, or messaging study is fielded, combining this choice-trained model with a small human pilot can reduce data-collection costs more effectively than deploying a larger off-the-shelf model or applying post-inference calibration alone.
 
+To facilitate adoption, and independent of the unseen-study evaluation above, we also release open-weight `CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B` decision models, choice-trained on all eight non-validation datasets while holding out `Flights` and `EV adoption` for checkpoint selection (@app-release).
+These `CHOICE` models provide researchers and practitioners with ready-to-use, broadly trained models for exploratory pre-testing and post-inference calibration on new studies without the need to perform choice training themselves.
+
 Several limitations of this study suggest directions for future research.
 First, because decision models produce differentiable model-implied OLS slopes (@eq-pop-ols), future work can combine respondent-level cross-entropy with treatment-effect objectives to further reduce residual attribute-level error.
 Second, matched-volume training experiments can help isolate the effect of training-dataset diversity from sample size. 
@@ -500,7 +505,8 @@ All authors certify that they have no affiliations with or involvement in any or
 
 ## Data and code availability {.unnumbered}
 
-All underlying choice and survey microdata are publicly archived by their original authors under the repository DOIs listed in our source manifest. To respect original dataset licenses and respondent privacy, no third-party microdata or derived Parquet tables are redistributed. Instead, we release the MIT-licensed choice-data standardization pipeline (source manifest with SHA-256 checksums, declarative covariate harmonization specification, verbatim stimulus reconstructors, curated question audit files, and automated build and schema verification CLI) so researchers can reproduce every standardized dataset locally on CPU from the upstream public archives.
+We release the choice-data standardization pipeline so researchers can reproduce the standardized dataset from the upstream public archives. 
+We also release the open-weight model checkpoints publicly, including both the experimental checkpoints used for replication of all main-paper results and the eight-dataset release checkpoints (`CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B`; @app-release) for practitioners and empirical researchers.
 
 # References {.unnumbered}
 
@@ -902,4 +908,30 @@ Effective sample size of a human pilot alone and combined with off-the-shelf or 
 Off-the-shelf and Choice-trained pair that same human pilot with either the off-the-shelf model or the pooled (`Drones + Electricity`) choice-trained model under empirical Bayes shrinkage (@eq-eb-shrinkage).
 Each entry reports the effective human sample size across 200 random pilot draws.
 Bold marks the larger effective sample size within each dataset and model scale.
+:::
+
+{{< pagebreak >}}
+
+## Web Appendix E: Open-weight release checkpoints {#app-release .unnumbered}
+
+Separate from the unseen-study evaluation in the main paper, we release three open-weight choice-trained models (`CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B`), initialized from `KEV-0.8B`, `KEV-4B`, and `KEV-9B` [@palmer2026kev] and choice-trained on all eight non-validation datasets in @tbl-datasets.
+These release checkpoints are intended as a practitioner and research artifact and never enter any main-paper experiment.
+
+Training pools all 169,927 choice tasks across `Electricity`, `Drones`, `Consumer rights`, `AI & offshoring`, `Vaccine incentives`, `Vaccine attributes`, `Food labels`, and `Vending choice`, partitioned into 14 single-task variants so each mini-batch of up to 40 tasks comes from one task variant (4,255 steps per epoch and 12,765 total steps over 3 epochs).
+Optimization hyperparameters match @apptbl-hyperparameters, except that validation is evaluated every 256 steps because of the larger training pool.
+`Flights` and `EV adoption` remain excluded from training and are used for checkpoint selection by lowest equal-weight average validation chance-normalized cross-entropy ($\mathrm{nCE}$).
+@apptbl-release-models reports validation-selected unseen-study diagnostics.
+
+::: {#apptbl-release-models size="scriptsize"}
+
+{{< include manuscript-training-assets/release-models/apptbl-release-models.md >}}
+
+Validation-selected performance of the eight-dataset release checkpoints (`CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B`) alongside off-the-shelf and two-dataset pooled baselines on `Flights` and `EV adoption`
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* 
+Off-the-shelf denotes the unmodified base checkpoint of @palmer2026kev, `Drones + Electricity` denotes the two-dataset pooled checkpoint evaluated in the main paper (@apptbl-checkpoint-selection), and `CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B` denote the corresponding eight-dataset release checkpoints trained on all eight non-validation datasets in @tbl-datasets.
+Bold marks the lowest value within each model scale and column.
 :::

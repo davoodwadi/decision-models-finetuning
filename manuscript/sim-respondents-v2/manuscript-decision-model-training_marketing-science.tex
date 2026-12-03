@@ -334,25 +334,27 @@
 
 \textbf{Abstract.}\\
 Researchers increasingly use large language models (LLMs) as synthetic
-respondents in conjoint analysis and randomized experiments, yet
-off-the-shelf models severely bias downstream econometric inference.
-Post-inference calibration methods debias synthetic outputs with
-target-study human data, yet their efficiency depends on how closely the
-underlying model approximates human preferences. We study open-weight
-KEV decision models (System One architectures), which output choice
-probabilities over valid options in a single forward pass. We update
-decision-model weights on historical choice microdata via conditional
-maximum likelihood. Across three model scales (0.8B, 4B, and 9B), choice
-training on only two binary-choice studies lowers part-worth error by
-12\% to 99\% across six unseen studies spanning new domains and response
-formats. Even the smallest choice-trained model (0.8B) achieves nearly
-sevenfold lower average error than the largest off-the-shelf model (9B).
-For researchers, combining a small human pilot (36 or 50 respondents)
-with a choice-trained model via empirical Bayes matches the performance
-of 66 to 601 human respondents (vs.~41 to 264 respondents when using an
-off-the-shelf model). Choice training on archival studies thus
+respondents in behavioral experiments, yet off-the-shelf models severely
+bias downstream inference. Post-inference calibration methods debias
+synthetic outputs with target-study human data, yet their efficiency
+depends on how closely the underlying model approximates human
+preferences. We study open-weight decision models (System One
+architectures), which output choice probabilities over valid options. We
+train decision models on historical choice microdata via conditional
+maximum likelihood. Across three model scales (KEV-0.8B, 4B, and 9B),
+choice training on only two binary-choice studies lowers part-worth
+error by 12\% to 99\% across six unseen studies spanning new domains and
+response formats. Even the smallest choice-trained model (0.8B) achieves
+nearly sevenfold lower average error than the largest off-the-shelf
+model (9B). For researchers, combining a small human pilot (36 or 50
+respondents) with a choice-trained model via empirical Bayes matches the
+performance of 66 to 601 human respondents (vs.~41 to 264 respondents
+when using an off-the-shelf model). Choice training on archival studies
 complements post-inference calibration to reduce recruitment costs and
-accelerate behavioral research.
+accelerate behavioral research. To support adoption, we also release our
+choice-data standardization pipeline and open-weight
+\texttt{CHOICE-0.8B}, \texttt{CHOICE-4B}, and \texttt{CHOICE-9B}
+decision models.
 
 \textbf{Keywords.} decision models, large language models, synthetic
 respondents, econometric inference, marketing research
@@ -415,14 +417,14 @@ choice datasets. We train on two binary-choice datasets, select
 checkpoints on two validation datasets, and evaluate unseen-study
 transfer on six held-out test datasets spanning new domains and response
 formats (including three-option and sixteen-option choices, and
-five-point ratings). In Experiment 1, choice training lowers both
-part-worth estimation error and cross-entropy on every held-out test
-dataset and model scale compared to off-the-shelf models. Moreover, even
-the smallest choice-trained model (0.8B parameters) achieves nearly
-sevenfold lower average part-worth error across the unseen studies than
-the largest off-the-shelf model (9B parameters). In Experiment 2,
-combining a choice-trained model with a small target-study human pilot
-outperforms both the human pilot alone and an off-the-shelf model
+five-point ratings). Without target-study human data, choice training
+lowers both part-worth estimation error and cross-entropy on every
+held-out test dataset and model scale compared to off-the-shelf models.
+Moreover, even the smallest choice-trained model (0.8B parameters)
+achieves nearly sevenfold lower average part-worth error across the
+unseen studies than the largest off-the-shelf model (9B parameters).
+When combined with a small target-study human pilot, a choice-trained
+model outperforms both the human pilot alone and an off-the-shelf model
 combined with the same pilot across every unseen study, model scale, and
 pilot size. For a small pilot of 36 to 50 respondents, this combination
 matches the estimation error of 66 to 601 human respondents alone,
@@ -436,7 +438,13 @@ across new domains and response formats. Second, we show that
 pre-inference choice training and post-inference calibration can be
 combined to reduce the number of human participants required for pilot
 studies, allowing researchers to reach the same estimation error with
-substantially fewer human respondents.
+substantially fewer human respondents. Third, independent of our
+unseen-study evaluation, we release our reproducible choice-data
+standardization pipeline alongside open-weight \texttt{CHOICE-0.8B},
+\texttt{CHOICE-4B}, and \texttt{CHOICE-9B} decision models trained on
+all eight non-validation datasets (Web Appendix E), which provide
+researchers and practitioners with ready-to-use models for exploratory
+pre-testing and post-inference calibration.
 
 \section{Methodology}\label{sec-methodology}
 
@@ -453,9 +461,11 @@ of decision models}
 
 \end{figure}%
 
-\textbf{Decision model parameterization.} Consider a choice study
-composed of discrete-choice tasks indexed by \(t\)
-(Figure~\ref{fig-pipeline}, panel a). Each task context \(c_t\)
+\subsection{Decision model
+parameterization}\label{decision-model-parameterization}
+
+Consider a choice study composed of discrete-choice tasks indexed by
+\(t\) (Figure~\ref{fig-pipeline}, panel a). Each task context \(c_t\)
 specifies the instructions and \(K_t \ge 2\) discrete options as
 presented to human respondents. Let \(y_{t,k} \in \{0, 1\}\) indicate
 whether the human respondent selects option \(k \in \{1, \dots, K_t\}\)
@@ -471,31 +481,31 @@ pointer head that scores all \(K_t\) options in one forward pass
 parameters. Applying a softmax transformation produces the conditional
 choice probabilities:
 \begin{equation}\protect\phantomsection\label{eq-model-pmf}{
-p_{t,k}(\theta) = P\big(y_{t,k} = 1 \mid c_t; \theta\big) = \frac{\exp\!\big(z_{t,k}(\theta)\big)}{\sum_{m=1}^{K_t} \exp\!\big(z_{t,m}(\theta)\big)}.
+p_{t,k}(\theta) = \mathbb{P}\big(y_{t,k} = 1 \mid c_t; \theta\big) = \frac{\exp\!\big(z_{t,k}(\theta)\big)}{\sum_{m=1}^{K_t} \exp\!\big(z_{t,m}(\theta)\big)}.
 }\end{equation} Formally, Equation~\ref{eq-model-pmf} has the
 multinomial logit form, with \(z_{t,k}(\theta)\) entering in place of
 systematic utility. Because Equation~\ref{eq-model-pmf} normalizes
 directly over \(\{1, \dots, K_t\}\) without text decoding, out-of-set
 outputs have zero probability by construction.
 
-\textbf{Choice training.} Off-the-shelf decision models are trained on
-single-label classification and rule-based tasks (e.g., news topic
-classification, reading comprehension, intent routing, programmatic
-policy rules, and consumer-complaint routing), where each task has one
-correct label and the true conditional distribution places all
-probability mass on one option (Palmer 2026). Minimizing cross-entropy
-on such targets pushes the score differences
-\(z_{t,k}(\theta) - z_{t,m}(\theta)\) in Equation~\ref{eq-model-pmf} to
-large magnitudes. As a result, predicted probabilities
-\(p_{t,k}(\theta)\) approach zero and one, even on unseen choice tasks
-where human choices are evenly split
+\subsection{Choice training}\label{choice-training}
+
+Off-the-shelf decision models are trained on single-label classification
+and rule-based tasks (e.g., news topic classification, reading
+comprehension, intent routing, programmatic policy rules, and
+consumer-complaint routing), where each task has one correct label and
+the true conditional distribution places all probability mass on one
+option (Palmer 2026). Minimizing cross-entropy on such targets pushes
+the score differences \(z_{t,k}(\theta) - z_{t,m}(\theta)\) in
+Equation~\ref{eq-model-pmf} to large magnitudes. As a result, predicted
+probabilities \(p_{t,k}(\theta)\) approach zero and one, even on unseen
+choice tasks where human choices are evenly split
 (Figure~\ref{fig-choice-distributions}).
 
-Choice training updates \(\theta\) before inference on historical
-respondent-level choice microdata (Figure~\ref{fig-pipeline}, panel c).
-Starting from the off-the-shelf checkpoint, we treat each task as an
-independent observation (i.e., a pooled likelihood), although each
-respondent may complete several tasks, and minimize empirical
+Choice training updates \(\theta\) on historical respondent-level choice
+microdata (Figure~\ref{fig-pipeline}, panel c). Starting from the
+off-the-shelf checkpoint, we treat each task as an independent
+observation (i.e., a pooled likelihood) and minimize empirical
 cross-entropy across the \(T\) historical training tasks:
 \begin{equation}\protect\phantomsection\label{eq-resp-ce}{
 \mathcal{L}_{\mathrm{CE}}(\theta) = -\frac{1}{T} \sum_{t=1}^{T} \sum_{k=1}^{K_t} y_{t,k} \log p_{t,k}(\theta).
@@ -505,8 +515,8 @@ Equation~\ref{eq-model-pmf}, using each respondent's observed one-hot
 choice vector \(\mathbf{y}_t = (y_{t,1}, \dots, y_{t,K_t})\). Taking
 expectations over the true population choice distribution
 \(\mathbf{y}_t \sim \mathbf{q}_t = (q_{t,1}, \dots, q_{t,K_t})\), with
-\(q_{t,k} = P(y_{t,k} = 1 \mid c_t)\), decomposes the expected task loss
-as
+\(q_{t,k} = \mathbb{P}(y_{t,k} = 1 \mid c_t)\), decomposes the expected
+task loss as
 
 \begin{equation}\protect\phantomsection\label{eq-ce-kl}{
 \begin{gathered}
@@ -528,260 +538,272 @@ equality if and only if \(\mathbf{p}_t(\theta) = \mathbf{q}_t\),
 cross-entropy is a strictly proper scoring rule.
 
 Equation~\ref{eq-ce-kl} explains why minimizing the same cross-entropy
-loss on one-hot labels produces different behavior on objective
-benchmarks and human choices. When each task has one correct answer
-(\(H(\mathbf{q}_t) = 0\)), minimizing KL divergence drives
-\(\mathbf{p}_t(\theta)\) toward zero and one. When respondents facing
-the same choice task \(c_t\) differ in unobserved preferences,
-minimizing the same loss matches \(\mathbf{p}_t(\theta)\) to
-\(\mathbf{q}_t\), keeping predicted probabilities split when preferences
-diverge and sharp when respondents agree
-(Figure~\ref{fig-choice-distributions}). Because each one-hot choice is
-a single draw from \(\mathbf{q}_t\), training requires no aggregate
-choice shares. This property is essential in randomized conjoint designs
-with many attribute combinations, where each unique task \(c_t\) is
-typically observed only once and empirical choice shares cannot be
-estimated cell by cell. Instead, the model recovers \(\mathbf{q}_t\) by
-sharing parameters across tasks with related attributes and
-descriptions. Because this argument holds in expectation, a flexible
-model could still overfit individual training choices, so we select each
-run's checkpoint on held-out validation datasets. When validation
-datasets differ in option counts, dividing each task's cross-entropy by
-its uniform-guessing baseline \(\log K_t\) and averaging over tasks
-yields chance-normalized cross-entropy, denoted \(\mathrm{nCE}\)
-(simplifying to \(\mathrm{CE}_v / \log K_v\) when dataset \(v\) has a
-fixed option count \(K_v\)). This places every validation dataset on a
-common scale where \(1.0\) equals uniform guessing, and we select the
-checkpoint with the lowest equal-weight average across validation
-datasets. Importantly, no target-study data enters
-Equation~\ref{eq-resp-ce} or checkpoint selection, so downstream
-econometric evaluation measures genuine generalizability to unseen
-studies.
+loss on one-hot labels produces different behavior on single-label
+datasets versus human choices. On single-label datasets, entropy is
+always zero (\(H(\mathbf{q}_t) = 0\)), so minimizing KL divergence
+drives \(\mathbf{p}_t(\theta)\) toward zero and one. On human choices,
+entropy can vary across tasks (\(H(\mathbf{q}_t) \ge 0\)), so minimizing
+the same loss matches \(\mathbf{p}_t(\theta)\) to \(\mathbf{q}_t\). This
+yields split probabilities on high-entropy tasks and sharp probabilities
+on low-entropy tasks (Figure~\ref{fig-choice-distributions}). Because
+each one-hot choice is a single draw from \(\mathbf{q}_t\), training
+requires no aggregate choice shares. This property is essential in
+randomized conjoint designs with many attribute combinations, where each
+unique task \(c_t\) is typically observed only once and empirical choice
+shares cannot be estimated cell by cell. Instead, the model recovers
+\(\mathbf{q}_t\) by sharing parameters across tasks with related
+attributes and descriptions.
 
-\textbf{Econometric evaluation.} On a held-out evaluation dataset, we
-hold \(\theta\) fixed and evaluate treatment-effect recovery using
-ordinary least squares (OLS) regressions defined by the dataset's
-experimental design (Figure~\ref{fig-pipeline}, panel d). When
-attributes are randomized independently, additive OLS nonparametrically
-identifies average marginal component effects (Hainmueller et al. 2014,
-Bansak et al. 2023), and the same identification extends to restricted
-designs once interactions among constrained attributes are included.
-Applying the same linear specification symmetrically to both human
-responses and model-implied expected outcomes places the human benchmark
-and synthetic choice data on a common estimator across binary choices,
-multi-option choices with or without an outside option, and ordinal
-ratings. Consider each regression \(g \in \{1, \dots, G\}\) in the
-dataset, with full-column-rank design matrix \(\mathbf{X}^{(g)}\) and
-human outcome vector \(\mathbf{o}^{(g)}\). The matrix
-\(\mathbf{X}^{(g)}\) contains an intercept and \(d_g\) treatment or
-attribute indicators from the experiment design. When each entry of the
-regression outcome \(\mathbf{o}^{(g)}\) is a linear function of the
-choice indicators \(y_{t,k}\), such as a binary indicator for choosing a
-given profile or target option (zero across profiles when an outside
-option is chosen) or an equally spaced ordinal rating
-\(\sum_{k=1}^{K_t} k\,y_{t,k}\), linearity of expectation applies
-directly. Replacing each realized indicator \(y_{t,k}\) with its
-predicted probability \(p_{t,k}(\theta)\) from
-Equation~\ref{eq-model-pmf} yields the exact expected outcome vector
-\(\bar{\mathbf{o}}^{(g)}(\theta)\) that would result from averaging over
-synthetic choices drawn from \(\mathbf{p}_t(\theta)\).
+Because this argument holds in expectation, a flexible model could still
+overfit individual training choices. Therefore, we select each run's
+checkpoint on held-out validation datasets. Since validation datasets
+may differ in option counts, we divide each task's cross-entropy by its
+uniform-guessing baseline \(\log K_t\). We then average over tasks to
+obtain chance-normalized cross-entropy, denoted \(\mathrm{nCE}\), which
+simplifies to \(\mathrm{CE} / \log K\) when a dataset has a fixed option
+count \(K\). This places every validation dataset on a common scale
+where \(1.0\) equals uniform guessing. We select the checkpoint with the
+lowest equal-weight average across validation datasets. Importantly, no
+target-study data enters Equation~\ref{eq-resp-ce} or checkpoint
+selection, so downstream econometric evaluation measures genuine
+generalizability to unseen studies.
 
-Applying the OLS operator
-\(\mathbf{A}^{(g)} = (\mathbf{X}^{(g)\top}\mathbf{X}^{(g)})^{-1}\mathbf{X}^{(g)\top}\)
-to the human and model-predicted outcome vectors defines the intercepts
-and slopes:
+\subsection{Econometric evaluation}\label{econometric-evaluation}
+
+On a held-out evaluation dataset, we hold \(\theta\) fixed and evaluate
+treatment-effect recovery using ordinary least squares (OLS) regressions
+defined by the dataset's experimental design (Figure~\ref{fig-pipeline},
+panel d). When attributes are randomized independently, additive OLS
+nonparametrically identifies average marginal component effects
+(Hainmueller et al. 2014, Bansak et al. 2023). The same identification
+extends to restricted designs once interactions among constrained
+attributes are included. Applying the same linear specification
+symmetrically to both human outcomes and model-predicted outcomes places
+the human and synthetic choice data on a common estimator.
+
+Consider each regression \(g \in \{1, \dots, G\}\) in the dataset, with
+full-column-rank design matrix \(\mathbf{X}^{(g)}\) and human outcome
+vector \(\mathbf{o}_{\mathrm{H}}^{(g)}\). The matrix
+\(\mathbf{X}^{(g)}\) contains an intercept and dummy-coded treatment or
+attribute indicators from the experiment design. Each entry of
+\(\mathbf{o}_{\mathrm{H}}^{(g)}\) is a linear function of
+\(\mathbf{y}_t\), such as a choice indicator \(y_{t,k}\) or a numeric
+rating \(\sum_{k=1}^{K_t} k\,y_{t,k}\). By linearity of expectation,
+replacing \(\mathbf{y}_t\) with its predicted choice distribution
+\(\mathbf{p}_t(\theta)\) from Equation~\ref{eq-model-pmf} yields the
+model-predicted outcome vector \(\mathbf{o}_{\theta}^{(g)}\).
+Equivalently, \(\mathbf{o}_{\theta}^{(g)}\) equals the exact expectation
+of the regression outcome over random draws from
+\(\mathbf{p}_t(\theta)\).
+
+Estimating OLS on the human and model-predicted outcome vectors defines
+the intercepts and dummy-coded OLS slopes:
 
 \begin{equation}\protect\phantomsection\label{eq-pop-ols}{
+\begin{gathered}
 \begin{pmatrix}
-\hat{\alpha}^{(g)} \\
-\hat{\boldsymbol{\beta}}^{(g)}
+\alpha_{\mathrm{H}}^{(g)} \\
+\boldsymbol{\gamma}_{\mathrm{H}}^{(g)}
 \end{pmatrix}
-= \mathbf{A}^{(g)}\mathbf{o}^{(g)},
-\qquad
+= \big(\mathbf{X}^{(g)\top}\mathbf{X}^{(g)}\big)^{-1}\mathbf{X}^{(g)\top}\mathbf{o}_{\mathrm{H}}^{(g)}, \\
 \begin{pmatrix}
-\bar{\alpha}^{(g)}(\theta) \\
-\bar{\boldsymbol{\beta}}^{(g)}(\theta)
+\alpha_{\theta}^{(g)} \\
+\boldsymbol{\gamma}_{\theta}^{(g)}
 \end{pmatrix}
-= \mathbf{A}^{(g)}\bar{\mathbf{o}}^{(g)}(\theta),
+= \big(\mathbf{X}^{(g)\top}\mathbf{X}^{(g)}\big)^{-1}\mathbf{X}^{(g)\top}\mathbf{o}_{\theta}^{(g)},
+\end{gathered}
 }\end{equation}
 
-where \(\hat{\alpha}^{(g)}\) and \(\bar{\alpha}^{(g)}(\theta)\) are the
-intercepts, \(\hat{\boldsymbol{\beta}}^{(g)}\) is the full-sample human
-slope benchmark, and \(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\) is the
-vector of \(d_g\) synthetic treatment or attribute slopes. Because
-\(\mathbf{X}^{(g)}\) is fixed and OLS is linear in the outcome vector,
-\(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\) equals the exact expectation
-of the OLS slope estimator over synthetic choices drawn from
-\(p_{t,k}(\theta)\), with zero Monte Carlo variance.\footnote{Note that
+where \(\alpha_{\mathrm{H}}^{(g)}\) and \(\alpha_{\theta}^{(g)}\) are
+the intercepts, \(\boldsymbol{\gamma}_{\mathrm{H}}^{(g)}\) is the vector
+of full-sample human slopes, and \(\boldsymbol{\gamma}_{\theta}^{(g)}\)
+is the vector of model-implied slopes. Because \(\mathbf{X}^{(g)}\) is
+fixed and OLS is linear in the outcome vector,
+\(\boldsymbol{\gamma}_{\theta}^{(g)}\) equals the exact expectation of
+the OLS slope estimator over random draws from \(\mathbf{p}_t(\theta)\),
+with zero Monte Carlo variance.\footnote{Note that
   Equation~\ref{eq-pop-ols} evaluates point estimates rather than OLS
-  standard errors, because replacing random choices with expected
+  standard errors, because replacing random draws with model-predicted
   outcomes removes choice-level variance.}
 
 Raw dummy-coded OLS slopes depend on the arbitrary omitted reference
-level within each attribute (Green and Srinivasan 1978, Leeper et al.
-2020). In addition, raw slope magnitudes are not directly comparable
-across designs whose outcome scales and outcome dispersion differ
-markedly across ordinal ratings and multi-option choice tasks. Suppose
-regression \(g\) contains \(A_g\) discrete attributes or treatment
-factors, where attribute \(a \in \{1, \dots, A_g\}\) has \(L_{g,a}\)
-levels. For either the human estimates
-\(\hat{\boldsymbol{\beta}}^{(g)}\) or the synthetic estimates
-\(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\), let \(u_{a,1}^{(g)} = 0\)
+level within each attribute. In addition, raw slope magnitudes are not
+directly comparable across designs whose outcome scales and dispersion
+differ markedly (e.g., ordinal ratings versus multi-option choice
+tasks). Suppose regression \(g\) contains \(A_g\) discrete attributes or
+treatment factors, where attribute \(a \in \{1, \dots, A_g\}\) has
+\(L_{g,a}\) levels. For any dummy-coded slope vector
+\(\boldsymbol{\gamma}^{(g)}\) (e.g.,
+\(\boldsymbol{\gamma}_{\mathrm{H}}^{(g)}\) or
+\(\boldsymbol{\gamma}_{\theta}^{(g)}\)), let \(\gamma_{a,1}^{(g)} = 0\)
 denote the omitted reference level of attribute \(a\) and let
-\(u_{a,\ell}^{(g)}\) for \(\ell \in \{2, \dots, L_{g,a}\}\) denote the
-corresponding slope entry in \(\hat{\boldsymbol{\beta}}^{(g)}\) or
-\(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\). To remove reference-category
-dependence, we zero-center the \(L_{g,a}\) part-worths within each
-attribute; to place all designs in common outcome standard-deviation
-units, we divide by the marginal human outcome standard deviation
-\(\sigma_{y,g} = \mathrm{SD}(\mathbf{o}^{(g)})\):
+\(\gamma_{a,\ell}^{(g)}\) for \(\ell \in \{2, \dots, L_{g,a}\}\) denote
+the corresponding slope entry in \(\boldsymbol{\gamma}^{(g)}\). To
+remove reference-category dependence, we zero-center the \(L_{g,a}\)
+levels within each attribute to form unstandardized part-worths
+\(\beta_{a,\ell}^{(g)}\). Moreover, to place all designs in common
+outcome standard-deviation units, we divide by the marginal human
+outcome standard deviation
+\(\sigma_g = \mathrm{SD}(\mathbf{o}_{\mathrm{H}}^{(g)})\) to form
+y-standardized part-worths \(\tilde{\beta}_{a,\ell}^{(g)}\):
 
 \begin{equation}\protect\phantomsection\label{eq-std-partworth}{
-u_{a,\ell}^{(g),\mathrm{zc}} = u_{a,\ell}^{(g)} - \frac{1}{L_{g,a}} \sum_{m=1}^{L_{g,a}} u_{a,m}^{(g)},
+\beta_{a,\ell}^{(g)} = \gamma_{a,\ell}^{(g)} - \frac{1}{L_{g,a}} \sum_{m=1}^{L_{g,a}} \gamma_{a,m}^{(g)},
 \qquad
-\tilde{u}_{a,\ell}^{(g)} = \frac{u_{a,\ell}^{(g),\mathrm{zc}}}{\sigma_{y,g}}.
+\tilde{\beta}_{a,\ell}^{(g)} = \frac{\beta_{a,\ell}^{(g)}}{\sigma_g}.
 }\end{equation}
 
-By linearity of OLS, dividing by \(\sigma_{y,g}\) in
-Equation~\ref{eq-std-partworth} is algebraically identical to running
-Equation~\ref{eq-pop-ols} on y-standardized outcomes
-\(\mathbf{o}^{(g)} / \sigma_{y,g}\) and
-\(\bar{\mathbf{o}}^{(g)}(\theta) / \sigma_{y,g}\) before zero-centering
-within each attribute. Because \(\sigma_{y,g}\) depends only on the
-human outcome distribution and not on \(\theta\), y-standardization
-preserves both relative attribute trade-offs and effect magnitudes on a
-fixed, \(\theta\)-independent scale.
+By linearity of OLS, dividing by \(\sigma_g\) in
+Equation~\ref{eq-std-partworth} is algebraically identical to applying
+Equation~\ref{eq-pop-ols} to y-standardized outcomes
+\(\mathbf{o}_{\mathrm{H}}^{(g)} / \sigma_g\) and
+\(\mathbf{o}_{\theta}^{(g)} / \sigma_g\) before zero-centering within
+each attribute. Because \(\sigma_g\) depends only on the human outcome
+distribution and not on \(\theta\), y-standardization preserves both
+relative attribute trade-offs and effect magnitudes on a fixed,
+\(\theta\)-independent scale.
 
-Across all \(G\) regressions, totaling \(P = \sum_{g=1}^G P_g\)
-part-worth levels with \(P_g = \sum_{a=1}^{A_g} L_{g,a}\), stacking the
-unstandardized zero-centered levels from
-\(\hat{\boldsymbol{\beta}}^{(g)}\) and
-\(\bar{\boldsymbol{\beta}}^{(g)}(\theta)\) yields
-\(\boldsymbol{\beta}_{\mathrm{H}}^{\mathrm{zc}} \in \mathbb{R}^P\) for
-the full-sample human benchmark and
-\(\boldsymbol{\beta}_{\theta}^{\mathrm{zc}} \in \mathbb{R}^P\) for the
-synthetic model. Stacking the y-standardized levels
-\(\tilde{u}_{a,\ell}^{(g)}\) yields the corresponding standardized
-vectors \(\tilde{\boldsymbol{\beta}}_{\mathrm{H}}\) and
+Let \(L = \sum_{g=1}^G \sum_{a=1}^{A_g} L_{g,a}\) denote the total
+number of part-worth levels across all \(G\) regressions. Applying
+Equation~\ref{eq-std-partworth} to
+\(\boldsymbol{\gamma}_{\mathrm{H}}^{(g)}\) and stacking across all \(G\)
+regressions yields the unstandardized full-sample human part-worths
+\(\boldsymbol{\beta}_{\mathrm{H}} \in \mathbb{R}^L\) and their
+y-standardized counterparts
+\(\tilde{\boldsymbol{\beta}}_{\mathrm{H}} \in \mathbb{R}^L\). Applying
+the same transformation to \(\boldsymbol{\gamma}_{\theta}^{(g)}\) yields
+the model-implied part-worths \(\boldsymbol{\beta}_{\theta}\) and
 \(\tilde{\boldsymbol{\beta}}_{\theta}\). For any y-standardized
-part-worth vector \(\tilde{\boldsymbol{\beta}} \in \mathbb{R}^P\) (such
-as \(\tilde{\boldsymbol{\beta}}_{\theta}\) in Experiment 1 or the
-pilot-based estimators in Experiment 2), we measure econometric recovery
-via part-worth mean squared error (cf.; Wang et al. 2026):
+part-worth vector \(\tilde{\boldsymbol{\beta}} \in \mathbb{R}^L\) (such
+as \(\tilde{\boldsymbol{\beta}}_{\theta}\) or the pilot-based estimators
+introduced next), we measure econometric recovery via part-worth mean
+squared error (cf.; Wang et al. 2026):
 
 \begin{equation}\protect\phantomsection\label{eq-eval-mse}{
-\mathrm{MSE}_{\beta}(\tilde{\boldsymbol{\beta}}) = \frac{1}{P} \left\lVert \tilde{\boldsymbol{\beta}} - \tilde{\boldsymbol{\beta}}_{\mathrm{H}} \right\rVert_2^2.
+\mathrm{MSE}_{\beta}(\tilde{\boldsymbol{\beta}}) = \frac{1}{L} \left\lVert \tilde{\boldsymbol{\beta}} - \tilde{\boldsymbol{\beta}}_{\mathrm{H}} \right\rVert_2^2.
 }\end{equation}
 
 Alongside Equation~\ref{eq-eval-mse}, we report held-out
-chance-normalized cross-entropy (\(\mathrm{nCE}\);
-Table~\ref{tbl-results-mse}), which evaluates choice-probability
-calibration on a common scale across heterogeneous option counts
-(Equation~\ref{eq-ce-kl}).
+chance-normalized cross-entropy (\(\mathrm{nCE}\)), which evaluates
+choice-probability accuracy on a common scale across heterogeneous
+option counts (Equation~\ref{eq-ce-kl}).
 
-\textbf{Combining synthetic part-worths with a human pilot.} Experiment
-1 evaluates unseen-study transfer without target-study human data
-(\(n = 0\)). In Experiment 2, a researcher collects a small target-study
-human pilot \(S_n\) of \(n\) respondents and combines it with the
-synthetic part-worths of a choice-trained decision model via
-post-inference adjustment, holding model weights \(\theta\) fixed (cf.;
-Angelopoulos et al. 2023, Leng et al. 2026, Wang et al. 2026). In
-between-subject designs with \(H\) treatment arms or experimental cells,
-the pilot draws \(n_h = n / H\) respondents without replacement from
-each stratum \(h \in \{1, \dots, H\}\) of size \(N_h\). In
-within-subject designs, \(S_n\) is a simple random sample without
-replacement (\(H = 1\), \(n_1 = n\), \(N_1 = N\)). Running
-Equation~\ref{eq-pop-ols} on the pilot respondents and zero-centering
-within each attribute yields the pilot part-worth vector
-\(\boldsymbol{\beta}_{S_n}^{\mathrm{zc}} \in \mathbb{R}^P\). Because
-\(\sigma_{y,g}\) requires the full sample, pilot-side estimation
-operates on unstandardized zero-centered part-worths.
+\subsection{Post-inference calibration with a human
+pilot}\label{sec-method-calibration}
 
-Treating the synthetic part-worths
-\(\boldsymbol{\beta}_{\theta}^{\mathrm{zc}}\) of a fixed decision model
-as a prior, consider any convex combination
-\(\boldsymbol{\beta}^{\mathrm{zc}}(\lambda) = (1 - \lambda)\,\boldsymbol{\beta}_{\theta}^{\mathrm{zc}} + \lambda\,\boldsymbol{\beta}_{S_n}^{\mathrm{zc}}\)
-with pilot weight \(\lambda \in [0, 1]\). Because \(\theta\) is fixed
-before \(S_n\) is drawn and pilot OLS is consistent and approximately
-unbiased for \(\boldsymbol{\beta}_{\mathrm{H}}^{\mathrm{zc}}\) under
-random subsampling, the cross term vanishes approximately and the
-expected squared error decomposes into
+Now suppose that, for a new study, a researcher seeks to combine the
+model-implied part-worths \(\boldsymbol{\beta}_{\theta}\) of a fixed
+decision model with a small human pilot \(S\) of \(n\) respondents (cf.;
+Angelopoulos et al. 2023, Leng et al. 2026, Wang et al. 2026). The goal
+of this post-inference calibration is to reduce the sampling noise of
+the small pilot and achieve lower estimation error than using the human
+pilot alone. Formally, partition the \(N\) full-sample respondents into
+\(J\) strata of sizes \(N_1, \dots, N_J\) (\(\sum_{j=1}^J N_j = N\)). In
+between-subject designs, strata correspond to experimental cells,
+whereas in within-subject designs, \(J = 1\). From each stratum \(j\),
+the pilot draws a subset \(S_j\) of \(n_j\) respondents without
+replacement. Combining all strata forms the pilot sample
+\(S = \bigcup_{j=1}^J S_j\) of total size \(n = \sum_{j=1}^J n_j\).
+Applying Equation~\ref{eq-pop-ols} and the zero-centering step of
+Equation~\ref{eq-std-partworth} to \(S\) yields the stacked pilot
+part-worths \(\boldsymbol{\beta}_{n} \in \mathbb{R}^L\). Because the
+full-sample outcome standard deviation \(\sigma_g\) is unknown from a
+pilot alone, calibration operates on unstandardized part-worths.
+
+Consider a weighted average of the model-implied and pilot part-worths,
+\(\boldsymbol{\beta}(\lambda) = (1 - \lambda)\,\boldsymbol{\beta}_{\theta} + \lambda\,\boldsymbol{\beta}_{n}\),
+where \(\lambda \in [0, 1]\) is the weight placed on the pilot. Because
+\(\theta\) is fixed before \(S\) is drawn,
+\(\boldsymbol{\beta}_{\theta}\) is non-random, whereas
+\(\boldsymbol{\beta}_{n}\) is approximately unbiased for
+\(\boldsymbol{\beta}_{\mathrm{H}}\) under random subsampling. The cross
+term between model bias and pilot noise therefore vanishes
+approximately, yielding the expected squared error
 
 \begin{equation}\protect\phantomsection\label{eq-eb-risk}{
-\mathbb{E}_{S_n}\!\left[\frac{1}{P}\left\lVert \boldsymbol{\beta}^{\mathrm{zc}}(\lambda) - \boldsymbol{\beta}_{\mathrm{H}}^{\mathrm{zc}} \right\rVert_2^2\right] \approx (1 - \lambda)^2 B^2(\theta) + \lambda^2 V_n,
+\begin{gathered}
+\mathbb{E}_{S}\!\left[\frac{1}{L}\left\lVert \boldsymbol{\beta}(\lambda) - \boldsymbol{\beta}_{\mathrm{H}} \right\rVert_2^2\right] \\
+\text{} \approx (1 - \lambda)^2 \frac{1}{L}\left\lVert \boldsymbol{\beta}_{\theta} - \boldsymbol{\beta}_{\mathrm{H}} \right\rVert_2^2 + \lambda^2 \mathbb{E}_{S}\!\left[\frac{1}{L}\left\lVert \boldsymbol{\beta}_{n} - \boldsymbol{\beta}_{\mathrm{H}} \right\rVert_2^2\right] \\
+\text{} = (1 - \lambda)^2 B_{\theta}^2 + \lambda^2 V_n.
+\end{gathered}
 }\end{equation}
 
-where
-\(B^2(\theta) = \frac{1}{P}\lVert \boldsymbol{\beta}_{\theta}^{\mathrm{zc}} - \boldsymbol{\beta}_{\mathrm{H}}^{\mathrm{zc}} \rVert_2^2\)
-is the synthetic prior's unstandardized squared bias (Experiment 1's
-\(\mathrm{MSE}_\beta(\tilde{\boldsymbol{\beta}}_\theta)\) before
-dividing by \(\sigma_{y,g}\)) and
-\(V_n = \frac{1}{P}\mathbb{E}_{S_n}[\lVert \boldsymbol{\beta}_{S_n}^{\mathrm{zc}} - \boldsymbol{\beta}_{\mathrm{H}}^{\mathrm{zc}} \rVert_2^2]\)
-is the pilot's expected sampling MSE. Minimizing
-Equation~\ref{eq-eb-risk} over \(\lambda \in [0, 1]\) yields the oracle
-weight \(\lambda^* = B^2(\theta) / (B^2(\theta) + V_n)\) and minimum
-risk \(B^2(\theta) V_n / (B^2(\theta) + V_n)\), a relative reduction of
-\(V_n / (B^2(\theta) + V_n)\) over the pilot alone. This risk identity
-links the two experiments: when pre-inference choice training lowers
-\(B^2(\theta)\), it reduces the optimal pilot weight and enlarges the
-error reduction at every pilot size \(n\).
+Here, \(B_{\theta}^2\) is the unstandardized squared bias of the
+decision model, and \(V_n\) is the pilot's expected sampling MSE.
+Minimizing Equation~\ref{eq-eb-risk} over \(\lambda \in [0, 1]\) yields
+the oracle pilot weight
+\(\lambda^* = B_{\theta}^2 / (B_{\theta}^2 + V_n)\). Substituting
+\(\lambda^*\) into Equation~\ref{eq-eb-risk} produces the minimum
+expected squared error \(B_{\theta}^2 V_n / (B_{\theta}^2 + V_n)\).
+Relative to the pilot alone, this reduces MSE by a fraction
+\(V_n / (B_{\theta}^2 + V_n)\). This identity links pre-inference choice
+training to post-inference calibration. Whenever choice training lowers
+\(B_{\theta}^2\), it reduces the optimal pilot weight and enlarges the
+MSE reduction at every pilot size \(n\).
 
-Because \(B^2(\theta)\) and \(V_n\) are unknown to the researcher, we
-estimate both from \(S_n\) alone. Under the same approximation,
-\(D^2 = \frac{1}{P}\lVert \boldsymbol{\beta}_{S_n}^{\mathrm{zc}} - \boldsymbol{\beta}_{\theta}^{\mathrm{zc}} \rVert_2^2\)
-satisfies \(\mathbb{E}_{S_n}[D^2] \approx B^2(\theta) + V_n\),
-motivating the positive-part empirical Bayes estimator (Armstrong et al.
-2022, Rosenman et al. 2023):
+In practice, both \(B_{\theta}^2\) and \(V_n\) are unknown and must be
+estimated from the pilot \(S\) alone. Let
+\(D^2 = \frac{1}{L}\lVert \boldsymbol{\beta}_{n} - \boldsymbol{\beta}_{\theta} \rVert_2^2\)
+measure the observed squared discrepancy between the pilot and
+model-implied part-worths. Under the same unbiasedness approximation,
+\(\mathbb{E}_{S}[D^2] \approx B_{\theta}^2 + V_n\). Given a pilot
+estimate \(\hat{V}_n\) of \(V_n\), we estimate the model's squared bias
+by \(\max(D^2 - \hat{V}_n,\, 0)\), truncating negative noise
+realizations at zero. Substituting this bias estimate and \(\hat{V}_n\)
+into \(\lambda^*\) yields the empirical Bayes estimator (Armstrong et
+al. 2022, Rosenman et al. 2023):
 
 \begin{equation}\protect\phantomsection\label{eq-eb-shrinkage}{
-\boldsymbol{\beta}_{\mathrm{EB}}^{\mathrm{zc}} = (1 - \hat{\lambda})\,\boldsymbol{\beta}_{\theta}^{\mathrm{zc}} + \hat{\lambda}\,\boldsymbol{\beta}_{S_n}^{\mathrm{zc}},
+\boldsymbol{\beta}_{\mathrm{EB}} = (1 - \hat{\lambda})\,\boldsymbol{\beta}_{\theta} + \hat{\lambda}\,\boldsymbol{\beta}_{n},
 \qquad
 \hat{\lambda} = \frac{\max(D^2 - \hat{V}_n,\, 0)}{\max(D^2 - \hat{V}_n,\, 0) + \hat{V}_n}.
 }\end{equation}
 
-We estimate \(V_n\) inside \(S_n\) via a finite-population-corrected
-stratified delete-1 respondent cluster jackknife (cf.; MacKinnon et al.
-2023):
+When the observed discrepancy does not exceed sampling noise
+(\(D^2 \le \hat{V}_n\)), \(\hat{\lambda} = 0\) assigns full weight to
+\(\boldsymbol{\beta}_{\theta}\). Conversely, when sampling noise
+\(\hat{V}_n\) is small relative to \(D^2\), \(\hat{\lambda}\) approaches
+one and concentrates weight on the human pilot.
+
+To estimate \(V_n\) from \(S\), we use a respondent-level delete-one
+jackknife (cf.; MacKinnon et al. 2023). Deleting one respondent at a
+time accounts for within-respondent clustering when a respondent
+completes multiple tasks. For each respondent \(i \in S_j\), we omit
+respondent \(i\) and reweight the remaining \(n_j - 1\) respondents in
+stratum \(j\) by \(n_j / (n_j - 1)\). Re-estimating the zero-centered
+part-worths on this reweighted sample produces the leave-one-out
+replicate \(\boldsymbol{\beta}_{n}^{(-i)}\), while preserving stratum
+proportions in regressions that pool observations across strata.
+Aggregating replicate dispersion across strata with a finite-population
+correction yields
 
 \begin{equation}\protect\phantomsection\label{eq-eb-jackknife}{
-\hat{V}_n = \sum_{h=1}^{H} \left(1 - \frac{n_h}{N_h}\right)\frac{n_h - 1}{n_h} \sum_{i \in S_h} \frac{1}{P}\left\lVert \boldsymbol{\beta}_{(-h,i)}^{\mathrm{zc}} - \mathbf{m}_{h} \right\rVert_2^2,
+\hat{V}_n = \sum_{j=1}^{J} \left(1 - \frac{n_j}{N_j}\right)\frac{n_j - 1}{n_j} \sum_{i \in S_j} \frac{1}{L}\left\lVert \boldsymbol{\beta}_{n}^{(-i)} - \bar{\boldsymbol{\beta}}_{n,j} \right\rVert_2^2,
 }\end{equation}
 
-where \(S_h\) is the pilot subset in stratum \(h\) and
-\(\mathbf{m}_{h} = \frac{1}{n_h}\sum_{i \in S_h} \boldsymbol{\beta}_{(-h,i)}^{\mathrm{zc}}\).
-Each jackknife replicate \(\boldsymbol{\beta}_{(-h,i)}^{\mathrm{zc}}\)
-deletes respondent \(i \in S_h\) and upweights the remaining \(n_h - 1\)
-pilot respondents in stratum \(h\) by \(n_h / (n_h - 1)\) before
-refitting zero-centered OLS, preserving stratum weights in regressions
-that pool covariates across strata. When \(D^2 \le \hat{V}_n\),
-\(\hat{\lambda} = 0\) places full weight on the synthetic prior, which
-has no sampling noise. When the pilot is large relative to the prior's
-bias, \(\hat{\lambda}\) approaches one and shifts weight onto the
-approximately unbiased human pilot.
+where
+\(\bar{\boldsymbol{\beta}}_{n,j} = \frac{1}{n_j}\sum_{i \in S_j} \boldsymbol{\beta}_{n}^{(-i)}\)
+is the average replicate in stratum \(j\).
 
-Post-hoc evaluation places both experiments on a common scale by
-dividing each regression block of
-\(\boldsymbol{\beta}_{S_n}^{\mathrm{zc}}\) and
-\(\boldsymbol{\beta}_{\mathrm{EB}}^{\mathrm{zc}}\) by \(\sigma_{y,g}\)
-to form \(\tilde{\boldsymbol{\beta}}_{S_n}\) and
-\(\tilde{\boldsymbol{\beta}}_{\mathrm{EB}}\), and scoring both against
-\(\tilde{\boldsymbol{\beta}}_{\mathrm{H}}\) via
-Equation~\ref{eq-eval-mse}. For managerial interpretability, we also
-express each estimator's expected \(\mathrm{MSE}_\beta\) as an effective
-sample size, defined as the pilot size at which a human pilot alone
-reaches the same expected \(\mathrm{MSE}_\beta\). Because
-\(\sigma_{y,g}\) enters only alongside
-\(\tilde{\boldsymbol{\beta}}_{\mathrm{H}}\) at evaluation time, no
-full-sample information leaks into
-\(\boldsymbol{\beta}_{S_n}^{\mathrm{zc}}\), \(\hat{V}_n\), \(D^2\), or
-\(\hat{\lambda}\). Whenever \(\sigma_{y,g}\) is constant across
-regressions within a dataset, rescaling all part-worths by a common
-factor cancels in \(\hat{\lambda}\), making raw-unit shrinkage exact for
-Equation~\ref{eq-eval-mse}. When \(\sigma_{y,g}\) differs across
-regressions, raw-unit shrinkage weights regressions differently from
-Equation~\ref{eq-eval-mse}.
+For evaluation on a common scale, we divide each regression block of
+\(\boldsymbol{\beta}_{n}\) and \(\boldsymbol{\beta}_{\mathrm{EB}}\) by
+\(\sigma_g\) to form \(\tilde{\boldsymbol{\beta}}_{n}\) and
+\(\tilde{\boldsymbol{\beta}}_{\mathrm{EB}}\). Both vectors are then
+evaluated against \(\tilde{\boldsymbol{\beta}}_{\mathrm{H}}\) via
+Equation~\ref{eq-eval-mse}. Because \(\sigma_g\) enters only at
+evaluation time, no full-sample information leaks into
+\(\boldsymbol{\beta}_{n}\), \(\hat{V}_n\), \(D^2\), or
+\(\hat{\lambda}\).\footnote{When \(\sigma_g\) is constant across
+  regressions within a dataset, rescaling cancels in \(\hat{\lambda}\),
+  making unstandardized shrinkage exact for Equation~\ref{eq-eval-mse}.
+  When \(\sigma_g\) varies across regressions, unstandardized shrinkage
+  weights regressions differently from Equation~\ref{eq-eval-mse}.}
+Finally, to quantify data-collection savings in managerial terms, we
+also report the empirical Bayes estimator's effective sample size. This
+quantity is the number of human respondents a standalone human study
+would require to achieve the same expected \(\mathrm{MSE}_\beta\).
 
-\section{Experiment 1}\label{sec-setup}
+\section{Data and empirical setup}\label{sec-setup}
 
 \subsection{Datasets}\label{datasets}
 
@@ -790,43 +812,28 @@ spanning distinct product, transportation, labor, health, and nutrition
 domains (Table~\ref{tbl-datasets}). Two datasets provide the
 respondent-level training microdata: a paired electricity-plan conjoint
 (\texttt{Electricity}; Wu 2025) and a discrete-choice experiment on
-drone versus ground delivery across four vendor contexts
-(\texttt{Drones}; Berke et al. 2023), both using binary choices
-(\(K = 2\)). Two separate conjoint studies serve as our validation
-datasets: an airline conjoint (\texttt{Flights}; Goldfarb et al. 2026)
-and an electric-vehicle conjoint spanning car and SUV buyers
-(\texttt{EV\ adoption}; Forsythe et al. 2023). We use these two
-validation datasets jointly for checkpoint selection via lowest
-equal-weight average chance-normalized cross-entropy
-(Section~\ref{sec-methodology}), dividing by \(\log 2\) on
-\texttt{Flights} and \(\log 3\) on \texttt{EV\ adoption} so both
-datasets enter on equal footing. Finally, six held-out test datasets
-never enter training or checkpoint selection and evaluate unseen-study
-transfer across new domains, attributes, and response formats.
+drone versus ground delivery (\texttt{Drones}; Berke et al. 2023). Both
+training datasets use binary choices (\(K = 2\)). We use two conjoint
+studies as our validation datasets, for checkpoint selection
+(Section~\ref{sec-methodology}): an airline (\texttt{Flights}; Goldfarb
+et al. 2026) and an electric-vehicle (\texttt{EV\ adoption}; Forsythe et
+al. 2023) conjoint study. Finally, six held-out test datasets, which
+never enter training or checkpoint selection, evaluate generalizability
+to unseen studies.
 
-Both domains and response formats in the validation and held-out test
+The domains and response formats in the validation and held-out test
 datasets extend well beyond the binary tasks used in training
-(Table~\ref{tbl-datasets}). Alongside binary choices (\texttt{Flights},
-\texttt{Consumer\ rights}, and \texttt{Vaccine\ incentives}), evaluation
-covers three-option vehicle choices (\texttt{EV\ adoption}), a
-three-option vaccine conjoint with an outside option
-(\texttt{Vaccine\ attributes}), three-option food-label selection
-(\texttt{Food\ labels}), five-point ordinal policy-support ratings
-(\texttt{AI\ \&\ offshoring}), and sixteen-option beverage and snack
-selection (\texttt{Vending\ choice}). Each choice task is serialized
-from its verbatim task instructions, profile attributes, and choice
-options in a standardized text format (Figure~\ref{fig-pipeline}, panel
-a). Pretraining contamination is unlikely to explain our transfer
-results. KEV's documented training corpus contains only
-text-classification, policy, document, and software-engineering tasks
-rather than choice microdata (Palmer 2026), and several underlying
-studies were published in late 2025 or 2026 (\texttt{Food\ labels},
-\texttt{Flights}, \texttt{Consumer\ rights}, and
-\texttt{AI\ \&\ offshoring}). Moreover, off-the-shelf KEV incurs large
-errors across both older and newer held-out test datasets
-(Table~\ref{tbl-results-mse}), ruling out memorization as an alternative
-explanation. We release our standalone data standardization pipeline so
-future work can train and evaluate models directly on these datasets.
+(Table~\ref{tbl-datasets}). These evaluation datasets include
+three-option vehicle choices (\texttt{EV\ adoption}), a three-option
+vaccine conjoint with an outside option (\texttt{Vaccine\ attributes}),
+three-option food-label choices (\texttt{Food\ labels}), five-point
+ordinal policy-support ratings (\texttt{AI\ \&\ offshoring}), and
+sixteen-option beverage and snack selection (\texttt{Vending\ choice}).
+Each choice task is preprocessed from its verbatim task instructions,
+profile attributes, and choice options in a standardized text format
+(Figure~\ref{fig-pipeline}, panel a). We release our standalone data
+standardization pipeline so future work can train and evaluate models
+directly on these datasets.
 
 \begin{longtable}[]{@{}
   >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.3059}}
@@ -849,7 +856,7 @@ Attributes
 \end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
 Tasks
 \end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
-\(d\)
+\(L\)
 \end{minipage} \\
 \midrule\noalign{}
 \endfirsthead
@@ -865,7 +872,7 @@ Attributes
 \end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
 Tasks
 \end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
-\(d\)
+\(L\)
 \end{minipage} \\
 \midrule\noalign{}
 \endhead
@@ -873,73 +880,58 @@ Tasks
 \endlastfoot
 \emph{Training} & & & & & \\
 Electricity (Wu 2025) & Monthly bill, renewable share, local renewables
-& 2 & 1,861 & 18,591 & 8 \\
+& 2 & 1,861 & 18,591 & 11 \\
 Drones (Berke et al. 2023) & Delivery fee, wait time, drone privacy & 2
-& 3,625 & 36,297 & 28 \\
+& 3,625 & 36,297 & 40 \\
 \emph{Validation} & & & & & \\
 Flights (Goldfarb et al. 2026) & Ticket price, sustainable aviation
-fuel, airline, baggage, legroom, seat & 2 & 1,000 & 5,000 & 12 \\
+fuel, airline, baggage, legroom, seat & 2 & 1,000 & 5,000 & 18 \\
 EV adoption (Forsythe et al. 2023) & Vehicle price, operating cost,
 powertrain and range, brand origin, fast charging, acceleration & 3 &
-1,626 & 24,390 & 46 \\
+1,626 & 24,390 & 58 \\
 \emph{Test} & & & & & \\
 Consumer rights (Kantorowicz-Reznichenko et al. 2026) & Laptop and
 laundry price, brand, specs, warranty, privacy, liability, conflict
-resolution & 2 & 2,242 & 26,823 & 38 \\
+resolution & 2 & 2,242 & 26,823 & 56 \\
 AI \& offshoring (Magistro et al. 2026) & Smartphone price, customer
-service, factory, and data science jobs & 5 & 5,525 & 21,005 & 32 \\
+service, factory, and data science jobs & 5 & 5,525 & 21,005 & 48 \\
 Vaccine incentives (Kreps et al. 2021) & Co-pay or cash incentive,
 efficacy, mild side effects, FDA approval, manufacturer & 2 & 1,096 &
-7,672 & 11 \\
+7,672 & 16 \\
 Vaccine attributes (Kreps et al. 2020) & Efficacy, duration, side
-effects, FDA approval, origin, endorsements & 3 & 1,971 & 9,855 & 11 \\
+effects, FDA approval, origin, endorsements & 3 & 1,971 & 9,855 & 18 \\
 Food labels (Grummon et al. 2025) & Front-of-package warning labels (6
-arms) & 3 & 5,633 & 33,798 & 5 \\
+arms) & 3 & 5,633 & 33,798 & 6 \\
 Vending choice (Grummon et al. 2023) & Front-of-package beverage and
-snack labels (4 systems) & 16 & 7,943 & 15,886 & 10 \\
+snack labels (4 systems) & 16 & 7,943 & 15,886 & 18 \\
 \end{longtable}
 
 \emph{Note.} Shorthand labels in the Dataset column are used throughout
 the paper. \(K\) is the number of response options per choice task,
-\(N\) is the number of respondents, and \(d\) is the total number of
-non-reference treatment or attribute slopes across each dataset's
-experimental design (Section~\ref{sec-methodology}). Multi-regression
-designs include \texttt{Drones} (four vendor contexts of 7 slopes each,
-28 total), \texttt{EV\ adoption} (car and SUV segments of 23 slopes
-each, 46 total), \texttt{Consumer\ rights} (laptop and washing-machine
-conjoints of 19 slopes each, 38 total), \texttt{AI\ \&\ offshoring}
-(four country-by-arm regressions of 8 slopes each on a five-point
-support scale from 1 to 5, 32 total), and \texttt{Vending\ choice}
-(beverage and snack selections of 5 label slopes each across four
-labeling systems, 10 total). Restoring each attribute's omitted
-reference level yields \(P = 18\) y-standardized part-worth levels
-(Equation~\ref{eq-std-partworth}) for \texttt{Flights}, \(58\) for
-\texttt{EV\ adoption}, \(56\) for \texttt{Consumer\ rights}, \(48\) for
-\texttt{AI\ \&\ offshoring}, \(16\) for \texttt{Vaccine\ incentives},
-\(18\) for \texttt{Vaccine\ attributes}, \(6\) for
-\texttt{Food\ labels}, and \(18\) for \texttt{Vending\ choice}.
+\(N\) is the number of respondents, and \(L\) is the total number of
+part-worth levels across all regressions in each dataset's experimental
+design (Equation~\ref{eq-std-partworth}).
 
 \subsection{Choice-training regimes and
 protocol}\label{choice-training-regimes-and-protocol}
 
 At each model scale, we use a \(2 \times 2\) design crossing the
 inclusion of \texttt{Electricity} (excluded vs.~included) with the
-inclusion of \texttt{Drones} (excluded vs.~included). This design
-defines four choice-training regimes: \texttt{Off-the-shelf} (neither
-dataset), \texttt{Electricity} (18,591 tasks), \texttt{Drones} (36,297
-tasks), and \texttt{Drones\ +\ Electricity} (54,888 tasks).
-\texttt{Off-the-shelf} evaluates the released decision model without
-choice training. Comparing the four regimes tests whether single-dataset
-choice training transfers to unseen datasets and whether pooling both
-choice datasets improves transfer beyond either dataset alone.
+inclusion of \texttt{Drones} (excluded vs.~included) for training. This
+design defines four choice-training regimes: the \texttt{Off-the-shelf}
+model without choice training, and models trained on
+\texttt{Electricity}, \texttt{Drones}, and
+\texttt{Drones\ +\ Electricity} datasets. Comparing the four regimes
+tests whether single-dataset choice training transfers to unseen
+datasets and whether pooling both choice datasets improves transfer
+beyond either dataset alone.
 
 We evaluate the \texttt{KEV-0.8B}, \texttt{KEV-4B}, and \texttt{KEV-9B}
 open-weight decision models (Palmer 2026). Choice training updates
-low-rank backbone adapters (LoRA) jointly with the trainable decision
-head via Equation~\ref{eq-resp-ce} under identical optimization settings
-across all scales and regimes. During training, we evaluate checkpoints
-periodically on both validation datasets (\texttt{Flights} and
-\texttt{EV\ adoption}) and retain the checkpoint with the lowest
+low-rank backbone adapters (LoRA) jointly with the decision head via
+Equation~\ref{eq-resp-ce} under identical optimization settings across
+all scales and regimes. During training, we evaluate checkpoints on both
+validation datasets and retain the checkpoint with the lowest
 equal-weight average chance-normalized cross-entropy. The Web Appendix
 reports full optimization hyperparameters and selected checkpoints
 (\quartoapptblref{apptbl-hyperparameters};
@@ -949,7 +941,7 @@ trajectories (\quartoappfigref{appfig-training-curves};
 attribute-level part-worth figures and tables for every validation and
 held-out test dataset (Web Appendix C).
 
-\subsection{Results}\label{sec-results}
+\section{Unseen-study transfer}\label{sec-transfer}
 
 Across every held-out test dataset and model scale, pooled choice
 training (\texttt{Drones\ +\ Electricity}) lowers both part-worth
@@ -960,26 +952,25 @@ reductions in \(\mathrm{MSE}_\beta\) range from 12\% to 99\%, with a
 median reduction of 74\%. Notably, although the training data contain
 only binary choices, choice training transfers broadly to unseen studies
 with new response formats (three-option and sixteen-option choices, and
-five-point ordinal ratings) and new domains such as labor policy,
-vaccines, and food labeling. Comparing training regimes in
-Figure~\ref{fig-results-overall} further shows that training on even a
-single historical study (\texttt{Electricity} or \texttt{Drones} alone)
-captures most of this improvement, with the three choice-trained
-checkpoints clustering far below the off-the-shelf baseline. However,
-each single-dataset regime increases error on at least one held-out test
-dataset, whereas pooling both studies is the only regime that
-consistently improves over the off-the-shelf baseline everywhere while
-also delivering the strongest validation performance. This pooling
-advantage does not appear to stem from training volume alone:
-\texttt{Drones} contains nearly twice as many tasks as
-\texttt{Electricity} (36,297 vs.~18,591) yet yields higher average
-held-out \(\mathrm{MSE}_\beta\) at all three scales. Moreover, at a
-matched exposure of 384 steps (about 15,360 unique tasks, under one
-epoch of either dataset), \texttt{Drones\ +\ Electricity} already
-outperforms both single-dataset regimes on composite validation
-\(\mathrm{nCE}\) across every scale (0.900 vs.~0.921 and 0.940 at 0.8B;
-0.863 vs.~0.891 and 0.878 at 4B; 0.851 vs.~0.877 and 0.876 at 9B),
-pointing to study diversity rather than sheer task volume.
+five-point ordinal ratings) and new domains (labor policy, vaccines, and
+food labeling).
+
+Comparing training regimes further shows that training on even a single
+historical study (\texttt{Electricity} or \texttt{Drones} alone) mostly
+improves model performance compared to the off-the-shelf baseline
+(Figure~\ref{fig-results-overall}). However, each single-dataset regime
+increases error on at least one held-out test dataset, whereas pooling
+both studies is the only regime that consistently improves over the
+off-the-shelf baseline everywhere. This pooling advantage does not
+appear to stem from training volume alone. \texttt{Drones} contains
+nearly twice as many tasks as \texttt{Electricity} (36,297 vs.~18,591),
+yet \texttt{Electricity} achieves lower \(\mathrm{MSE}_\beta\) in 10 of
+18 held-out test dataset comparisons across all models. Moreover, at 384
+steps (about 15,360 unique tasks), \texttt{Drones\ +\ Electricity}
+already outperforms both single-dataset regimes on composite validation
+\(\mathrm{nCE}\) across every scale
+(\quartoappfigref{appfig-training-curves}). This indicates that study
+diversity could outweigh sheer task volume.
 
 \begin{figure}
 
@@ -994,33 +985,21 @@ choice-training regimes}
 
 \end{figure}%
 
-Choice training also interacts with model scale
-(Figure~\ref{fig-results-overall}; Table~\ref{tbl-results-mse}). Without
-choice training, scaling parameters up does not reliably improve
-econometric recovery. Average \(\mathrm{MSE}_\beta\) across the six
-held-out test datasets rises from 0.0214 for off-the-shelf
-\texttt{KEV-0.8B} to 0.0393 for off-the-shelf \texttt{KEV-9B}, driven by
-severe errors on multi-option tasks such as \texttt{Food\ labels} and
-\texttt{Vending\ choice}. Choice training reverses this pattern in two
-ways. First, choice training outperforms parameter scaling alone: even
-the smallest choice-trained model (\texttt{KEV-0.8B}, mean
+Moreover, choice training outperforms parameter scaling alone. Even the
+smallest choice-trained model (\texttt{KEV-0.8B}, mean
 \(\mathrm{MSE}_\beta = 0.0056\)) achieves nearly sevenfold lower average
 error than the largest off-the-shelf model (\texttt{KEV-9B}, mean
-\(\mathrm{MSE}_\beta = 0.0393\)). Second, once models undergo choice
-training, larger parameter counts begin to pay off monotonically.
-Average \(\mathrm{MSE}_\beta\) falls from 0.0056 for pooled
-\texttt{KEV-0.8B} to 0.0050 for \texttt{KEV-4B} and 0.0022 for
-\texttt{KEV-9B}, with choice-trained \texttt{KEV-9B} outperforming
-\texttt{KEV-0.8B} on every held-out test dataset and reducing average
-error nearly eighteenfold relative to off-the-shelf \texttt{KEV-9B}.
-Against a zero-slope null baseline
-(\(\hat{\boldsymbol{\beta}} = \mathbf{0}\), mean held-out
+\(\mathrm{MSE}_\beta = 0.0393\); Figure~\ref{fig-results-overall};
+Table~\ref{tbl-results-mse}). Also, with choice training, larger
+parameter counts improves performance monotonically. Choice-trained
+\texttt{KEV-9B} outperforms \texttt{KEV-0.8B} on every held-out test
+dataset and reduces average error nearly eighteenfold relative to
+off-the-shelf \texttt{KEV-9B}. Compared to a zero-slope null baseline
+(\(\tilde{\boldsymbol{\beta}} = \mathbf{0}\), mean held-out
 \(\mathrm{MSE}_\beta = 0.0107\)), off-the-shelf checkpoints perform
-worse than predicting zero on 13 of 18 held-out cells (averaging 2.0 to
-3.7 times higher error). In contrast, every choice-trained checkpoint
-across all three regimes and scales beats this zero-slope baseline on
-every validation and held-out dataset, with pooled \texttt{KEV-9B}
-reducing error 65\% to 88\% below zero across held-out datasets.
+worse than predicting zero on 13 of 18 held-out cells. In contrast,
+every choice-trained checkpoint across all three regimes and scales
+beats this zero-slope baseline on every validation and held-out dataset.
 
 \nexttablesize{\scriptsize}
 
@@ -1140,7 +1119,7 @@ Vending choice & 0.0998 & 1.557 & 0.0007 & \textbf{1.008} &
 
 \emph{Note.} \(\mathrm{MSE}_\beta\) is y-standardized part-worth mean
 squared error (Equation~\ref{eq-eval-mse}); the zero-slope null baseline
-(\(\hat{\boldsymbol{\beta}} = \mathbf{0}\), corresponding to uniform
+(\(\tilde{\boldsymbol{\beta}} = \mathbf{0}\), corresponding to uniform
 choice probabilities) yields \(\mathrm{MSE}_\beta\) of 0.0200
 (\texttt{Flights}), 0.0298 (\texttt{EV\ adoption}), 0.0093
 (\texttt{Consumer\ rights}), 0.0121 (\texttt{AI\ \&\ offshoring}),
@@ -1150,46 +1129,33 @@ choice probabilities) yields \(\mathrm{MSE}_\beta\) of 0.0200
 \(\mathrm{nCE}\) is chance-normalized cross-entropy, defined as mean
 task cross-entropy divided by the uniform-guessing baseline
 \(\log K_t\), where \(1.000\) equals uniform guessing
-(Section~\ref{sec-methodology}). Within each model panel,
-\texttt{Flights} and \texttt{EV\ adoption} are validation datasets and
-the remaining six are held-out test datasets. Lower values indicate
-better performance on both metrics. Bold marks the lowest value per
-model, dataset, and metric, including ties at the reported precision.
+(Section~\ref{sec-methodology}). Lower values indicate better
+performance on both metrics. Bold marks the lowest value per model,
+dataset, and metric, including ties at the reported precision.
 
-Task-level choice distributions and attribute-level slopes illuminate
-why choice training works and what error remains
-(Figure~\ref{fig-choice-distributions}; Web Appendix C). On high-entropy
-tasks where human respondents are split, off-the-shelf \texttt{KEV-9B}
-pins 0.99 onto drone delivery in \texttt{Drones} (versus 0.50 human) and
-0.85 onto the high-sodium product in the unseen three-option
-\texttt{Food\ labels} task (versus 0.04 human), whereas pooled choice
-training recovers interior distributions closely tracking human shares
-(0.47 and 0.53 in \texttt{Drones}; 0.47, 0.23, and 0.31 in
-\texttt{Food\ labels}). Crucially, choice training does not merely
-flatten probabilities toward uniform guessing. On low-entropy tasks
-where respondents largely agree, choice training remains sharp (0.98 on
-the dominant ground-delivery option in \texttt{Drones} and 0.74 on the
-healthier tortillas in \texttt{Food\ labels}, closely matching 0.99 and
-0.78 human shares), whereas off-the-shelf \texttt{KEV-9B} either
-collapses onto the strictly dominated drone (0.92) or overshoots (0.96,
-placing 0.00 on \texttt{Same}). Because choice training both adjusts
-dispersion selectively and reverses misranked modes on an unseen domain
-and response format, its gains reflect more than uniform logit softening
-and cannot be attributed to price sensitivity alone, as large reductions
-appear on studies with no price attribute (\texttt{Food\ labels},
-\texttt{Vending\ choice}, and \texttt{Vaccine\ attributes}) and on the
-non-price job attributes of \texttt{AI\ \&\ offshoring}. At the
-attribute level, choice training pulls inflated off-the-shelf
-part-worths back toward human magnitudes while improving relative
-attribute orderings, yet localized bias and residual probability error
-persist even at the 9B scale (e.g., 0.23 versus 0.04 on
-\texttt{Product\ B} in \texttt{Food\ labels};
-\quartoappfigref{appfig-consumer-rights-computers-slopes} through
-\quartoappfigref{appfig-vending-choice-slopes}). This residual gap
-directly motivates Experiment 2, which tests whether combining a
-choice-trained model with a small target-study human pilot closes the
-remaining error more efficiently than either the pilot alone or an
-off-the-shelf model.
+Pretraining contamination is unlikely to explain these gains. KEV's
+documented training corpus contains text-classification, policy,
+document, and software-engineering tasks rather than human choice
+microdata (Palmer 2026). Moreover, off-the-shelf KEV incurs large errors
+across both older and newer held-out test datasets
+(Table~\ref{tbl-results-mse}), whereas choice training lowers error
+across both groups alike, which rules out memorization as an alternative
+explanation.
+
+To illustrate how choice training changes model predictions,
+Figure~\ref{fig-choice-distributions} compares human choice shares with
+off-the-shelf and choice-trained \texttt{KEV-9B} on high- and
+low-entropy tasks from \texttt{Drones} (training) and
+\texttt{Food\ labels} (test). On high-entropy tasks where respondents
+are split, choice training replaces extreme off-the-shelf probabilities
+with interior distributions. On low-entropy tasks where respondents
+largely agree, it still concentrates probability on the consensus
+option. More broadly, these improvements extend to held-out test
+datasets without attributes seen during training (\texttt{Food\ labels},
+\texttt{Vending\ choice}, and \texttt{Vaccine\ attributes}) and bring
+model-implied part-worths closer to full-sample human part-worths in
+both magnitude and ordering (Table~\ref{tbl-results-mse};
+Web Appendix C).
 
 \begin{figure}
 
@@ -1209,139 +1175,141 @@ alongside predicted choice probabilities from off-the-shelf and pooled
 (\texttt{Drones\ +\ Electricity}) choice-trained \texttt{KEV-9B} across
 a training dataset (\texttt{Drones}) and a held-out test dataset
 (\texttt{Food\ labels}). Top panels show high-entropy tasks where
-respondents split across options; bottom panels show low-entropy tasks
+respondents split across options. Bottom panels show low-entropy tasks
 where respondents largely agree. In \texttt{Drones}, the high-entropy
-task trades off a \$0, 45-minute ground vehicle against a \$0, 20-minute
+task includes a \$0, 45-minute ground vehicle against a \$0, 20-minute
 no-privacy drone (\(n = 84\), normalized entropy = 1.00), whereas the
-low-entropy task pits a \$3, 45-minute ground vehicle against a strictly
+low-entropy task includes a \$3, 45-minute ground vehicle against a
 worse \$5, 45-minute no-privacy drone (\(n = 81\), normalized entropy =
 0.10). In \texttt{Food\ labels}, respondents judge which product is
-healthier (or \texttt{Same}): the high-entropy task compares Healthy
+healthier (or \texttt{Same}). The high-entropy task compares Healthy
 Request soup (no label) against Beef Stew (\texttt{High\ In:\ Sodium},
-\(n = 945\), normalized entropy = 0.74), whereas the low-entropy task
-compares all-green corn tortillas against yellow-fat, red-sodium flour
-tortillas (\(n = 935\), normalized entropy = 0.55).
+\(n = 945\), normalized entropy = 0.74). The low-entropy task compares
+all-green corn tortillas against yellow-fat, red-sodium flour tortillas
+(\(n = 935\), normalized entropy = 0.55).
 
 \end{figure}%
 
-\section{Experiment 2}\label{sec-exp2}
+\section{Post-inference calibration with a human
+pilot}\label{sec-calibration}
 
-\subsection{Setup}\label{setup}
+We evaluate post-inference calibration
+(Section~\ref{sec-method-calibration}) on the six held-out test datasets
+using the models from Section~\ref{sec-setup}. We compare three
+estimators: the human pilot alone, the choice-trained model combined
+with the pilot (Equation~\ref{eq-eb-shrinkage}), and, as a baseline, the
+off-the-shelf model combined with the pilot. Each model alone
+(\(n = 0\)) serves as a reference. At each model scale, the
+choice-trained model is the pooled \texttt{Drones\ +\ Electricity}
+checkpoint, and the off-the-shelf model is the corresponding checkpoint
+prior to choice training. For each dataset, pilot sizes start at the
+smallest \(n\) (with at least two respondents per stratum) for which the
+pilot OLS fit. Every jackknife replicate in
+Equation~\ref{eq-eb-jackknife} are full rank in all draws. We draw 200
+pilots per pilot size and reuse the same draws across all estimators and
+model scales, so comparisons between estimators are paired.
 
-Experiment 2 uses the six held-out test datasets of Experiment 1. We
-compare three estimators: the human pilot alone, the choice-trained
-model combined with the pilot (Equation~\ref{eq-eb-shrinkage}), and, as
-a baseline, the off-the-shelf model combined with the pilot. Each model
-alone (\(n = 0\)) serves as a reference. At each model scale, the
-choice-trained model is the \texttt{Drones\ +\ Electricity} checkpoint
-from Experiment 1, and the off-the-shelf model is the corresponding
-checkpoint prior to choice training. For each dataset, pilot sizes start
-at the smallest \(n\) (with at least two respondents per stratum) for
-which the pilot OLS fit and every jackknife replicate in
-Equation~\ref{eq-eb-jackknife} are full rank in all draws, and increase
-up to 200 to 400 respondents. We draw 200 pilots per pilot size and
-reuse the same draws across all estimators and model scales, so
-comparisons between estimators are paired.
-
-\subsection{Results}\label{sec-exp2-results}
+\subsection{Results}\label{sec-calibration-results}
 
 Across every held-out test dataset, model scale, and pilot size,
 combining the choice-trained model with a human pilot lowers part-worth
 estimation error below both the human pilot alone and the off-the-shelf
 model combined with the same pilot (Figure~\ref{fig-exp2-pilot-eb}). The
-shaded band between the gray and navy curves directly demonstrates that
-pre-inference choice training and post-inference adjustment act as
-complements. When an off-the-shelf model carries severe prior bias, as
-on \texttt{Vaccine\ attributes}, \texttt{Food\ labels}, and
-\texttt{Vending\ choice}, empirical Bayes shrinkage protects against
-that bias by placing almost all weight on the noisy pilot, leaving the
-off-the-shelf combination nearly indistinguishable from the human pilot
-alone. Because choice training removes most of that bias before
-inference, empirical Bayes can safely borrow substantially more strength
-from the synthetic estimates. Moreover, unlike relying on a synthetic
-model alone, which stalls at a fixed horizontal bias floor, the
-empirical Bayes combination continues to improve as pilot size grows and
-eventually outperforms both the model alone and the pilot alone. Scaling
-model parameters from \texttt{KEV-0.8B} to \texttt{KEV-9B} further
-widens this advantage: larger choice-trained models steadily push the
-combined error curve downward, whereas larger off-the-shelf models leave
-the combined curve stagnant or push it back toward the human pilot
-alone.
+results show that choice training and post-inference calibration act as
+complements. When a model carries severe bias (see off-the-shelf on
+\texttt{Vaccine\ attributes}, \texttt{Food\ labels}, and
+\texttt{Vending\ choice}), empirical Bayes shrinkage places most of the
+weight on the noisy pilot. Because choice training eliminates most of
+this bias before inference, empirical Bayes places more weight on
+model-implied part-worths. Moreover, unlike relying on a decision model
+alone, whose error remains at a fixed horizontal floor, the empirical
+Bayes combination continues to improve as pilot size grows and
+eventually outperforms both the model alone and the pilot alone.
+Increasing model scale consistently lowers the combined estimator's
+\(\mathrm{MSE}_\beta\) for choice-trained models, whereas for
+off-the-shelf models it yields little improvement or raises error back
+toward the human pilot alone.
 
 \begin{figure}
 
 \centering{
 
-\includegraphics[width=1\linewidth,height=\textheight,keepaspectratio]{manuscript-training-assets/fig-exp2-pilot-eb.png}
+\includegraphics[width=0.9\linewidth,height=\textheight,keepaspectratio]{manuscript-training-assets/fig-exp2-pilot-eb.png}
 
 }
 
-\caption{\label{fig-exp2-pilot-eb}Part-worth error of a human pilot
-alone and combined with a decision model, by pilot size}
+\caption{\label{fig-exp2-pilot-eb}Part-worth error under post-inference
+calibration across held-out test datasets, model scales, and pilot
+sizes}
 
 \end{figure}%
 
 Translating these error reductions into effective human sample size
-highlights the practical payoff for researchers
-(\quartoapptblref{apptbl-exp2-pilot-eb}). At a common small pilot of 36
-human respondents (50 on \texttt{Vending\ choice}), combining the pilot
-with a choice-trained model matches the estimation error of 66 to 601
-human respondents alone, compared with 41 to 264 when pairing the same
-pilot with an off-the-shelf model. The contrast is sharpest at the
-\texttt{KEV-9B} scale on multi-option and rating studies where
-off-the-shelf models fail most severely. On \texttt{Vending\ choice}, a
-50-respondent pilot paired with off-the-shelf \texttt{KEV-9B} delivers
-only 52 effective human respondents, whereas pairing the same pilot with
-choice-trained \texttt{KEV-9B} reaches 323 effective respondents.
-Similarly, a 36-respondent pilot rises from 44 to 187 effective
-respondents on \texttt{Food\ labels}, from 42 to 148 on
-\texttt{Vaccine\ attributes}, and from 175 to 601 on
-\texttt{AI\ \&\ offshoring}. Post-inference adjustment alone therefore
-cannot rescue a heavily biased off-the-shelf model, whereas pairing
-pre-inference choice training with a small human pilot converts
-synthetic respondents into large, consistent savings in human data
-collection.
+highlights the practical benefits for behavioral researchers
+(\quartoapptblref{apptbl-exp2-pilot-eb}). At a small pilot of 36 to 50
+human respondents, combining the pilot with a choice-trained model
+matches the estimation error of 66 to 601 human respondents alone
+(median 3.5 times the pilot size), compared with 41 to 264 (median 1.4
+times) when pairing the same pilot with an off-the-shelf model. For the
+9B model, this gap widens further, with choice-trained models delivering
+88 to 601 effective human respondents (median 4.7 times the pilot size)
+versus 42 to 175 (median 1.7 times) for off-the-shelf models.
+Post-inference calibration alone therefore cannot rescue a heavily
+biased off-the-shelf model, whereas pairing choice training with a small
+human pilot provides large, consistent savings in human data collection
+across every dataset and scale.
 
 \section{Conclusion}\label{sec-conclusion}
 
-Off-the-shelf foundation models struggle to recover human treatment
-effects in unseen choice studies, and scaling model parameters alone
-does not resolve this bias. Pre-inference choice training on historical
-choice microdata changes that calculus: compact decision models transfer
-broadly across domains and response formats without target-study data,
-and they substantially amplify the efficiency of post-inference
-shrinkage when paired with a small human pilot. More broadly, our
-findings suggest that synthetic-respondent methodology should pair
-pre-inference choice training with post-inference adjustment as
-complementary stages of a single workflow rather than treating them as
-competing alternatives.
+This study shows that off-the-shelf foundation models do not reliably
+recover human treatment effects in unseen choice studies, and increasing
+parameter scale alone does not resolve this bias. Choice training on
+historical human choice microdata addresses this limitation. Across
+held-out test datasets, compact choice-trained decision models
+generalize across domains and response formats without target-study
+data. Moreover, they substantially improve estimation efficiency when
+paired with a small human pilot under post-inference calibration. Taken
+together, these findings indicate that pre-inference choice training and
+post-inference calibration can be paired as complementary stages of a
+unified workflow.
 
-For marketing practitioners and research organizations, this workflow
-offers a direct managerial payoff. Firms routinely accumulate archives
-of past conjoint surveys, pricing tests, and discrete-choice
-experiments. By choice-training a compact open-weight decision model
-once on pooled archival studies, managers gain a low-bias simulator for
-exploratory pre-testing and experimental design before any new fieldwork
-begins, without the Monte Carlo sampling overhead of generative LLMs.
-When launching a new product, pricing, or messaging study, pairing that
-choice-trained model with a small human pilot reduces recruitment costs
-and shortens research cycles far more effectively than deploying a
-larger off-the-shelf model or relying on post-inference adjustment
-alone.
+This workflow has direct implications for marketing practitioners and
+researchers. Firms routinely accumulate archives of historical conjoint
+surveys, pricing studies, and discrete-choice experiments. Training
+compact open-weight decision models on pooled archival studies provides
+a reusable, lower-bias choice model for exploratory pre-testing and
+experimental design prior to fieldwork. When a new product, pricing, or
+messaging study is fielded, combining this choice-trained model with a
+small human pilot can reduce data-collection costs more effectively than
+deploying a larger off-the-shelf model or applying post-inference
+calibration alone.
 
-Several limitations point to productive directions for future research.
-First, because decision models yield exact, differentiable expected OLS
-slopes (Equation~\ref{eq-pop-ols}), future work can combine
-respondent-level cross-entropy with direct treatment-effect objectives
-to narrow the attribute-level errors that persist even after choice
-training. Second, matched-volume ablations are needed to separate
-training-dataset diversity from sample size, alongside head-to-head
-comparisons against choice-trained generative LLMs and extensions to
-ordinal scales, richer respondent covariates, and non-US populations.
-Finally, integrating choice-trained decision models with richer
-post-inference debiasing frameworks (Leng et al. 2026, Wang et al. 2026)
-and extending beyond linear part-worths to heterogeneous
-individual-level preference models remain promising next steps.
+To facilitate adoption, and independent of the unseen-study evaluation
+above, we also release open-weight \texttt{CHOICE-0.8B},
+\texttt{CHOICE-4B}, and \texttt{CHOICE-9B} decision models,
+choice-trained on all eight non-validation datasets while holding out
+\texttt{Flights} and \texttt{EV\ adoption} for checkpoint selection
+(Web Appendix E). These \texttt{CHOICE} models provide researchers and
+practitioners with ready-to-use, broadly trained models for exploratory
+pre-testing and post-inference calibration on new studies without the
+need to perform choice training themselves.
+
+Several limitations of this study suggest directions for future
+research. First, because decision models produce differentiable
+model-implied OLS slopes (Equation~\ref{eq-pop-ols}), future work can
+combine respondent-level cross-entropy with treatment-effect objectives
+to further reduce residual attribute-level error. Second, matched-volume
+training experiments can help isolate the effect of training-dataset
+diversity from sample size. Third, systematic benchmarks of
+choice-trained generative LLMs would clarify the relative contribution
+of architecture versus choice training. Fourth, expanding choice
+training beyond binary US datasets to multi-option, ordinal, and
+cross-national studies with richer respondent covariates would test the
+boundaries of unseen-study transfer. Finally, combining choice-trained
+decision models with broader post-inference calibration methods (Leng et
+al. 2026, Wang et al. 2026) and extending evaluation from linear
+part-worths to nonlinear or individual-level preference models warrant
+further investigation.
 
 \section*{Declarations}\label{declarations}
 \addcontentsline{toc}{section}{Declarations}
@@ -1359,16 +1327,13 @@ this manuscript. The authors have no funding to report.
 availability}\label{data-and-code-availability}
 \addcontentsline{toc}{subsection}{Data and code availability}
 
-All underlying choice and survey microdata are publicly archived by
-their original authors under the repository DOIs listed in our source
-manifest. To respect original dataset licenses and respondent privacy,
-no third-party microdata or derived Parquet tables are redistributed.
-Instead, we release the MIT-licensed choice-data standardization
-pipeline (source manifest with SHA-256 checksums, declarative covariate
-harmonization specification, verbatim stimulus reconstructors, curated
-question audit files, and automated build and schema verification CLI)
-so researchers can reproduce every standardized dataset locally on CPU
-from the upstream public archives.
+We release the choice-data standardization pipeline so researchers can
+reproduce the standardized dataset from the upstream public archives. We
+also release the open-weight model checkpoints publicly, including both
+the experimental checkpoints used for replication of all main-paper
+results and the eight-dataset release checkpoints (\texttt{CHOICE-0.8B},
+\texttt{CHOICE-4B}, and \texttt{CHOICE-9B}; Web Appendix E) for
+practitioners and empirical researchers.
 
 \section*{References}\label{references}
 \addcontentsline{toc}{section}{References}
@@ -1430,10 +1395,6 @@ amenities. \emph{Journal of Cleaner Production} 577:149406.
 Goli A, Singh A (2024) Frontiers: Can large language models capture
 human preferences? \emph{Marketing Science} 43(4):709--722.
 
-\bibitem[\citeproctext]{ref-green1978conjoint}
-Green PE, Srinivasan V (1978) Conjoint analysis in consumer research:
-Issues and outlook. \emph{Journal of consumer research} 5(2):103--123.
-
 \bibitem[\citeproctext]{ref-grummon2023effects}
 Grummon AH, Gibson LA, Musicus AA, Stephens-Shields AJ, Hua SV, Roberto
 CA (2023) Effects of 4 interpretive front-of-package labeling systems on
@@ -1488,10 +1449,6 @@ incentives, and misinformation. \emph{npj Vaccines} 6(1):73.
 Kreps S, Prasad S, Brownstein JS, Hswen Y, Garibaldi BT, Zhang B, Kriner
 DL (2020) Factors associated with {US} adults' likelihood of accepting
 COVID-19 vaccination. \emph{JAMA Network Open} 3(10):e2025594.
-
-\bibitem[\citeproctext]{ref-leeper2020measuring}
-Leeper TJ, Hobolt SB, Tilley J (2020) Measuring subgroup preferences in
-conjoint experiments. \emph{Political Analysis} 28(2):207--221.
 
 \bibitem[\citeproctext]{ref-leng2026reducing}
 Leng Y, Sang Y, Agarwal A (2026) Reducing disparity between {LLM}s and
@@ -1567,20 +1524,39 @@ readout}\label{app-architecture}
 \addcontentsline{toc}{subsection}{Web Appendix A: Token serialization
 and pointer-head readout}
 
-\textbf{Serialization.} Each task context \(c_t\) appears as a branch
-that begins with a question marker and the task instructions, places
-each of the \(K_t\) options between an option-start and an option-end
-marker, and ends with a decision marker
-(\quartoappfigref{appfig-input-vaccines}). The five markers reuse
-reserved tokens from the backbone vocabulary, so the serialization
-introduces no new embeddings. Because every task branch attends to the
-same shared state block, several tasks for one respondent can be scored
-against a single encoded state.
+\textbf{Serialization.} Each task context \(c_t\) is serialized into a
+structured token sequence delimited by five special markers,
+\texttt{\textless{}state\textgreater{}},
+\texttt{\textless{}q\textgreater{}},
+\texttt{\textless{}opt\textgreater{}},
+\texttt{\textless{}/opt\textgreater{}}, and
+\texttt{\textless{}decide\textgreater{}}
+(\quartoappfigref{appfig-input-vaccines}). Because these markers reuse
+reserved tokens from the pretrained backbone vocabulary, serialization
+introduces no new token embeddings. The sequence opens with the state
+marker \texttt{\textless{}state\textgreater{}}, which holds optional
+context or respondent covariates and remains empty in our experiments.
+Each task then begins with the question marker
+\texttt{\textless{}q\textgreater{}} followed by the verbatim task
+instructions, encloses each of the \(K_t\) options between the
+option-start marker \texttt{\textless{}opt\textgreater{}} and the
+option-end marker \texttt{\textless{}/opt\textgreater{}}, and terminates
+with the decision marker \texttt{\textless{}decide\textgreater{}}. Tasks
+sharing an identical state prefix attend to a single encoded state
+representation, allowing multiple tasks to be scored jointly without
+re-encoding the prefix.
 
-\textbf{Query-key readout.} Let \(\mathbf{h}_t^{\mathrm{dec}}\) be the
-final-layer hidden state at the decision marker of task \(t\), and
-\(\mathbf{h}_{t,k}\) the hidden state at the option-end marker of option
-\(k\). The pointer head projects both into a \(d_p\)-dimensional space,
+\textbf{Query-key readout.} Let
+\(\mathbf{h}_t^{\mathrm{dec}} \in \mathbb{R}^d\) denote the final-layer
+hidden state at the decision marker
+\texttt{\textless{}decide\textgreater{}} of task \(t\), and let
+\(\mathbf{h}_{t,k} \in \mathbb{R}^d\) denote the final-layer hidden
+state at the option-end marker \texttt{\textless{}/opt\textgreater{}} of
+option \(k \in \{1, \dots, K_t\}\), where \(d\) is the backbone hidden
+dimension. The pointer head maps these representations through learned
+affine query and key projections into a \(d_p\)-dimensional space
+(\(d_p = 256\)) and computes each option score via a scaled inner
+product:
 
 \begin{equation}\protect\phantomsection\label{eq-pointer-readout}{
 \mathbf{a}_t = \mathbf{W}_Q \mathbf{h}_t^{\mathrm{dec}} + \mathbf{c}_Q, \qquad
@@ -1588,10 +1564,15 @@ final-layer hidden state at the decision marker of task \(t\), and
 z_{t,k}(\theta) = \frac{\mathbf{b}_{t,k}^{\top} \mathbf{a}_t}{\sqrt{d_p}},
 }\end{equation}
 
-with \(d_p = 256\), and Equation~\ref{eq-model-pmf} turns the scores
-into choice probabilities. Because the same projections score each
-option-end marker separately and Equation~\ref{eq-model-pmf} normalizes
-over the listed options, the head handles any number of options \(K_t\).
+where \(\mathbf{W}_Q, \mathbf{W}_K \in \mathbb{R}^{d_p \times d}\) and
+\(\mathbf{c}_Q, \mathbf{c}_K \in \mathbb{R}^{d_p}\) are trainable
+pointer-head parameters included in \(\theta\). Applying the softmax
+transformation in Equation~\ref{eq-model-pmf} yields the conditional
+choice probabilities over \(\{1, \dots, K_t\}\). Because the same key
+projection scores every option-end marker independently and
+Equation~\ref{eq-model-pmf} normalizes over the presented alternatives,
+the readout accommodates choice sets of arbitrary size \(K_t\) without
+architectural modification.
 
 \begin{appfig}
 
@@ -1641,12 +1622,10 @@ Value
 Base decision models & KEV-0.8B (\texttt{bf75a6a}), KEV-4B
 (\texttt{6cfce5c}), KEV-9B (\texttt{db029f0}) \\
 Weights precision & bfloat16 \\
-Decision-head dimension & 256 \\
+Pointer-head dimension \(d_p\) & 256 \\
 LoRA rank \(r\) & 128 \\
 LoRA scaling \(\alpha_{\mathrm{LoRA}}\) & 128 (scale
 \(\alpha_{\mathrm{LoRA}} / r = 1\)) \\
-LoRA initialization & Shipped KEV rank-16 adapter copied into first 16
-directions; remaining 112 zero-initialized \\
 LoRA dropout & 0.05 \\
 LoRA target modules & All attention, MLP, and Gated DeltaNet linear
 projections \\
@@ -1658,8 +1637,7 @@ Learning-rate schedule & OneCycle: 10\% warmup, cosine annealing, start
 Weight decay & 0.01 \\
 Gradient-norm clipping & 1.0 \\
 Epochs & 3 \\
-Mini-batch size \(\lvert S \rvert\) & 40 tasks from a single training
-dataset \\
+Mini-batch size & Up to 40 tasks from a single training task variant \\
 Random seed & 42 \\
 Validation cadence & Every 128 steps (plus step 0 and final step) on
 \texttt{Flights} and \texttt{EV\ adoption} \\
@@ -1674,10 +1652,11 @@ Selected step, Drones + Electricity & 512 / 3,584 / 3,584 \\
 \end{longtable}
 }
 
-\emph{Note.} Settings are identical across the three model scales and
-three choice-training regimes. Revision hashes uniquely identify the
-base checkpoints of Palmer (2026). Steps count single-dataset
-mini-batches of 40 tasks. Selected steps report the checkpoint with the
+\emph{Note.} Settings are identical across model scales and training
+regimes. Revision hashes uniquely identify the base checkpoints of
+Palmer (2026). Steps count mini-batches of up to 40 tasks drawn from a
+single training task variant, with smaller remainder mini-batches at the
+end of each variant. Selected steps report the checkpoint with the
 lowest equal-weight average validation chance-normalized cross-entropy
 (\(\mathrm{nCE}\)) across \texttt{Flights} and \texttt{EV\ adoption} for
 \texttt{KEV-0.8B}, \texttt{KEV-4B}, and \texttt{KEV-9B}, respectively.
@@ -1808,15 +1787,10 @@ composite validation metrics over choice training}
 \emph{Note.} Training CE is a 0.1-epoch moving average of the
 per-mini-batch cross-entropy loss. Validation \(\mathrm{nCE}\) and
 validation \(\mathrm{MSE}_\beta\) report equal-weight averages across
-\texttt{Flights} and \texttt{EV\ adoption}, evaluated every 128 steps
-(plus step 0 and the final step). Epoch 0 evaluates the rank-128
-initialized training checkpoint (\(\alpha_{\mathrm{LoRA}} / r = 1\);
-\quartoapptblref{apptbl-hyperparameters}), which differs from the
-unmodified shipped rank-16 checkpoint
-(\(\alpha_{\mathrm{LoRA}} / r = 2\)) reported as Off-the-shelf in
-Table~\ref{tbl-results-mse}. The dashed line marks the uniform-guessing
-baseline (\(\mathrm{nCE} = 1\)). Dots mark the checkpoint with the
-lowest composite validation \(\mathrm{nCE}\), which is used for all test
+\texttt{Flights} and \texttt{EV\ adoption}, evaluated every 128 steps.
+The dashed line marks the uniform-guessing baseline
+(\(\mathrm{nCE} = 1\)). Dots mark the checkpoint with the lowest
+composite validation \(\mathrm{nCE}\), which is used for all test
 evaluations (\quartoapptblref{apptbl-checkpoint-selection}).
 
 }
@@ -1839,15 +1813,10 @@ dataset over choice training}
 
 \emph{Note.} Curves disaggregate the composite validation trajectories
 in \quartoappfigref{appfig-training-curves} into \texttt{Flights} and
-\texttt{EV\ adoption} separately, evaluated every 128 steps (plus step 0
-and the final step). As in \quartoappfigref{appfig-training-curves},
-epoch 0 evaluates the rank-128 initialized training checkpoint
-(\(\alpha_{\mathrm{LoRA}} / r = 1\)) rather than the unmodified shipped
-rank-16 checkpoint reported as Off-the-shelf in
-Table~\ref{tbl-results-mse}. The dashed line marks the uniform-guessing
-baseline (\(\mathrm{nCE} = 1\)). Dots mark the checkpoint selected by
-lowest composite validation \(\mathrm{nCE}\)
-(\quartoapptblref{apptbl-checkpoint-selection}).
+\texttt{EV\ adoption} separately, evaluated every 128 steps. The dashed
+line marks the uniform-guessing baseline (\(\mathrm{nCE} = 1\)). Dots
+mark the checkpoint selected by lowest composite validation
+\(\mathrm{nCE}\) (\quartoapptblref{apptbl-checkpoint-selection}).
 
 }
 
@@ -1855,20 +1824,17 @@ lowest composite validation \(\mathrm{nCE}\)
 
 \newpage{}
 
-\subsection*{Web Appendix C: Experiment 1 attribute-level OLS part-worth
+\subsection*{Web Appendix C: Attribute-level OLS part-worth
 estimates}\label{app-ols-partworths}
-\addcontentsline{toc}{subsection}{Web Appendix C: Experiment 1
-attribute-level OLS part-worth estimates}
+\addcontentsline{toc}{subsection}{Web Appendix C: Attribute-level OLS
+part-worth estimates}
 
 This appendix reports complete attribute-level y-standardized OLS
 part-worth estimates (Equation~\ref{eq-std-partworth}) for both
-validation datasets and all six held-out test datasets listed in
-Table~\ref{tbl-datasets}. For each dataset, figures and companion tables
-compare the full-sample human benchmark against off-the-shelf and pooled
-(\texttt{Drones\ +\ Electricity}) choice-trained decision models across
-\texttt{KEV-0.8B}, \texttt{KEV-4B}, and \texttt{KEV-9B}, with summary
-y-standardized part-worth error (\(\mathrm{MSE}_\beta\),
-Equation~\ref{eq-eval-mse}) matching Table~\ref{tbl-results-mse}.
+validation and held-out test datasets in Table~\ref{tbl-datasets}. For
+each dataset, figures and companion tables compare the full-sample human
+part-worths against off-the-shelf and pooled
+(\texttt{Drones\ +\ Electricity}) choice-trained decision models.
 
 \subsubsection*{Validation datasets}\label{validation-datasets}
 \addcontentsline{toc}{subsubsection}{Validation datasets}
@@ -1889,11 +1855,11 @@ by attribute for off-the-shelf and pooled choice-trained models}
 
 \floatnote{
 
-\emph{Note.} Bars show y-standardized OLS part-worths (\(\tilde{u}\),
-Equation~\ref{eq-std-partworth}) on the validation dataset
-\texttt{Flights} (Goldfarb et al. 2026) across all three model scales,
-with vertical ticks marking the full-sample human benchmark. Underlying
-values appear in \quartoapptblref{apptbl-flights-slopes}.
+\emph{Note.} Bars show y-standardized OLS part-worths
+(\(\tilde{\beta}\), Equation~\ref{eq-std-partworth}) on the validation
+dataset \texttt{Flights} (Goldfarb et al. 2026) across all three model
+scales, with vertical ticks marking the full-sample human part-worths.
+Underlying values appear in \quartoapptblref{apptbl-flights-slopes}.
 
 }
 
@@ -2014,8 +1980,8 @@ Price: \$300 & -0.098 & -0.014 & -0.085 & -0.036 & -0.100 & -0.020 &
 -0.099 \\
 Price: \$325 & -0.316 & -0.031 & -0.288 & -0.135 & -0.331 & -0.084 &
 -0.318 \\
-\textbf{\(\mathrm{MSE}_\beta\)} & 0.0000 & 0.0207 & \textbf{0.0072} &
-0.0078 & \textbf{0.0025} & 0.0085 & \textbf{0.0018} \\
+\textbf{\(\mathrm{MSE}_\beta\)} & & 0.0207 & \textbf{0.0072} & 0.0078 &
+\textbf{0.0025} & 0.0085 & \textbf{0.0018} \\
 \end{longtable}
 }
 
@@ -2045,11 +2011,12 @@ choice-trained models}
 
 \floatnote{
 
-\emph{Note.} Bars show y-standardized OLS part-worths (\(\tilde{u}\),
-Equation~\ref{eq-std-partworth}) for the car segment (29 attribute
-levels) of the validation dataset \texttt{EV\ adoption} (Forsythe et al.
-2023), with vertical ticks marking the full-sample human benchmark.
-Underlying values appear in \quartoapptblref{apptbl-ev-adoption-slopes}.
+\emph{Note.} Bars show y-standardized OLS part-worths
+(\(\tilde{\beta}\), Equation~\ref{eq-std-partworth}) for the car segment
+(29 attribute levels) of the validation dataset \texttt{EV\ adoption}
+(Forsythe et al. 2023), with vertical ticks marking the full-sample
+human part-worths. Underlying values appear in
+\quartoapptblref{apptbl-ev-adoption-slopes}.
 
 }
 
@@ -2069,11 +2036,12 @@ choice-trained models}
 
 \floatnote{
 
-\emph{Note.} Bars show y-standardized OLS part-worths (\(\tilde{u}\),
-Equation~\ref{eq-std-partworth}) for the SUV segment (29 attribute
-levels) of the validation dataset \texttt{EV\ adoption} (Forsythe et al.
-2023), with vertical ticks marking the full-sample human benchmark.
-Underlying values appear in \quartoapptblref{apptbl-ev-adoption-slopes}.
+\emph{Note.} Bars show y-standardized OLS part-worths
+(\(\tilde{\beta}\), Equation~\ref{eq-std-partworth}) for the SUV segment
+(29 attribute levels) of the validation dataset \texttt{EV\ adoption}
+(Forsythe et al. 2023), with vertical ticks marking the full-sample
+human part-worths. Underlying values appear in
+\quartoapptblref{apptbl-ev-adoption-slopes}.
 
 }
 
@@ -2282,8 +2250,8 @@ Acceleration: 9 seconds & 0.000 & -0.026 & -0.021 & -0.015 & -0.018 &
 -0.006 & -0.017 \\
 Acceleration: 10 seconds & -0.061 & -0.038 & -0.067 & -0.166 & -0.075 &
 -0.062 & -0.078 \\
-\textbf{\(\mathrm{MSE}_\beta\)} & 0.0000 & 0.0300 & \textbf{0.0153} &
-0.0353 & \textbf{0.0099} & 0.0385 & \textbf{0.0086} \\
+\textbf{\(\mathrm{MSE}_\beta\)} & & 0.0300 & \textbf{0.0153} & 0.0353 &
+\textbf{0.0099} & 0.0385 & \textbf{0.0086} \\
 \end{longtable}
 }
 
@@ -2319,12 +2287,12 @@ and pooled choice-trained models}
 
 \floatnote{
 
-\emph{Note.} Bars show y-standardized OLS part-worths (\(\tilde{u}\),
-Equation~\ref{eq-std-partworth}) for the laptop conjoint (28 attribute
-levels) in the held-out test dataset \texttt{Consumer\ rights}
-(Kantorowicz-Reznichenko et al. 2026), with vertical ticks marking the
-full-sample human benchmark. Underlying values appear in
-\quartoapptblref{apptbl-consumer-rights-slopes}.
+\emph{Note.} Bars show y-standardized OLS part-worths
+(\(\tilde{\beta}\), Equation~\ref{eq-std-partworth}) for the laptop
+conjoint (28 attribute levels) in the held-out test dataset
+\texttt{Consumer\ rights} (Kantorowicz-Reznichenko et al. 2026), with
+vertical ticks marking the full-sample human part-worths. Underlying
+values appear in \quartoapptblref{apptbl-consumer-rights-slopes}.
 
 }
 
@@ -2344,11 +2312,12 @@ pooled choice-trained models}
 
 \floatnote{
 
-\emph{Note.} Bars show y-standardized OLS part-worths (\(\tilde{u}\),
-Equation~\ref{eq-std-partworth}) for the washing-machine conjoint (28
-attribute levels) in the held-out test dataset \texttt{Consumer\ rights}
-(Kantorowicz-Reznichenko et al. 2026), with vertical ticks marking the
-full-sample human benchmark. Underlying values appear in
+\emph{Note.} Bars show y-standardized OLS part-worths
+(\(\tilde{\beta}\), Equation~\ref{eq-std-partworth}) for the
+washing-machine conjoint (28 attribute levels) in the held-out test
+dataset \texttt{Consumer\ rights} (Kantorowicz-Reznichenko et al. 2026),
+with vertical ticks marking the full-sample human part-worths.
+Underlying values appear in
 \quartoapptblref{apptbl-consumer-rights-slopes}.
 
 }
@@ -2548,8 +2517,8 @@ Conflict resolution: The seller & -0.020 & -0.120 & -0.026 & 0.011 &
 -0.009 & 0.023 & -0.074 \\
 Conflict resolution: The consumer & 0.020 & 0.120 & 0.026 & -0.011 &
 0.009 & -0.023 & 0.074 \\
-\textbf{\(\mathrm{MSE}_\beta\)} & 0.0000 & 0.0098 & \textbf{0.0049} &
-0.0032 & \textbf{0.0025} & 0.0037 & \textbf{0.0028} \\
+\textbf{\(\mathrm{MSE}_\beta\)} & & 0.0098 & \textbf{0.0049} & 0.0032 &
+\textbf{0.0025} & 0.0037 & \textbf{0.0028} \\
 \end{longtable}
 }
 
@@ -2583,12 +2552,13 @@ pooled choice-trained models}
 
 \floatnote{
 
-\emph{Note.} Bars show y-standardized OLS part-worths (\(\tilde{u}\),
-Equation~\ref{eq-std-partworth}) for the US AI and US offshoring arms
-(24 attribute levels) on the five-point support scale of the held-out
-test dataset \texttt{AI\ \&\ offshoring} (Magistro et al. 2026), with
-vertical ticks marking the full-sample human benchmark. Underlying
-values appear in \quartoapptblref{apptbl-ai-offshoring-slopes}.
+\emph{Note.} Bars show y-standardized OLS part-worths
+(\(\tilde{\beta}\), Equation~\ref{eq-std-partworth}) for the US AI and
+US offshoring arms (24 attribute levels) on the five-point support scale
+of the held-out test dataset \texttt{AI\ \&\ offshoring} (Magistro et
+al. 2026), with vertical ticks marking the full-sample human
+part-worths. Underlying values appear in
+\quartoapptblref{apptbl-ai-offshoring-slopes}.
 
 }
 
@@ -2608,12 +2578,12 @@ pooled choice-trained models}
 
 \floatnote{
 
-\emph{Note.} Bars show y-standardized OLS part-worths (\(\tilde{u}\),
-Equation~\ref{eq-std-partworth}) for the Canada AI and Canada offshoring
-arms (24 attribute levels) on the five-point support scale of the
-held-out test dataset \texttt{AI\ \&\ offshoring} (Magistro et al.
-2026), with vertical ticks marking the full-sample human benchmark.
-Underlying values appear in
+\emph{Note.} Bars show y-standardized OLS part-worths
+(\(\tilde{\beta}\), Equation~\ref{eq-std-partworth}) for the Canada AI
+and Canada offshoring arms (24 attribute levels) on the five-point
+support scale of the held-out test dataset \texttt{AI\ \&\ offshoring}
+(Magistro et al. 2026), with vertical ticks marking the full-sample
+human part-worths. Underlying values appear in
 \quartoapptblref{apptbl-ai-offshoring-slopes}.
 
 }
@@ -2799,8 +2769,8 @@ Data science jobs: 150 & -0.116 & -0.061 & -0.065 & -0.322 & -0.038 &
 -0.127 & -0.074 \\
 Data science jobs: 250 & 0.090 & 0.077 & 0.062 & 0.308 & 0.033 & 0.093 &
 0.064 \\
-\textbf{\(\mathrm{MSE}_\beta\)} & 0.0000 & 0.0077 & \textbf{0.0068} &
-0.0232 & \textbf{0.0058} & 0.0123 & \textbf{0.0027} \\
+\textbf{\(\mathrm{MSE}_\beta\)} & & 0.0077 & \textbf{0.0068} & 0.0232 &
+\textbf{0.0058} & 0.0123 & \textbf{0.0027} \\
 \end{longtable}
 }
 
@@ -2833,11 +2803,12 @@ choice-trained models}
 
 \floatnote{
 
-\emph{Note.} Bars show y-standardized OLS part-worths (\(\tilde{u}\),
-Equation~\ref{eq-std-partworth}) across all 16 attribute levels on the
-held-out test dataset \texttt{Vaccine\ incentives} (Kreps et al. 2021),
-with vertical ticks marking the full-sample human benchmark. Underlying
-values appear in \quartoapptblref{apptbl-vaccine-incentives-slopes}.
+\emph{Note.} Bars show y-standardized OLS part-worths
+(\(\tilde{\beta}\), Equation~\ref{eq-std-partworth}) across all 16
+attribute levels on the held-out test dataset
+\texttt{Vaccine\ incentives} (Kreps et al. 2021), with vertical ticks
+marking the full-sample human part-worths. Underlying values appear in
+\quartoapptblref{apptbl-vaccine-incentives-slopes}.
 
 }
 
@@ -2958,8 +2929,8 @@ Cost/Incentive: \$10 incentive & 0.002 & -0.048 & 0.014 & -0.004 &
 -0.013 & -0.079 & -0.016 \\
 Cost/Incentive: \$100 incentive & 0.027 & -0.044 & 0.008 & -0.004 &
 -0.009 & -0.052 & -0.003 \\
-\textbf{\(\mathrm{MSE}_\beta\)} & 0.0000 & 0.0132 & \textbf{0.0061} &
-0.0064 & \textbf{0.0051} & 0.0040 & \textbf{0.0024} \\
+\textbf{\(\mathrm{MSE}_\beta\)} & & 0.0132 & \textbf{0.0061} & 0.0064 &
+\textbf{0.0051} & 0.0040 & \textbf{0.0024} \\
 \end{longtable}
 }
 
@@ -2990,11 +2961,12 @@ choice-trained models}
 
 \floatnote{
 
-\emph{Note.} Bars show y-standardized OLS part-worths (\(\tilde{u}\),
-Equation~\ref{eq-std-partworth}) across all 18 attribute levels on the
-held-out test dataset \texttt{Vaccine\ attributes} (Kreps et al. 2020),
-with vertical ticks marking the full-sample human benchmark. Underlying
-values appear in \quartoapptblref{apptbl-vaccine-attributes-slopes}.
+\emph{Note.} Bars show y-standardized OLS part-worths
+(\(\tilde{\beta}\), Equation~\ref{eq-std-partworth}) across all 18
+attribute levels on the held-out test dataset
+\texttt{Vaccine\ attributes} (Kreps et al. 2020), with vertical ticks
+marking the full-sample human part-worths. Underlying values appear in
+\quartoapptblref{apptbl-vaccine-attributes-slopes}.
 
 }
 
@@ -3113,8 +3085,8 @@ Endorsed: Biden & -0.047 & -0.090 & 0.011 & -0.354 & 0.010 & -0.209 &
 0.000 \\
 Endorsed: CDC & 0.099 & 0.158 & 0.010 & 0.413 & 0.022 & 0.390 & 0.049 \\
 Endorsed: WHO & 0.032 & 0.224 & 0.019 & 0.506 & 0.030 & 0.357 & 0.054 \\
-\textbf{\(\mathrm{MSE}_\beta\)} & 0.0000 & 0.0101 & \textbf{0.0039} &
-0.0372 & \textbf{0.0026} & 0.0252 & \textbf{0.0011} \\
+\textbf{\(\mathrm{MSE}_\beta\)} & & 0.0101 & \textbf{0.0039} & 0.0372 &
+\textbf{0.0026} & 0.0252 & \textbf{0.0011} \\
 \end{longtable}
 }
 
@@ -3145,11 +3117,12 @@ choice-trained models}
 
 \floatnote{
 
-\emph{Note.} Bars show y-standardized OLS part-worths (\(\tilde{u}\),
-Equation~\ref{eq-std-partworth}) across all 6 labeling arms on the
-held-out test dataset \texttt{Food\ labels} (Grummon et al. 2025), with
-vertical ticks marking the full-sample human benchmark. Underlying
-values appear in \quartoapptblref{apptbl-food-labels-slopes}.
+\emph{Note.} Bars show y-standardized OLS part-worths
+(\(\tilde{\beta}\), Equation~\ref{eq-std-partworth}) across all 6
+labeling arms on the held-out test dataset \texttt{Food\ labels}
+(Grummon et al. 2025), with vertical ticks marking the full-sample human
+part-worths. Underlying values appear in
+\quartoapptblref{apptbl-food-labels-slopes}.
 
 }
 
@@ -3247,8 +3220,8 @@ Positive+NutritionInfo & 0.162 & 0.121 & 0.124 & 0.337 & 0.198 & 0.538 &
 Positive+HighIn & 0.027 & -0.272 & -0.132 & -0.036 & -0.169 & -0.298 &
 -0.077 \\
 Spectrum & 0.002 & 0.037 & 0.049 & -0.303 & 0.064 & 0.077 & 0.031 \\
-\textbf{\(\mathrm{MSE}_\beta\)} & 0.0000 & 0.0623 & \textbf{0.0091} &
-0.0439 & \textbf{0.0119} & 0.0907 & \textbf{0.0036} \\
+\textbf{\(\mathrm{MSE}_\beta\)} & & 0.0623 & \textbf{0.0091} & 0.0439 &
+\textbf{0.0119} & 0.0907 & \textbf{0.0036} \\
 \end{longtable}
 }
 
@@ -3278,12 +3251,12 @@ off-the-shelf and pooled choice-trained models}
 
 \floatnote{
 
-\emph{Note.} Bars show y-standardized OLS part-worths (\(\tilde{u}\),
-Equation~\ref{eq-std-partworth}) across the 9 beverage and 9 snack label
-levels (18 total) on the held-out test dataset \texttt{Vending\ choice}
-(Grummon et al. 2023), with vertical ticks marking the full-sample human
-benchmark. Underlying values appear in
-\quartoapptblref{apptbl-vending-choice-slopes}.
+\emph{Note.} Bars show y-standardized OLS part-worths
+(\(\tilde{\beta}\), Equation~\ref{eq-std-partworth}) across the 9
+beverage and 9 snack label levels (18 total) on the held-out test
+dataset \texttt{Vending\ choice} (Grummon et al. 2023), with vertical
+ticks marking the full-sample human part-worths. Underlying values
+appear in \quartoapptblref{apptbl-vending-choice-slopes}.
 
 }
 
@@ -3412,8 +3385,8 @@ Warning: 0 octagons & 0.065 & 0.013 & 0.008 & -0.071 & 0.014 & 0.014 &
 0.039 \\
 Warning: +1 octagon & -0.065 & -0.013 & -0.008 & 0.071 & -0.014 & -0.014
 & -0.039 \\
-\textbf{\(\mathrm{MSE}_\beta\)} & 0.0000 & 0.0254 & \textbf{0.0029} &
-0.0405 & \textbf{0.0019} & 0.0998 & \textbf{0.0008} \\
+\textbf{\(\mathrm{MSE}_\beta\)} & & 0.0254 & \textbf{0.0029} & 0.0405 &
+\textbf{0.0019} & 0.0998 & \textbf{0.0008} \\
 \end{longtable}
 }
 
@@ -3431,10 +3404,10 @@ value per model scale. Values correspond to
 
 \newpage{}
 
-\subsection*{Web Appendix D: Experiment 2 effective sample
-size}\label{app-exp2}
-\addcontentsline{toc}{subsection}{Web Appendix D: Experiment 2 effective
-sample size}
+\subsection*{Web Appendix D: Effective sample size under post-inference
+calibration}\label{app-exp2}
+\addcontentsline{toc}{subsection}{Web Appendix D: Effective sample size
+under post-inference calibration}
 
 \nexttablesize{\scriptsize}
 {\def\LTcaptype{apptbl}
@@ -3535,15 +3508,161 @@ Vending choice & 50 & 58 & \textbf{176} & 54 & \textbf{235} & 52 &
 \end{longtable}
 }
 
-\emph{Note.} Pilot alone reports each dataset's common small-pilot size
-(\(n = 36\); \(n = 50\) for \texttt{Vending\ choice}, its smallest saved
-grid point at or above 36). Off-the-shelf and Choice-trained report
-effective sample sizes under empirical Bayes shrinkage
-(Equation~\ref{eq-eb-shrinkage}) paired with the unmodified or pooled
-(\texttt{Drones\ +\ Electricity}) choice-trained decision model,
-matching mean y-standardized \(\mathrm{MSE}_\beta\)
-(Equation~\ref{eq-eval-mse}) over 200 pilot draws. Bold marks the higher
-effective sample size within each dataset and model scale.
+\emph{Note.} Pilot alone reports the small-pilot sample size for each
+dataset (\(n = 36\), or \(n = 50\) for \texttt{Vending\ choice}, its
+smallest evaluated grid point at or above 36). Off-the-shelf and
+Choice-trained pair that same human pilot with either the off-the-shelf
+model or the pooled (\texttt{Drones\ +\ Electricity}) choice-trained
+model under empirical Bayes shrinkage (Equation~\ref{eq-eb-shrinkage}).
+Each entry reports the effective human sample size across 200 random
+pilot draws. Bold marks the larger effective sample size within each
+dataset and model scale.
+
+\newpage{}
+
+\subsection*{Web Appendix E: Open-weight release
+checkpoints}\label{app-release}
+\addcontentsline{toc}{subsection}{Web Appendix E: Open-weight release
+checkpoints}
+
+Separate from the unseen-study evaluation in the main paper, we release
+three open-weight choice-trained models (\texttt{CHOICE-0.8B},
+\texttt{CHOICE-4B}, and \texttt{CHOICE-9B}), initialized from
+\texttt{KEV-0.8B}, \texttt{KEV-4B}, and \texttt{KEV-9B} (Palmer 2026)
+and choice-trained on all eight non-validation datasets in
+Table~\ref{tbl-datasets}. These release checkpoints are intended as a
+practitioner and research artifact and never enter any main-paper
+experiment.
+
+Training pools all 169,927 choice tasks across \texttt{Electricity},
+\texttt{Drones}, \texttt{Consumer\ rights}, \texttt{AI\ \&\ offshoring},
+\texttt{Vaccine\ incentives}, \texttt{Vaccine\ attributes},
+\texttt{Food\ labels}, and \texttt{Vending\ choice}, partitioned into 14
+single-task variants so each mini-batch of up to 40 tasks comes from one
+task variant (4,255 steps per epoch and 12,765 total steps over 3
+epochs). Optimization hyperparameters match
+\quartoapptblref{apptbl-hyperparameters}, except that validation is
+evaluated every 256 steps because of the larger training pool.
+\texttt{Flights} and \texttt{EV\ adoption} remain excluded from training
+and are used for checkpoint selection by lowest equal-weight average
+validation chance-normalized cross-entropy (\(\mathrm{nCE}\)).
+\quartoapptblref{apptbl-release-models} reports validation-selected
+unseen-study diagnostics.
+
+\nexttablesize{\scriptsize}
+{\def\LTcaptype{apptbl}
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.2880}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0800}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0880}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1760}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0800}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0920}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0800}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.0920}}@{}}
+\caption{{\label{apptbl-release-models}}Validation-selected performance
+of the eight-dataset release checkpoints (\texttt{CHOICE-0.8B},
+\texttt{CHOICE-4B}, and \texttt{CHOICE-9B}) alongside off-the-shelf and
+two-dataset pooled baselines on \texttt{Flights} and
+\texttt{EV\ adoption}}\tabularnewline
+\toprule\noalign{}
+\multirow{2}{=}{\begin{minipage}[b]{\linewidth}\raggedright
+Model
+\end{minipage}} &
+\multirow{2}{=}{\raggedright\arraybackslash \begin{minipage}[b]{\linewidth}\raggedleft
+Step
+\end{minipage}} &
+\multirow{2}{=}{\raggedright\arraybackslash \begin{minipage}[b]{\linewidth}\raggedleft
+Epoch
+\end{minipage}} &
+\multirow{2}{=}{\raggedright\arraybackslash \begin{minipage}[b]{\linewidth}\raggedleft
+Composite \(\mathrm{nCE}\)
+\end{minipage}} &
+\multicolumn{2}{>{\centering\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1720} + 2\tabcolsep}}{%
+\begin{minipage}[b]{\linewidth}\centering
+Flights
+\end{minipage}} &
+\multicolumn{2}{>{\centering\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1720} + 2\tabcolsep}@{}}{%
+\begin{minipage}[b]{\linewidth}\centering
+EV adoption
+\end{minipage}} \\
+& & & & \begin{minipage}[b]{\linewidth}\raggedleft
+\(\mathrm{nCE}\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(\mathrm{MSE}_\beta\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(\mathrm{nCE}\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(\mathrm{MSE}_\beta\)
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\multirow{2}{=}{\begin{minipage}[b]{\linewidth}\raggedright
+Model
+\end{minipage}} &
+\multirow{2}{=}{\raggedright\arraybackslash \begin{minipage}[b]{\linewidth}\raggedleft
+Step
+\end{minipage}} &
+\multirow{2}{=}{\raggedright\arraybackslash \begin{minipage}[b]{\linewidth}\raggedleft
+Epoch
+\end{minipage}} &
+\multirow{2}{=}{\raggedright\arraybackslash \begin{minipage}[b]{\linewidth}\raggedleft
+Composite \(\mathrm{nCE}\)
+\end{minipage}} &
+\multicolumn{2}{>{\centering\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1720} + 2\tabcolsep}}{%
+\begin{minipage}[b]{\linewidth}\centering
+Flights
+\end{minipage}} &
+\multicolumn{2}{>{\centering\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.1720} + 2\tabcolsep}@{}}{%
+\begin{minipage}[b]{\linewidth}\centering
+EV adoption
+\end{minipage}} \\
+& & & & \begin{minipage}[b]{\linewidth}\raggedleft
+\(\mathrm{nCE}\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(\mathrm{MSE}_\beta\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(\mathrm{nCE}\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+\(\mathrm{MSE}_\beta\)
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\multicolumn{8}{@{}>{\centering\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.9760} + 14\tabcolsep}@{}}{%
+\emph{0.8B scale}} \\
+KEV-0.8B (Off-the-shelf) & & & 1.391 & 1.576 & 0.0207 & 1.206 &
+0.0300 \\
+KEV-0.8B (Drones + Electricity) & 512 & 0.37 & 0.899 & 0.901 & 0.0072 &
+0.897 & 0.0153 \\
+CHOICE-0.8B (8 datasets) & 6,400 & 1.50 & \textbf{0.886} &
+\textbf{0.885} & \textbf{0.0055} & \textbf{0.886} & \textbf{0.0136} \\
+\multicolumn{8}{@{}>{\centering\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.9760} + 14\tabcolsep}@{}}{%
+\emph{4B scale}} \\
+KEV-4B (Off-the-shelf) & & & 1.494 & 1.174 & 0.0078 & 1.814 & 0.0353 \\
+KEV-4B (Drones + Electricity) & 3,584 & 2.61 & 0.851 & \textbf{0.848} &
+0.0025 & 0.854 & 0.0099 \\
+CHOICE-4B (8 datasets) & 8,960 & 2.11 & \textbf{0.846} & 0.850 &
+\textbf{0.0021} & \textbf{0.842} & \textbf{0.0091} \\
+\multicolumn{8}{@{}>{\centering\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.9760} + 14\tabcolsep}@{}}{%
+\emph{9B scale}} \\
+KEV-9B (Off-the-shelf) & & & 1.476 & 1.085 & 0.0085 & 1.866 & 0.0385 \\
+KEV-9B (Drones + Electricity) & 3,584 & 2.61 & \textbf{0.842} &
+\textbf{0.839} & \textbf{0.0018} & \textbf{0.844} & \textbf{0.0086} \\
+CHOICE-9B (8 datasets) & & & & & & & \\
+\end{longtable}
+}
+
+\emph{Note.} Off-the-shelf denotes the unmodified base checkpoint of
+Palmer (2026), \texttt{Drones\ +\ Electricity} denotes the two-dataset
+pooled checkpoint evaluated in the main paper
+(\quartoapptblref{apptbl-checkpoint-selection}), and
+\texttt{CHOICE-0.8B}, \texttt{CHOICE-4B}, and \texttt{CHOICE-9B} denote
+the corresponding eight-dataset release checkpoints trained on all eight
+non-validation datasets in Table~\ref{tbl-datasets}. Bold marks the
+lowest value within each model scale and column.
 
 
 
