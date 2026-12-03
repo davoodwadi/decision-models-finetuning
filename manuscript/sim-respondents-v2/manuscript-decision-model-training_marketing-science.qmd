@@ -513,11 +513,9 @@ All underlying choice and survey microdata are publicly archived by their origin
 
 ## Web Appendix A: Token serialization and pointer-head readout {#app-architecture .unnumbered}
 
-**Serialization.** Each task context $c_t$ appears as a branch that begins with a question marker and the task instructions, places each of the $K_t$ options between an option-start and an option-end marker, and ends with a decision marker (@appfig-input-vaccines). The five markers reuse reserved tokens from the backbone vocabulary, so the serialization introduces no new embeddings. Because every task branch attends to the same shared state block, several tasks for one respondent can be scored against a single encoded state.
+**Serialization.** Each task context $c_t$ is serialized into a structured token sequence delimited by five special markers, `<state>`, `<q>`, `<opt>`, `</opt>`, and `<decide>` (@appfig-input-vaccines). Because these markers reuse reserved tokens from the pretrained backbone vocabulary, serialization introduces no new token embeddings. The sequence opens with the state marker `<state>`, which holds optional context or respondent covariates and remains empty in our experiments. Each task then begins with the question marker `<q>` followed by the verbatim task instructions, encloses each of the $K_t$ options between the option-start marker `<opt>` and the option-end marker `</opt>`, and terminates with the decision marker `<decide>`. Tasks sharing an identical state prefix attend to a single encoded state representation, allowing multiple tasks to be scored jointly without re-encoding the prefix.
 
-**Query-key readout.**
-Let $\mathbf{h}_t^{\mathrm{dec}}$ be the final-layer hidden state at the decision marker of task $t$, and $\mathbf{h}_{t,k}$ the hidden state at the option-end marker of option $k$.
-The pointer head projects both into a $d_p$-dimensional space,
+**Query-key readout.** Let $\mathbf{h}_t^{\mathrm{dec}} \in \mathbb{R}^d$ denote the final-layer hidden state at the decision marker `<decide>` of task $t$, and let $\mathbf{h}_{t,k} \in \mathbb{R}^d$ denote the final-layer hidden state at the option-end marker `</opt>` of option $k \in \{1, \dots, K_t\}$, where $d$ is the backbone hidden dimension. The pointer head maps these representations through learned affine query and key projections into a $d_p$-dimensional space ($d_p = 256$) and computes each option score via a scaled inner product:
 
 $$
 \mathbf{a}_t = \mathbf{W}_Q \mathbf{h}_t^{\mathrm{dec}} + \mathbf{c}_Q, \qquad
@@ -525,8 +523,7 @@ $$
 z_{t,k}(\theta) = \frac{\mathbf{b}_{t,k}^{\top} \mathbf{a}_t}{\sqrt{d_p}},
 $$ {#eq-pointer-readout}
 
-with $d_p = 256$, and @eq-model-pmf turns the scores into choice probabilities.
-Because the same projections score each option-end marker separately and @eq-model-pmf normalizes over the listed options, the head handles any number of options $K_t$.
+where $\mathbf{W}_Q, \mathbf{W}_K \in \mathbb{R}^{d_p \times d}$ and $\mathbf{c}_Q, \mathbf{c}_K \in \mathbb{R}^{d_p}$ are trainable pointer-head parameters included in $\theta$. Applying the softmax transformation in @eq-model-pmf yields the conditional choice probabilities over $\{1, \dots, K_t\}$. Because the same key projection scores every option-end marker independently and @eq-model-pmf normalizes over the presented alternatives, the readout accommodates choice sets of arbitrary size $K_t$ without architectural modification.
 
 ::: {#appfig-input-vaccines}
 
@@ -549,9 +546,9 @@ Choice-training hyperparameters shared by all trained runs
 :::
 
 ::: {custom-style="Table Note"}
-*Note.* Settings are identical across the three model scales and three choice-training regimes.
+*Note.* Settings are identical across model scales and training regimes.
 Revision hashes uniquely identify the base checkpoints of @palmer2026kev.
-Steps count single-dataset mini-batches of 40 tasks.
+Steps count mini-batches of up to 40 tasks drawn from a single training task variant, with smaller remainder mini-batches at the end of each variant.
 Selected steps report the checkpoint with the lowest equal-weight average validation chance-normalized cross-entropy ($\mathrm{nCE}$) across `Flights` and `EV adoption` for `KEV-0.8B`, `KEV-4B`, and `KEV-9B`, respectively.
 :::
 
@@ -578,8 +575,7 @@ Training cross-entropy and composite validation metrics over choice training
 
 ::: {custom-style="Table Note"}
 *Note.* Training CE is a 0.1-epoch moving average of the per-mini-batch cross-entropy loss.
-Validation $\mathrm{nCE}$ and validation $\mathrm{MSE}_\beta$ report equal-weight averages across `Flights` and `EV adoption`, evaluated every 128 steps (plus step 0 and the final step).
-Epoch 0 evaluates the rank-128 initialized training checkpoint ($\alpha_{\mathrm{LoRA}} / r = 1$; @apptbl-hyperparameters), which differs from the unmodified shipped rank-16 checkpoint ($\alpha_{\mathrm{LoRA}} / r = 2$) reported as Off-the-shelf in @tbl-results-mse.
+Validation $\mathrm{nCE}$ and validation $\mathrm{MSE}_\beta$ report equal-weight averages across `Flights` and `EV adoption`, evaluated every 128 steps.
 The dashed line marks the uniform-guessing baseline ($\mathrm{nCE} = 1$).
 Dots mark the checkpoint with the lowest composite validation $\mathrm{nCE}$, which is used for all test evaluations (@apptbl-checkpoint-selection).
 :::
@@ -593,8 +589,8 @@ Validation chance-normalized cross-entropy and part-worth error by validation da
 :::
 
 ::: {custom-style="Table Note"}
-*Note.* Curves disaggregate the composite validation trajectories in @appfig-training-curves into `Flights` and `EV adoption` separately, evaluated every 128 steps (plus step 0 and the final step).
-As in @appfig-training-curves, epoch 0 evaluates the rank-128 initialized training checkpoint ($\alpha_{\mathrm{LoRA}} / r = 1$) rather than the unmodified shipped rank-16 checkpoint reported as Off-the-shelf in @tbl-results-mse.
+*Note.* 
+Curves disaggregate the composite validation trajectories in @appfig-training-curves into `Flights` and `EV adoption` separately, evaluated every 128 steps.
 The dashed line marks the uniform-guessing baseline ($\mathrm{nCE} = 1$).
 Dots mark the checkpoint selected by lowest composite validation $\mathrm{nCE}$ (@apptbl-checkpoint-selection).
 :::
@@ -603,8 +599,8 @@ Dots mark the checkpoint selected by lowest composite validation $\mathrm{nCE}$ 
 
 ## Web Appendix C: Attribute-level OLS part-worth estimates {#app-ols-partworths .unnumbered}
 
-This appendix reports complete attribute-level y-standardized OLS part-worth estimates (@eq-std-partworth) for both validation datasets and all six held-out test datasets listed in @tbl-datasets.
-For each dataset, figures and companion tables compare the full-sample human part-worths against off-the-shelf and pooled (`Drones + Electricity`) choice-trained decision models across `KEV-0.8B`, `KEV-4B`, and `KEV-9B`, with summary y-standardized part-worth error ($\mathrm{MSE}_\beta$, @eq-eval-mse) matching @tbl-results-mse.
+This appendix reports complete attribute-level y-standardized OLS part-worth estimates (@eq-std-partworth) for both validation and held-out test datasets in @tbl-datasets.
+For each dataset, figures and companion tables compare the full-sample human part-worths against off-the-shelf and pooled (`Drones + Electricity`) choice-trained decision models.
 
 ### Validation datasets {.unnumbered}
 
@@ -902,7 +898,8 @@ Effective sample size of a human pilot alone and combined with off-the-shelf or 
 :::
 
 ::: {custom-style="Table Note"}
-*Note.* Pilot alone reports each dataset's common small-pilot size ($n = 36$; $n = 50$ for `Vending choice`, its smallest saved grid point at or above 36).
-Off-the-shelf and Choice-trained report effective sample sizes under empirical Bayes shrinkage (@eq-eb-shrinkage) paired with the unmodified or pooled (`Drones + Electricity`) choice-trained decision model, matching mean y-standardized $\mathrm{MSE}_\beta$ (@eq-eval-mse) over 200 pilot draws.
-Bold marks the higher effective sample size within each dataset and model scale.
+*Note.* Pilot alone reports the small-pilot sample size for each dataset ($n = 36$, or $n = 50$ for `Vending choice`, its smallest evaluated grid point at or above 36).
+Off-the-shelf and Choice-trained pair that same human pilot with either the off-the-shelf model or the pooled (`Drones + Electricity`) choice-trained model under empirical Bayes shrinkage (@eq-eb-shrinkage).
+Each entry reports the effective human sample size across 200 random pilot draws.
+Bold marks the larger effective sample size within each dataset and model scale.
 :::

@@ -910,14 +910,14 @@ Ye Z, Zhao J, Wang L (2025) Fine-tune, then rectify. <em>arXiv e-prints</em>:arX
 <h1 class="unnumbered">Web Appendix</h1>
 <section id="app-architecture" class="level2 unnumbered">
 <h2 class="unnumbered anchored" data-anchor-id="app-architecture">Web Appendix A: Token serialization and pointer-head readout</h2>
-<p><strong>Serialization.</strong> Each task context <span class="math inline">\(c_t\)</span> appears as a branch that begins with a question marker and the task instructions, places each of the <span class="math inline">\(K_t\)</span> options between an option-start and an option-end marker, and ends with a decision marker (<a href="#appfig-input-vaccines" class="quarto-xref">Figure W1</a>). The five markers reuse reserved tokens from the backbone vocabulary, so the serialization introduces no new embeddings. Because every task branch attends to the same shared state block, several tasks for one respondent can be scored against a single encoded state.</p>
-<p><strong>Query-key readout.</strong> Let <span class="math inline">\(\mathbf{h}_t^{\mathrm{dec}}\)</span> be the final-layer hidden state at the decision marker of task <span class="math inline">\(t\)</span>, and <span class="math inline">\(\mathbf{h}_{t,k}\)</span> the hidden state at the option-end marker of option <span class="math inline">\(k\)</span>. The pointer head projects both into a <span class="math inline">\(d_p\)</span>-dimensional space,</p>
+<p><strong>Serialization.</strong> Each task context <span class="math inline">\(c_t\)</span> is serialized into a structured token sequence delimited by five special markers, <code>&lt;state&gt;</code>, <code>&lt;q&gt;</code>, <code>&lt;opt&gt;</code>, <code>&lt;/opt&gt;</code>, and <code>&lt;decide&gt;</code> (<a href="#appfig-input-vaccines" class="quarto-xref">Figure W1</a>). Because these markers reuse reserved tokens from the pretrained backbone vocabulary, serialization introduces no new token embeddings. The sequence opens with the state marker <code>&lt;state&gt;</code>, which holds optional context or respondent covariates and remains empty in our experiments. Each task then begins with the question marker <code>&lt;q&gt;</code> followed by the verbatim task instructions, encloses each of the <span class="math inline">\(K_t\)</span> options between the option-start marker <code>&lt;opt&gt;</code> and the option-end marker <code>&lt;/opt&gt;</code>, and terminates with the decision marker <code>&lt;decide&gt;</code>. Tasks sharing an identical state prefix attend to a single encoded state representation, allowing multiple tasks to be scored jointly without re-encoding the prefix.</p>
+<p><strong>Query-key readout.</strong> Let <span class="math inline">\(\mathbf{h}_t^{\mathrm{dec}} \in \mathbb{R}^d\)</span> denote the final-layer hidden state at the decision marker <code>&lt;decide&gt;</code> of task <span class="math inline">\(t\)</span>, and let <span class="math inline">\(\mathbf{h}_{t,k} \in \mathbb{R}^d\)</span> denote the final-layer hidden state at the option-end marker <code>&lt;/opt&gt;</code> of option <span class="math inline">\(k \in \{1, \dots, K_t\}\)</span>, where <span class="math inline">\(d\)</span> is the backbone hidden dimension. The pointer head maps these representations through learned affine query and key projections into a <span class="math inline">\(d_p\)</span>-dimensional space (<span class="math inline">\(d_p = 256\)</span>) and computes each option score via a scaled inner product:</p>
 <p><span id="eq-pointer-readout"><span class="math display">\[
 \mathbf{a}_t = \mathbf{W}_Q \mathbf{h}_t^{\mathrm{dec}} + \mathbf{c}_Q, \qquad
 \mathbf{b}_{t,k} = \mathbf{W}_K \mathbf{h}_{t,k} + \mathbf{c}_K, \qquad
 z_{t,k}(\theta) = \frac{\mathbf{b}_{t,k}^{\top} \mathbf{a}_t}{\sqrt{d_p}},
 \tag{10}\]</span></span></p>
-<p>with <span class="math inline">\(d_p = 256\)</span>, and <a href="#eq-model-pmf" class="quarto-xref">Equation&nbsp;1</a> turns the scores into choice probabilities. Because the same projections score each option-end marker separately and <a href="#eq-model-pmf" class="quarto-xref">Equation&nbsp;1</a> normalizes over the listed options, the head handles any number of options <span class="math inline">\(K_t\)</span>.</p>
+<p>where <span class="math inline">\(\mathbf{W}_Q, \mathbf{W}_K \in \mathbb{R}^{d_p \times d}\)</span> and <span class="math inline">\(\mathbf{c}_Q, \mathbf{c}_K \in \mathbb{R}^{d_p}\)</span> are trainable pointer-head parameters included in <span class="math inline">\(\theta\)</span>. Applying the softmax transformation in <a href="#eq-model-pmf" class="quarto-xref">Equation&nbsp;1</a> yields the conditional choice probabilities over <span class="math inline">\(\{1, \dots, K_t\}\)</span>. Because the same key projection scores every option-end marker independently and <a href="#eq-model-pmf" class="quarto-xref">Equation&nbsp;1</a> normalizes over the presented alternatives, the readout accommodates choice sets of arbitrary size <span class="math inline">\(K_t\)</span> without architectural modification.</p>
 <div id="appfig-input-vaccines" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-appfig figure">
 <div aria-describedby="appfig-input-vaccines-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -959,7 +959,7 @@ Table W1: Choice-training hyperparameters shared by all trained runs
 <td style="text-align: left;">bfloat16</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;">Decision-head dimension</td>
+<td style="text-align: left;">Pointer-head dimension <span class="math inline">\(d_p\)</span></td>
 <td style="text-align: left;">256</td>
 </tr>
 <tr class="even">
@@ -971,78 +971,74 @@ Table W1: Choice-training hyperparameters shared by all trained runs
 <td style="text-align: left;">128 (scale <span class="math inline">\(\alpha_{\mathrm{LoRA}} / r = 1\)</span>)</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">LoRA initialization</td>
-<td style="text-align: left;">Shipped KEV rank-16 adapter copied into first 16 directions; remaining 112 zero-initialized</td>
-</tr>
-<tr class="odd">
 <td style="text-align: left;">LoRA dropout</td>
 <td style="text-align: left;">0.05</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;">LoRA target modules</td>
 <td style="text-align: left;">All attention, MLP, and Gated DeltaNet linear projections</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;">Optimizer</td>
 <td style="text-align: left;">AdamW (<span class="math inline">\(\beta_1 = 0.9\)</span>, <span class="math inline">\(\beta_2 = 0.999\)</span>, <span class="math inline">\(\epsilon = 10^{-8}\)</span>)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;">Peak learning rate</td>
 <td style="text-align: left;"><span class="math inline">\(5 \times 10^{-5}\)</span></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;">Learning-rate schedule</td>
 <td style="text-align: left;">OneCycle: 10% warmup, cosine annealing, start = peak / 25, end = start / <span class="math inline">\(10^{4}\)</span></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;">Weight decay</td>
 <td style="text-align: left;">0.01</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;">Gradient-norm clipping</td>
 <td style="text-align: left;">1.0</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;">Epochs</td>
 <td style="text-align: left;">3</td>
 </tr>
-<tr class="odd">
-<td style="text-align: left;">Mini-batch size <span class="math inline">\(\lvert S \rvert\)</span></td>
-<td style="text-align: left;">40 tasks from a single training dataset</td>
-</tr>
 <tr class="even">
+<td style="text-align: left;">Mini-batch size</td>
+<td style="text-align: left;">Up to 40 tasks from a single training task variant</td>
+</tr>
+<tr class="odd">
 <td style="text-align: left;">Random seed</td>
 <td style="text-align: left;">42</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;">Validation cadence</td>
 <td style="text-align: left;">Every 128 steps (plus step 0 and final step) on <code>Flights</code> and <code>EV adoption</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;">Checkpoint selection</td>
 <td style="text-align: left;">Lowest equal-weight average <span class="math inline">\(\mathrm{nCE}\)</span> across <code>Flights</code> and <code>EV adoption</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;">Steps, Electricity</td>
 <td style="text-align: left;">465 per epoch (1,395 total)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;">Selected step, Electricity</td>
 <td style="text-align: left;">512 / 1,395 / 1,395</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;">Steps, Drones</td>
 <td style="text-align: left;">910 per epoch (2,730 total)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;">Selected step, Drones</td>
 <td style="text-align: left;">1,408 / 1,408 / 1,408</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;">Steps, Drones + Electricity</td>
 <td style="text-align: left;">1,375 per epoch (4,125 total)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;">Selected step, Drones + Electricity</td>
 <td style="text-align: left;">512 / 3,584 / 3,584</td>
 </tr>
@@ -1052,7 +1048,7 @@ Table W1: Choice-training hyperparameters shared by all trained runs
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Settings are identical across the three model scales and three choice-training regimes. Revision hashes uniquely identify the base checkpoints of <span class="citation" data-cites="palmer2026kev">Palmer (<a href="#ref-palmer2026kev" role="doc-biblioref">2026</a>)</span>. Steps count single-dataset mini-batches of 40 tasks. Selected steps report the checkpoint with the lowest equal-weight average validation chance-normalized cross-entropy (<span class="math inline">\(\mathrm{nCE}\)</span>) across <code>Flights</code> and <code>EV adoption</code> for <code>KEV-0.8B</code>, <code>KEV-4B</code>, and <code>KEV-9B</code>, respectively.</p>
+<p><em>Note.</em> Settings are identical across model scales and training regimes. Revision hashes uniquely identify the base checkpoints of <span class="citation" data-cites="palmer2026kev">Palmer (<a href="#ref-palmer2026kev" role="doc-biblioref">2026</a>)</span>. Steps count mini-batches of up to 40 tasks drawn from a single training task variant, with smaller remainder mini-batches at the end of each variant. Selected steps report the checkpoint with the lowest equal-weight average validation chance-normalized cross-entropy (<span class="math inline">\(\mathrm{nCE}\)</span>) across <code>Flights</code> and <code>EV adoption</code> for <code>KEV-0.8B</code>, <code>KEV-4B</code>, and <code>KEV-9B</code>, respectively.</p>
 </div>
 <div id="apptbl-checkpoint-selection" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-apptbl figure">
@@ -1206,7 +1202,7 @@ Figure W2: Training cross-entropy and composite validation metrics over choice t
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Training CE is a 0.1-epoch moving average of the per-mini-batch cross-entropy loss. Validation <span class="math inline">\(\mathrm{nCE}\)</span> and validation <span class="math inline">\(\mathrm{MSE}_\beta\)</span> report equal-weight averages across <code>Flights</code> and <code>EV adoption</code>, evaluated every 128 steps (plus step 0 and the final step). Epoch 0 evaluates the rank-128 initialized training checkpoint (<span class="math inline">\(\alpha_{\mathrm{LoRA}} / r = 1\)</span>; <a href="#apptbl-hyperparameters" class="quarto-xref">Table W1</a>), which differs from the unmodified shipped rank-16 checkpoint (<span class="math inline">\(\alpha_{\mathrm{LoRA}} / r = 2\)</span>) reported as Off-the-shelf in <a href="#tbl-results-mse" class="quarto-xref">Table&nbsp;2</a>. The dashed line marks the uniform-guessing baseline (<span class="math inline">\(\mathrm{nCE} = 1\)</span>). Dots mark the checkpoint with the lowest composite validation <span class="math inline">\(\mathrm{nCE}\)</span>, which is used for all test evaluations (<a href="#apptbl-checkpoint-selection" class="quarto-xref">Table W2</a>).</p>
+<p><em>Note.</em> Training CE is a 0.1-epoch moving average of the per-mini-batch cross-entropy loss. Validation <span class="math inline">\(\mathrm{nCE}\)</span> and validation <span class="math inline">\(\mathrm{MSE}_\beta\)</span> report equal-weight averages across <code>Flights</code> and <code>EV adoption</code>, evaluated every 128 steps. The dashed line marks the uniform-guessing baseline (<span class="math inline">\(\mathrm{nCE} = 1\)</span>). Dots mark the checkpoint with the lowest composite validation <span class="math inline">\(\mathrm{nCE}\)</span>, which is used for all test evaluations (<a href="#apptbl-checkpoint-selection" class="quarto-xref">Table W2</a>).</p>
 </div>
 <div id="appfig-validation-by-dataset" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-appfig figure">
@@ -1219,13 +1215,13 @@ Figure W3: Validation chance-normalized cross-entropy and part-worth error by va
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Curves disaggregate the composite validation trajectories in <a href="#appfig-training-curves" class="quarto-xref">Figure W2</a> into <code>Flights</code> and <code>EV adoption</code> separately, evaluated every 128 steps (plus step 0 and the final step). As in <a href="#appfig-training-curves" class="quarto-xref">Figure W2</a>, epoch 0 evaluates the rank-128 initialized training checkpoint (<span class="math inline">\(\alpha_{\mathrm{LoRA}} / r = 1\)</span>) rather than the unmodified shipped rank-16 checkpoint reported as Off-the-shelf in <a href="#tbl-results-mse" class="quarto-xref">Table&nbsp;2</a>. The dashed line marks the uniform-guessing baseline (<span class="math inline">\(\mathrm{nCE} = 1\)</span>). Dots mark the checkpoint selected by lowest composite validation <span class="math inline">\(\mathrm{nCE}\)</span> (<a href="#apptbl-checkpoint-selection" class="quarto-xref">Table W2</a>).</p>
+<p><em>Note.</em> Curves disaggregate the composite validation trajectories in <a href="#appfig-training-curves" class="quarto-xref">Figure W2</a> into <code>Flights</code> and <code>EV adoption</code> separately, evaluated every 128 steps. The dashed line marks the uniform-guessing baseline (<span class="math inline">\(\mathrm{nCE} = 1\)</span>). Dots mark the checkpoint selected by lowest composite validation <span class="math inline">\(\mathrm{nCE}\)</span> (<a href="#apptbl-checkpoint-selection" class="quarto-xref">Table W2</a>).</p>
 </div>
 <div style="page-break-after: always;"></div>
 </section>
 <section id="app-ols-partworths" class="level2 unnumbered">
 <h2 class="unnumbered anchored" data-anchor-id="app-ols-partworths">Web Appendix C: Attribute-level OLS part-worth estimates</h2>
-<p>This appendix reports complete attribute-level y-standardized OLS part-worth estimates (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for both validation datasets and all six held-out test datasets listed in <a href="#tbl-datasets" class="quarto-xref">Table&nbsp;1</a>. For each dataset, figures and companion tables compare the full-sample human part-worths against off-the-shelf and pooled (<code>Drones + Electricity</code>) choice-trained decision models across <code>KEV-0.8B</code>, <code>KEV-4B</code>, and <code>KEV-9B</code>, with summary y-standardized part-worth error (<span class="math inline">\(\mathrm{MSE}_\beta\)</span>, <a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>) matching <a href="#tbl-results-mse" class="quarto-xref">Table&nbsp;2</a>.</p>
+<p>This appendix reports complete attribute-level y-standardized OLS part-worth estimates (<a href="#eq-std-partworth" class="quarto-xref">Equation&nbsp;5</a>) for both validation and held-out test datasets in <a href="#tbl-datasets" class="quarto-xref">Table&nbsp;1</a>. For each dataset, figures and companion tables compare the full-sample human part-worths against off-the-shelf and pooled (<code>Drones + Electricity</code>) choice-trained decision models.</p>
 <section id="validation-datasets" class="level3 unnumbered">
 <h3 class="unnumbered anchored" data-anchor-id="validation-datasets">Validation datasets</h3>
 <section id="flights" class="level4 unnumbered">
@@ -1283,7 +1279,7 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">0.066</td>
 <td style="text-align: right;">-0.013</td>
 <td style="text-align: right;">0.006</td>
-<td style="text-align: right;">0.095</td>
+<td style="text-align: right;">0.094</td>
 <td style="text-align: right;">0.013</td>
 <td style="text-align: right;">0.081</td>
 <td style="text-align: right;">0.014</td>
@@ -1323,9 +1319,9 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">-0.069</td>
 <td style="text-align: right;">0.055</td>
 <td style="text-align: right;">-0.033</td>
-<td style="text-align: right;">-0.114</td>
+<td style="text-align: right;">-0.113</td>
 <td style="text-align: right;">-0.063</td>
-<td style="text-align: right;">-0.048</td>
+<td style="text-align: right;">-0.049</td>
 <td style="text-align: right;">-0.061</td>
 </tr>
 <tr class="even">
@@ -1333,9 +1329,9 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">0.069</td>
 <td style="text-align: right;">-0.055</td>
 <td style="text-align: right;">0.033</td>
-<td style="text-align: right;">0.114</td>
+<td style="text-align: right;">0.113</td>
 <td style="text-align: right;">0.063</td>
-<td style="text-align: right;">0.048</td>
+<td style="text-align: right;">0.049</td>
 <td style="text-align: right;">0.061</td>
 </tr>
 <tr class="odd">
@@ -1355,7 +1351,7 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">-0.007</td>
 <td style="text-align: right;">0.304</td>
 <td style="text-align: right;">0.094</td>
-<td style="text-align: right;">0.261</td>
+<td style="text-align: right;">0.260</td>
 <td style="text-align: right;">0.132</td>
 </tr>
 <tr class="odd">
@@ -1395,7 +1391,7 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">0.000</td>
 <td style="text-align: right;">0.062</td>
 <td style="text-align: right;">0.041</td>
-<td style="text-align: right;">0.051</td>
+<td style="text-align: right;">0.050</td>
 <td style="text-align: right;">0.031</td>
 </tr>
 <tr class="odd">
@@ -1403,7 +1399,7 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">-0.146</td>
 <td style="text-align: right;">-0.005</td>
 <td style="text-align: right;">-0.013</td>
-<td style="text-align: right;">-0.151</td>
+<td style="text-align: right;">-0.150</td>
 <td style="text-align: right;">-0.061</td>
 <td style="text-align: right;">-0.096</td>
 <td style="text-align: right;">-0.066</td>
@@ -1425,7 +1421,7 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">0.281</td>
 <td style="text-align: right;">0.125</td>
 <td style="text-align: right;">0.319</td>
-<td style="text-align: right;">0.060</td>
+<td style="text-align: right;">0.059</td>
 <td style="text-align: right;">0.305</td>
 </tr>
 <tr class="even">
@@ -1455,12 +1451,12 @@ Table W3: Flights y-standardized part-worths by attribute
 <td style="text-align: right;">-0.288</td>
 <td style="text-align: right;">-0.135</td>
 <td style="text-align: right;">-0.331</td>
-<td style="text-align: right;">-0.084</td>
+<td style="text-align: right;">-0.083</td>
 <td style="text-align: right;">-0.318</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><strong><span class="math inline">\(\mathrm{MSE}_\beta\)</span></strong></td>
-<td style="text-align: right;">0.0000</td>
+<td style="text-align: right;"></td>
 <td style="text-align: right;">0.0207</td>
 <td style="text-align: right;"><strong>0.0072</strong></td>
 <td style="text-align: right;">0.0078</td>
@@ -1550,7 +1546,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.011</td>
 <td style="text-align: right;">-0.047</td>
 <td style="text-align: right;">-0.008</td>
-<td style="text-align: right;">0.006</td>
+<td style="text-align: right;">0.005</td>
 <td style="text-align: right;">0.011</td>
 </tr>
 <tr class="odd">
@@ -1558,7 +1554,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.131</td>
 <td style="text-align: right;">-0.003</td>
 <td style="text-align: right;">0.006</td>
-<td style="text-align: right;">-0.025</td>
+<td style="text-align: right;">-0.024</td>
 <td style="text-align: right;">0.018</td>
 <td style="text-align: right;">0.026</td>
 <td style="text-align: right;">0.037</td>
@@ -1588,9 +1584,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.239</td>
 <td style="text-align: right;">0.014</td>
 <td style="text-align: right;">0.004</td>
-<td style="text-align: right;">-0.004</td>
+<td style="text-align: right;">-0.005</td>
 <td style="text-align: right;">-0.081</td>
-<td style="text-align: right;">-0.075</td>
+<td style="text-align: right;">-0.076</td>
 <td style="text-align: right;">-0.128</td>
 </tr>
 <tr class="odd">
@@ -1600,7 +1596,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.003</td>
 <td style="text-align: right;">0.016</td>
 <td style="text-align: right;">-0.042</td>
-<td style="text-align: right;">-0.056</td>
+<td style="text-align: right;">-0.057</td>
 <td style="text-align: right;">-0.083</td>
 </tr>
 <tr class="even">
@@ -1610,7 +1606,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.020</td>
 <td style="text-align: right;">0.034</td>
 <td style="text-align: right;">0.023</td>
-<td style="text-align: right;">0.005</td>
+<td style="text-align: right;">0.006</td>
 <td style="text-align: right;">0.019</td>
 </tr>
 <tr class="odd">
@@ -1618,7 +1614,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.036</td>
 <td style="text-align: right;">-0.016</td>
 <td style="text-align: right;">-0.013</td>
-<td style="text-align: right;">0.047</td>
+<td style="text-align: right;">0.046</td>
 <td style="text-align: right;">0.056</td>
 <td style="text-align: right;">0.040</td>
 <td style="text-align: right;">0.079</td>
@@ -1678,7 +1674,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.411</td>
 <td style="text-align: right;">0.018</td>
 <td style="text-align: right;">0.209</td>
-<td style="text-align: right;">0.043</td>
+<td style="text-align: right;">0.042</td>
 <td style="text-align: right;">0.321</td>
 <td style="text-align: right;">0.023</td>
 <td style="text-align: right;">0.302</td>
@@ -1720,7 +1716,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.201</td>
 <td style="text-align: right;">-0.068</td>
 <td style="text-align: right;">-0.340</td>
-<td style="text-align: right;">-0.066</td>
+<td style="text-align: right;">-0.067</td>
 <td style="text-align: right;">-0.329</td>
 </tr>
 <tr class="even">
@@ -1788,9 +1784,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.155</td>
 <td style="text-align: right;">-0.011</td>
 <td style="text-align: right;">-0.092</td>
-<td style="text-align: right;">-0.036</td>
+<td style="text-align: right;">-0.035</td>
 <td style="text-align: right;">-0.118</td>
-<td style="text-align: right;">-0.036</td>
+<td style="text-align: right;">-0.037</td>
 <td style="text-align: right;">-0.127</td>
 </tr>
 <tr class="odd">
@@ -1798,7 +1794,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.075</td>
 <td style="text-align: right;">0.363</td>
 <td style="text-align: right;">0.176</td>
-<td style="text-align: right;">0.757</td>
+<td style="text-align: right;">0.756</td>
 <td style="text-align: right;">0.159</td>
 <td style="text-align: right;">0.789</td>
 <td style="text-align: right;">0.219</td>
@@ -1810,7 +1806,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.054</td>
 <td style="text-align: right;">0.289</td>
 <td style="text-align: right;">0.048</td>
-<td style="text-align: right;">0.269</td>
+<td style="text-align: right;">0.268</td>
 <td style="text-align: right;">0.087</td>
 </tr>
 <tr class="odd">
@@ -1841,7 +1837,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.199</td>
 <td style="text-align: right;">0.025</td>
 <td style="text-align: right;">-0.012</td>
-<td style="text-align: right;">0.065</td>
+<td style="text-align: right;">0.064</td>
 <td style="text-align: right;">0.011</td>
 <td style="text-align: right;">0.037</td>
 <td style="text-align: right;">0.024</td>
@@ -1851,9 +1847,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.184</td>
 <td style="text-align: right;">0.005</td>
 <td style="text-align: right;">0.004</td>
-<td style="text-align: right;">0.126</td>
+<td style="text-align: right;">0.124</td>
 <td style="text-align: right;">0.016</td>
-<td style="text-align: right;">0.240</td>
+<td style="text-align: right;">0.238</td>
 <td style="text-align: right;">0.037</td>
 </tr>
 <tr class="even">
@@ -1861,9 +1857,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.145</td>
 <td style="text-align: right;">-0.057</td>
 <td style="text-align: right;">0.015</td>
-<td style="text-align: right;">0.083</td>
+<td style="text-align: right;">0.082</td>
 <td style="text-align: right;">-0.001</td>
-<td style="text-align: right;">0.108</td>
+<td style="text-align: right;">0.109</td>
 <td style="text-align: right;">0.017</td>
 </tr>
 <tr class="odd">
@@ -1871,7 +1867,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.165</td>
 <td style="text-align: right;">-0.072</td>
 <td style="text-align: right;">0.020</td>
-<td style="text-align: right;">0.096</td>
+<td style="text-align: right;">0.094</td>
 <td style="text-align: right;">0.041</td>
 <td style="text-align: right;">0.168</td>
 <td style="text-align: right;">0.055</td>
@@ -1881,7 +1877,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.330</td>
 <td style="text-align: right;">-0.034</td>
 <td style="text-align: right;">-0.004</td>
-<td style="text-align: right;">-0.409</td>
+<td style="text-align: right;">-0.408</td>
 <td style="text-align: right;">-0.099</td>
 <td style="text-align: right;">-0.574</td>
 <td style="text-align: right;">-0.152</td>
@@ -1891,7 +1887,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.279</td>
 <td style="text-align: right;">-0.019</td>
 <td style="text-align: right;">-0.006</td>
-<td style="text-align: right;">-0.255</td>
+<td style="text-align: right;">-0.253</td>
 <td style="text-align: right;">-0.051</td>
 <td style="text-align: right;">-0.370</td>
 <td style="text-align: right;">-0.092</td>
@@ -1901,9 +1897,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.088</td>
 <td style="text-align: right;">0.047</td>
 <td style="text-align: right;">-0.005</td>
-<td style="text-align: right;">0.093</td>
+<td style="text-align: right;">0.095</td>
 <td style="text-align: right;">0.033</td>
-<td style="text-align: right;">0.106</td>
+<td style="text-align: right;">0.107</td>
 <td style="text-align: right;">0.032</td>
 </tr>
 <tr class="odd">
@@ -1911,7 +1907,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.003</td>
 <td style="text-align: right;">0.105</td>
 <td style="text-align: right;">-0.012</td>
-<td style="text-align: right;">0.201</td>
+<td style="text-align: right;">0.203</td>
 <td style="text-align: right;">0.050</td>
 <td style="text-align: right;">0.286</td>
 <td style="text-align: right;">0.079</td>
@@ -1931,7 +1927,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.259</td>
 <td style="text-align: right;">-0.033</td>
 <td style="text-align: right;">-0.015</td>
-<td style="text-align: right;">-0.005</td>
+<td style="text-align: right;">-0.006</td>
 <td style="text-align: right;">-0.008</td>
 <td style="text-align: right;">-0.006</td>
 <td style="text-align: right;">-0.028</td>
@@ -1953,7 +1949,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.016</td>
 <td style="text-align: right;">0.013</td>
 <td style="text-align: right;">0.009</td>
-<td style="text-align: right;">0.026</td>
+<td style="text-align: right;">0.027</td>
 <td style="text-align: right;">0.016</td>
 </tr>
 <tr class="even">
@@ -1971,7 +1967,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.364</td>
 <td style="text-align: right;">0.034</td>
 <td style="text-align: right;">0.258</td>
-<td style="text-align: right;">0.139</td>
+<td style="text-align: right;">0.141</td>
 <td style="text-align: right;">0.347</td>
 <td style="text-align: right;">0.061</td>
 <td style="text-align: right;">0.333</td>
@@ -1991,9 +1987,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.047</td>
 <td style="text-align: right;">-0.004</td>
 <td style="text-align: right;">-0.020</td>
-<td style="text-align: right;">0.033</td>
+<td style="text-align: right;">0.032</td>
 <td style="text-align: right;">-0.002</td>
-<td style="text-align: right;">0.043</td>
+<td style="text-align: right;">0.042</td>
 <td style="text-align: right;">-0.004</td>
 </tr>
 <tr class="even">
@@ -2001,7 +1997,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.196</td>
 <td style="text-align: right;">-0.021</td>
 <td style="text-align: right;">-0.121</td>
-<td style="text-align: right;">-0.052</td>
+<td style="text-align: right;">-0.053</td>
 <td style="text-align: right;">-0.165</td>
 <td style="text-align: right;">-0.018</td>
 <td style="text-align: right;">-0.155</td>
@@ -2011,9 +2007,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">-0.428</td>
 <td style="text-align: right;">-0.004</td>
 <td style="text-align: right;">-0.231</td>
-<td style="text-align: right;">-0.192</td>
+<td style="text-align: right;">-0.194</td>
 <td style="text-align: right;">-0.328</td>
-<td style="text-align: right;">-0.156</td>
+<td style="text-align: right;">-0.155</td>
 <td style="text-align: right;">-0.323</td>
 </tr>
 <tr class="even">
@@ -2041,9 +2037,9 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.186</td>
 <td style="text-align: right;">0.037</td>
 <td style="text-align: right;">0.114</td>
-<td style="text-align: right;">0.161</td>
+<td style="text-align: right;">0.162</td>
 <td style="text-align: right;">0.177</td>
-<td style="text-align: right;">0.350</td>
+<td style="text-align: right;">0.351</td>
 <td style="text-align: right;">0.206</td>
 </tr>
 <tr class="odd">
@@ -2053,7 +2049,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.044</td>
 <td style="text-align: right;">0.078</td>
 <td style="text-align: right;">0.066</td>
-<td style="text-align: right;">0.188</td>
+<td style="text-align: right;">0.187</td>
 <td style="text-align: right;">0.084</td>
 </tr>
 <tr class="even">
@@ -2093,7 +2089,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.068</td>
 <td style="text-align: right;">0.115</td>
 <td style="text-align: right;">0.073</td>
-<td style="text-align: right;">0.059</td>
+<td style="text-align: right;">0.058</td>
 <td style="text-align: right;">0.080</td>
 </tr>
 <tr class="even">
@@ -2111,7 +2107,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 <td style="text-align: right;">0.000</td>
 <td style="text-align: right;">-0.026</td>
 <td style="text-align: right;">-0.021</td>
-<td style="text-align: right;">-0.015</td>
+<td style="text-align: right;">-0.014</td>
 <td style="text-align: right;">-0.018</td>
 <td style="text-align: right;">-0.006</td>
 <td style="text-align: right;">-0.017</td>
@@ -2128,7 +2124,7 @@ Table W4: EV adoption y-standardized part-worths by vehicle segment and attribut
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><strong><span class="math inline">\(\mathrm{MSE}_\beta\)</span></strong></td>
-<td style="text-align: right;">0.0000</td>
+<td style="text-align: right;"></td>
 <td style="text-align: right;">0.0300</td>
 <td style="text-align: right;"><strong>0.0153</strong></td>
 <td style="text-align: right;">0.0353</td>
@@ -2779,7 +2775,7 @@ Table W5: Consumer rights y-standardized part-worths by product category and att
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><strong><span class="math inline">\(\mathrm{MSE}_\beta\)</span></strong></td>
-<td style="text-align: right;">0.0000</td>
+<td style="text-align: right;"></td>
 <td style="text-align: right;">0.0098</td>
 <td style="text-align: right;"><strong>0.0049</strong></td>
 <td style="text-align: right;">0.0032</td>
@@ -3353,7 +3349,7 @@ Table W6: AI &amp; offshoring y-standardized part-worths by country, arm, and at
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><strong><span class="math inline">\(\mathrm{MSE}_\beta\)</span></strong></td>
-<td style="text-align: right;">0.0000</td>
+<td style="text-align: right;"></td>
 <td style="text-align: right;">0.0077</td>
 <td style="text-align: right;"><strong>0.0068</strong></td>
 <td style="text-align: right;">0.0232</td>
@@ -3582,7 +3578,7 @@ Table W7: Vaccine incentives y-standardized part-worths by attribute
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><strong><span class="math inline">\(\mathrm{MSE}_\beta\)</span></strong></td>
-<td style="text-align: right;">0.0000</td>
+<td style="text-align: right;"></td>
 <td style="text-align: right;">0.0132</td>
 <td style="text-align: right;"><strong>0.0061</strong></td>
 <td style="text-align: right;">0.0064</td>
@@ -3831,7 +3827,7 @@ Table W8: Vaccine attributes y-standardized part-worths by attribute
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><strong><span class="math inline">\(\mathrm{MSE}_\beta\)</span></strong></td>
-<td style="text-align: right;">0.0000</td>
+<td style="text-align: right;"></td>
 <td style="text-align: right;">0.0101</td>
 <td style="text-align: right;"><strong>0.0039</strong></td>
 <td style="text-align: right;">0.0372</td>
@@ -3960,7 +3956,7 @@ Table W9: Food labels y-standardized part-worths by experimental arm
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><strong><span class="math inline">\(\mathrm{MSE}_\beta\)</span></strong></td>
-<td style="text-align: right;">0.0000</td>
+<td style="text-align: right;"></td>
 <td style="text-align: right;">0.0623</td>
 <td style="text-align: right;"><strong>0.0091</strong></td>
 <td style="text-align: right;">0.0439</td>
@@ -4215,7 +4211,7 @@ Table W10: Vending choice y-standardized part-worths by product category and lab
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><strong><span class="math inline">\(\mathrm{MSE}_\beta\)</span></strong></td>
-<td style="text-align: right;">0.0000</td>
+<td style="text-align: right;"></td>
 <td style="text-align: right;">0.0254</td>
 <td style="text-align: right;"><strong>0.0029</strong></td>
 <td style="text-align: right;">0.0405</td>
@@ -4338,7 +4334,7 @@ Table W11: Effective sample size of a human pilot alone and combined with off-th
 </figure>
 </div>
 <div data-custom-style="Table Note">
-<p><em>Note.</em> Pilot alone reports each dataset’s common small-pilot size (<span class="math inline">\(n = 36\)</span>; <span class="math inline">\(n = 50\)</span> for <code>Vending choice</code>, its smallest saved grid point at or above 36). Off-the-shelf and Choice-trained report effective sample sizes under empirical Bayes shrinkage (<a href="#eq-eb-shrinkage" class="quarto-xref">Equation&nbsp;8</a>) paired with the unmodified or pooled (<code>Drones + Electricity</code>) choice-trained decision model, matching mean y-standardized <span class="math inline">\(\mathrm{MSE}_\beta\)</span> (<a href="#eq-eval-mse" class="quarto-xref">Equation&nbsp;6</a>) over 200 pilot draws. Bold marks the higher effective sample size within each dataset and model scale.</p>
+<p><em>Note.</em> Pilot alone reports the small-pilot sample size for each dataset (<span class="math inline">\(n = 36\)</span>, or <span class="math inline">\(n = 50\)</span> for <code>Vending choice</code>, its smallest evaluated grid point at or above 36). Off-the-shelf and Choice-trained pair that same human pilot with either the off-the-shelf model or the pooled (<code>Drones + Electricity</code>) choice-trained model under empirical Bayes shrinkage (<a href="#eq-eb-shrinkage" class="quarto-xref">Equation&nbsp;8</a>). Each entry reports the effective human sample size across 200 random pilot draws. Bold marks the larger effective sample size within each dataset and model scale.</p>
 </div>
 </section>
 </section>

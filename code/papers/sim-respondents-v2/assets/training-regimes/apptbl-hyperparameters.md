@@ -2,10 +2,9 @@
 |:----------------------------------------------|:------------------------------------------------------------------------------------------------|
 | Base decision models                          | KEV-0.8B (`bf75a6a`), KEV-4B (`6cfce5c`), KEV-9B (`db029f0`)                                    |
 | Weights precision                             | bfloat16                                                                                        |
-| Decision-head dimension                       | 256                                                                                             |
+| Pointer-head dimension $d_p$                  | 256                                                                                             |
 | LoRA rank $r$                                 | 128                                                                                             |
 | LoRA scaling $\alpha_{\mathrm{LoRA}}$         | 128 (scale $\alpha_{\mathrm{LoRA}} / r = 1$)                                                    |
-| LoRA initialization                           | Shipped KEV rank-16 adapter copied into first 16 directions; remaining 112 zero-initialized     |
 | LoRA dropout                                  | 0.05                                                                                            |
 | LoRA target modules                           | All attention, MLP, and Gated DeltaNet linear projections                                       |
 | Optimizer                                     | AdamW ($\beta_1 = 0.9$, $\beta_2 = 0.999$, $\epsilon = 10^{-8}$)                                |
@@ -14,7 +13,7 @@
 | Weight decay                                  | 0.01                                                                                            |
 | Gradient-norm clipping                        | 1.0                                                                                             |
 | Epochs                                        | 3                                                                                               |
-| Mini-batch size $\lvert S \rvert$             | 40 tasks from a single training dataset                                                         |
+| Mini-batch size                               | Up to 40 tasks from a single training task variant                                              |
 | Random seed                                   | 42                                                                                              |
 | Validation cadence                            | Every 128 steps (plus step 0 and final step) on `Flights` and `EV adoption`                     |
 | Checkpoint selection                          | Lowest equal-weight average $\mathrm{nCE}$ across `Flights` and `EV adoption`                   |
