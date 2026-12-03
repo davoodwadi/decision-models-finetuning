@@ -3,9 +3,9 @@
 % vermilion = trainable theta), the repeated p_{t,k}(theta) glyph, and the panel subtitles.
 % Example: Electricity task wu2025:plan_choice:p14_p36_o6 (code/data/base.py:make_view, include_country=False as in the paper's runs).
 % No respondent covariates (the runs use no persona): the state is empty, so <state> is followed directly by <q>. Tokens: role names from
-% code/kev/kev/model.py:encode. Backbone: Qwen3.5 block (3 Gated DeltaNet + 1 gated attention) repeated L/4 times.
-% Notation follows the Methods: hat beta = OLS on human outcomes, bar beta(theta) = OLS on expected outcomes;
-% tilde beta = zero-centred part-worths divided by the human outcome SD sigma_{y,g} (eq-std-partworth), compared by MSE_beta.
+% code/kev/kev/model.py:encode. Backbone: Qwen3.5 block (3 Gated DeltaNet + 1 gated attention) repeated M times.
+% Notation follows the Methods: o_H^{(g)} and o_theta^{(g)} = human and model-predicted outcomes;
+% tilde beta_H, tilde beta_theta = zero-centered part-worths divided by the human outcome SD sigma_g (eq-std-partworth), compared by MSE_beta.
 % Bars and dots are illustrative values. Equation numbers: (1) eq-model-pmf, (2) eq-resp-ce, (4) eq-pop-ols, (5) eq-std-partworth, (6) eq-eval-mse.
 % Build: pdflatex fig_pipeline_v8.tex
 \documentclass[tikz,border=2pt]{standalone}
@@ -44,7 +44,7 @@
 \node[note, font=\scriptsize\itshape] at (fi.north west |- 0,-0.6) {Decision model input};
 
 \node[rawtxt, text width=4.5cm, anchor=north west] (rc) at ($(b2)+(0.56,-0.14)$) {%
-  \textit{Options} ($K_t = 2$)\\[1pt]
+  \textit{Options}\\[1pt]
   \renewcommand{\arraystretch}{1.2}%
   \begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.15cm}@{\hspace{3pt}}c@{\hspace{4pt}}c@{}}
                               & Choice 1 & Choice 2 \\ \hline
@@ -90,7 +90,7 @@
   \draw[draw=cline, fill=cfield, rounded corners=3pt] (bbtop) rectangle (bbse);
 \end{pgfonlayer}
 \node[font=\scriptsize, anchor=south, inner sep=1.5pt] at (L1.north) {$\times 3$};
-\node[font=\scriptsize, anchor=north east, inner sep=2pt] at (bbtop -| bbse) {$\times L/4$};
+\node[font=\scriptsize, anchor=north east, inner sep=2pt] at (bbtop -| bbse) {$\times M$};
 \node[font=\footnotesize, anchor=south west, inner sep=2pt] at (bbtop) {Pretrained LLM backbone};
 \coordinate (bbE) at (bbse |- L1.west);
 
@@ -167,21 +167,21 @@
 \draw[cline, line width=0.4pt] ($(gb)+(-0.05,0)$) -- ($(gb)+(0.46,0)$);
 \node[font=\scriptsize, text=cpred, anchor=north, inner sep=1.5pt] at ($(gb)+(0.2,0)$) {$p_{t,k}(\theta)$};
 
-\node[predbox, text width=1.5cm, anchor=north] (ob) at (7.9,-6.795) {$\bar{\mathbf{o}}^{(g)}(\theta)$\\[-1pt]{\scriptsize model}};
-\node[humanbox, text width=1.5cm, anchor=south] (oh) at (7.9,-8.645) {$\mathbf{o}^{(g)}$\\[-1pt]{\scriptsize human}};
+\node[predbox, text width=1.5cm, anchor=north] (ob) at (7.9,-6.795) {$\mathbf{o}_{\theta}^{(g)}$\\[-1pt]{\scriptsize model}};
+\node[humanbox, text width=1.5cm, anchor=south] (oh) at (7.9,-8.645) {$\mathbf{o}_{\mathrm{H}}^{(g)}$\\[-1pt]{\scriptsize human}};
 \draw[flow] ($(gb)+(0.55,0.25)$) -- (ob.west |- {$(gb)+(0,0.25)$});
-\node[box, text width=2.0cm, inner sep=3pt, minimum height=1.85cm] (ols) at (10.12,-7.72) {OLS on $\mathbf{X}^{(g)}$\\[0pt]\eqtag{4}\\[5pt]center, $\div\,\sigma_{y,g}$\\[0pt]\eqtag{5}};
-\node[box, text width=1.3cm, minimum height=1.85cm] (mse) at (15.52,-7.72) {$\mathrm{MSE}_\beta(\theta)$\\[1pt]\eqtag{6}};
+\node[box, text width=2.0cm, inner sep=3pt, minimum height=1.85cm] (ols) at (10.12,-7.72) {OLS on $\mathbf{X}^{(g)}$\\[0pt]\eqtag{4}\\[5pt]center, $\div\,\sigma_{g}$\\[0pt]\eqtag{5}};
+\node[box, text width=1.42cm, minimum height=1.85cm] (mse) at (15.52,-7.72) {{\footnotesize$\mathrm{MSE}_\beta(\tilde{\boldsymbol{\beta}}_\theta)$}\\[1pt]\eqtag{6}};
 \draw[flow] (ob.east) -- (ob.east -| ols.west);
 \draw[flow] (oh.east) -- (oh.east -| ols.west);
 
 % slope-by-slope comparison; illustrative values (cm from the zero line); shifted 0.15 cm right of its original place
 \begin{scope}[xshift=0.15cm]
 \draw[draw=cframe, fill=white, rounded corners=2pt] (11.4,-6.8) rectangle (14.3,-8.65);
-\fill[cpred] (11.65,-7.05) circle (1.7pt);
-\node[font=\scriptsize, text=cpred, anchor=west, inner sep=1pt] at (11.75,-7.05) {$\tilde{\boldsymbol{\beta}}^{(g)}(\theta)$};
-\fill[chuman] (13.12,-7.10) rectangle (13.22,-7.00);
-\node[font=\scriptsize, text=chuman, anchor=west, inner sep=1pt] at (13.27,-7.05) {$\tilde{\boldsymbol{\beta}}^{(g)}$};
+\fill[cpred] (11.95,-7.05) circle (1.7pt);
+\node[font=\scriptsize, text=cpred, anchor=west, inner sep=1pt] at (12.05,-7.05) {$\tilde{\boldsymbol{\beta}}_{\theta}$};
+\fill[chuman] (13.10,-7.10) rectangle (13.20,-7.00);
+\node[font=\scriptsize, text=chuman, anchor=west, inner sep=1pt] at (13.25,-7.05) {$\tilde{\boldsymbol{\beta}}_{\mathrm{H}}$};
 \draw[cframe, dash pattern=on 2pt off 1.5pt] (11.55,-7.95) -- (14.15,-7.95);
 \foreach \i/\bh/\bm in {0/0.40/0.10, 1/-0.20/0.15, 2/0.10/0.45, 3/-0.05/-0.40, 4/-0.42/-0.12} {
   \draw[cline!60, line width=0.6pt] (11.85+0.55*\i,-7.95+\bh) -- (11.85+0.55*\i,-7.95+\bm);

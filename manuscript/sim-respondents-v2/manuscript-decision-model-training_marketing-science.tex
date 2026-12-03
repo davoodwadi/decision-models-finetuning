@@ -336,24 +336,23 @@
 Researchers increasingly use large language models (LLMs) as synthetic
 respondents in conjoint analysis and randomized experiments, yet
 off-the-shelf models severely bias downstream econometric inference.
-Post-inference adjustment methods debias synthetic outputs with
+Post-inference calibration methods debias synthetic outputs with
 target-study human data, yet their efficiency depends on how closely the
 underlying model approximates human preferences. We study open-weight
-KEV decision models (System One architectures), which output exact
-choice probabilities over valid options in a single forward pass. Using
-choice training, we update decision-model weights on historical choice
-microdata via conditional maximum likelihood. Across three scales (0.8B,
-4B, and 9B), choice training on two binary-choice studies lowers
-part-worth error by 12\% to 99\% across six unseen studies spanning new
-domains and response formats. Even the smallest choice-trained model
-(0.8B) achieves nearly sevenfold lower average error than the largest
-off-the-shelf model (9B). For marketing practitioners, pairing a
-choice-trained model with a small pilot via Empirical Bayes outperforms
-both the pilot alone and an off-the-shelf model with the same pilot. A
-pilot of 36 to 50 respondents matches the error of 66 to 601 human
-respondents (versus 41 to 264 off-the-shelf), showing how choice
-training on archival studies complements post-inference adjustment to
-reduce recruitment costs and accelerate market research.
+KEV decision models (System One architectures), which output choice
+probabilities over valid options in a single forward pass. We update
+decision-model weights on historical choice microdata via conditional
+maximum likelihood. Across three model scales (0.8B, 4B, and 9B), choice
+training on only two binary-choice studies lowers part-worth error by
+12\% to 99\% across six unseen studies spanning new domains and response
+formats. Even the smallest choice-trained model (0.8B) achieves nearly
+sevenfold lower average error than the largest off-the-shelf model (9B).
+For researchers, combining a small human pilot (36 or 50 respondents)
+with a choice-trained model via empirical Bayes matches the performance
+of 66 to 601 human respondents (vs.~41 to 264 respondents when using an
+off-the-shelf model). Choice training on archival studies thus
+complements post-inference calibration to reduce recruitment costs and
+accelerate behavioral research.
 
 \textbf{Keywords.} decision models, large language models, synthetic
 respondents, econometric inference, marketing research
@@ -371,27 +370,26 @@ for human responses severely biases downstream regressions (Leng et al.
 2026, Wang et al. 2026). Optimized for single-label objective benchmarks
 (e.g., mathematics and factual questions) and safety compliance, these
 models are rewarded for concentrating probability mass on one answer. As
-a result, they exhibit mode collapse (i.e., repeating nearly the same
-choice on identical queries), prompt sensitivity, and refusals. Human
-respondents with identical observed traits instead differ in unobserved
-preferences, so simulating human choices requires an interior
-probability distribution over all plausible options. Beyond these
-statistical biases, autoregressive text generation also requires costly
-Monte Carlo sampling to approximate choice probabilities (Wadi and
-Fredette 2025).
+a result, they exhibit mode collapse---repeating nearly the same choice
+on identical queries. In contrast, human respondents facing the same
+choice task differ in unobserved preferences, so simulating human
+choices requires matching the underlying human probability distribution
+rather than collapsing onto a single option. Moreover, autoregressive
+text generation also requires costly Monte Carlo sampling to approximate
+choice probabilities (Wadi and Fredette 2025).
 
-Recent work addresses these biases either after inference or by updating
-model weights. Post-inference adjustment methods keep model weights
+Recent work addresses these biases by updating model weights or
+post-inference calibration. Updating model weights on human data in
+marketing has struggled to remove regression bias or generalize to new
+domains (Brand et al. 2023, Ye et al. 2025, Wang et al. 2026). Outside
+marketing, behavioral foundation models rely on hundreds of studies and
+evaluate choice prediction or response distributions rather than
+econometric treatment effects ({Binz et al.} 2025, Kolluri et al. 2025).
+Alternatively, post-inference calibration methods keep model weights
 fixed and use target-study human data to debias or reweight synthetic
-outputs (Leng et al. 2026, Wang et al. 2026). These methods preserve
-valid inference, yet their efficiency gains over human respondents alone
-hinge on how closely the underlying model approximates human preferences
-(Hullman et al. 2026). Alternatively, updating LLM weights on human data
-in marketing has struggled to remove regression bias or generalize to
-new domains (Brand et al. 2023, Ye et al. 2025, Wang et al. 2026).
-Outside marketing, behavioral foundation models rely on hundreds of
-studies and evaluate predictive fit rather than recovering econometric
-treatment effects ({Binz et al.} 2025, Kolluri et al. 2025).
+outputs (Leng et al. 2026, Wang et al. 2026). For these methods, the
+gain over using human respondents alone hinges on how closely the
+underlying model approximates human preferences (Hullman et al. 2026).
 
 In this research, we instead study decision models, which adapt a
 language model's backbone to score candidate options directly (Geuter et
@@ -399,49 +397,45 @@ al. 2026, Palmer 2026, Wadi and Ma 2026). In a single forward pass,
 these models return choice probabilities over only the valid options,
 which eliminates Monte Carlo sampling cost and yields exact expected OLS
 treatment effects. However, because off-the-shelf decision models are
-also trained on single-label objective benchmarks, they still incur
-substantial econometric error (Gao et al. 2026). To address this error,
-we use choice training (i.e., updating decision-model weights) before
-inference on human choice microdata. Choice training minimizes
-respondent-level cross-entropy, which is equivalent to conditional
-maximum likelihood estimation. We first ask whether choice training on
-two historical studies lowers treatment-effect error on unseen studies
-without target-study human data. We then test whether combining a
-choice-trained model with a small target-study human pilot via Empirical
-Bayes shrinkage outperforms both the human pilot alone and an
-off-the-shelf model combined with the same pilot.
+also trained on single-label objective benchmarks, they still
+concentrate probability mass onto a single option at inference and incur
+substantial econometric error. To address this error, we use choice
+training (i.e., updating decision-model weights). Choice training
+minimizes respondent-level cross-entropy, which is equivalent to
+conditional maximum likelihood estimation. We first ask whether choice
+training on two historical studies lowers treatment-effect error on
+unseen studies without target-study human data. We then test whether
+combining a choice-trained model with a small target-study human pilot
+via empirical Bayes shrinkage outperforms both the human pilot alone and
+an off-the-shelf model combined with the same pilot.
 
-We evaluate choice training across three open-weight decision-model
+We perform choice training across three open-weight decision-model
 scales (0.8B, 4B, and 9B parameters; Palmer 2026) using ten empirical
 choice datasets. We train on two binary-choice datasets, select
 checkpoints on two validation datasets, and evaluate unseen-study
 transfer on six held-out test datasets spanning new domains and response
 formats (including three-option and sixteen-option choices, and
-five-point ratings). In Experiment 1, with no target-study human data,
-pooled choice training lowers both part-worth estimation error and
-cross-entropy on every held-out test dataset and model scale, reducing
-part-worth error by 12\% to 99\%. Moreover, even the smallest
-choice-trained model (0.8B parameters) achieves nearly sevenfold lower
-average part-worth error across the unseen studies than the largest
-off-the-shelf model (9B parameters), showing that choice training
-improves recovery more effectively than scaling parameters alone. In
-Experiment 2, combining a choice-trained model with a small target-study
-human pilot outperforms both the human pilot alone and an off-the-shelf
-model combined with the same pilot across every unseen study, model
-scale, and pilot size. For a small pilot of 36 to 50 respondents, this
-combination matches the estimation error of 66 to 601 human respondents
-alone, compared with 41 to 264 when using an off-the-shelf model.
+five-point ratings). In Experiment 1, choice training lowers both
+part-worth estimation error and cross-entropy on every held-out test
+dataset and model scale compared to off-the-shelf models. Moreover, even
+the smallest choice-trained model (0.8B parameters) achieves nearly
+sevenfold lower average part-worth error across the unseen studies than
+the largest off-the-shelf model (9B parameters). In Experiment 2,
+combining a choice-trained model with a small target-study human pilot
+outperforms both the human pilot alone and an off-the-shelf model
+combined with the same pilot across every unseen study, model scale, and
+pilot size. For a small pilot of 36 to 50 respondents, this combination
+matches the estimation error of 66 to 601 human respondents alone,
+compared with 41 to 264 when using an off-the-shelf model.
 
 Our research makes the following contributions to the literature on
 synthetic respondents in marketing and behavioral research. First, we
-show that pre-inference choice training enables compact decision models
-to transfer from only two historical studies to unseen studies across
-new domains and response formats, without target-study human data.
-Second, we establish that pre-inference choice training and
-post-inference adjustment operate as complements rather than
-substitutes. Lowering model bias before inference amplifies the
-efficiency gains from combining synthetic estimates with a small human
-pilot, allowing researchers to reach the same estimation error with
+show that choice training enables compact decision models to learn from
+small datasets of human choice data and generalize to unseen studies
+across new domains and response formats. Second, we show that
+pre-inference choice training and post-inference calibration can be
+combined to reduce the number of human participants required for pilot
+studies, allowing researchers to reach the same estimation error with
 substantially fewer human respondents.
 
 \section{Methodology}\label{sec-methodology}
@@ -473,7 +467,7 @@ pointer head that scores all \(K_t\) options in one forward pass
 (Figure~\ref{fig-pipeline}, panel b; Web Appendix A). For each option
 \(k\), the model computes a real-valued score \(z_{t,k}(\theta)\) from
 \(c_t\), where \(\theta\) consists of trainable low-rank adaptation
-(LoRA) weights (Hu et al. 2021) on the backbone and the pointer-head
+(LoRA) weights on the backbone (Hu et al. 2021) and the pointer-head
 parameters. Applying a softmax transformation produces the conditional
 choice probabilities:
 \begin{equation}\protect\phantomsection\label{eq-model-pmf}{
@@ -485,38 +479,40 @@ directly over \(\{1, \dots, K_t\}\) without text decoding, out-of-set
 outputs have zero probability by construction.
 
 \textbf{Choice training.} Off-the-shelf decision models are trained on
-deterministic tasks with single-label answers, so the true conditional
-distribution places all probability mass on one option and minimizing
-cross-entropy pushes predicted probabilities \(p_{t,k}(\theta)\) toward
-zero and one. In contrast, respondents facing the same choice task
-\(c_t\) in human studies differ in unobserved preferences. The true
-population choice distribution
-\(\mathbf{q}_t = (q_{t,1}, \dots, q_{t,K_t})\), with
-\(q_{t,k} = P(y_{t,k} = 1 \mid c_t)\), therefore spreads probability
-mass across options rather than collapsing onto a single mode.
+single-label classification and rule-based tasks (e.g., news topic
+classification, reading comprehension, intent routing, programmatic
+policy rules, and consumer-complaint routing), where each task has one
+correct label and the true conditional distribution places all
+probability mass on one option (Palmer 2026). Minimizing cross-entropy
+on such targets pushes the score differences
+\(z_{t,k}(\theta) - z_{t,m}(\theta)\) in Equation~\ref{eq-model-pmf} to
+large magnitudes. As a result, predicted probabilities
+\(p_{t,k}(\theta)\) approach zero and one, even on unseen choice tasks
+where human choices are evenly split
+(Figure~\ref{fig-choice-distributions}).
 
 Choice training updates \(\theta\) before inference on historical
 respondent-level choice microdata (Figure~\ref{fig-pipeline}, panel c).
-Starting from the off-the-shelf model checkpoint, we treat each task as
-an independent observation (i.e., a pooled likelihood), although each
-respondent may complete several tasks. We minimize empirical
-cross-entropy over mini-batches \(S\) of historical tasks:
+Starting from the off-the-shelf checkpoint, we treat each task as an
+independent observation (i.e., a pooled likelihood), although each
+respondent may complete several tasks, and minimize empirical
+cross-entropy across the \(T\) historical training tasks:
 \begin{equation}\protect\phantomsection\label{eq-resp-ce}{
-\mathcal{L}_{\mathrm{CE}}(\theta; S) = -\frac{1}{|S|} \sum_{t \in S} \sum_{k=1}^{K_t} y_{t,k} \log p_{t,k}(\theta).
+\mathcal{L}_{\mathrm{CE}}(\theta) = -\frac{1}{T} \sum_{t=1}^{T} \sum_{k=1}^{K_t} y_{t,k} \log p_{t,k}(\theta).
 }\end{equation} Minimizing Equation~\ref{eq-resp-ce} is equivalent to
 pooled conditional maximum likelihood estimation of
-Equation~\ref{eq-model-pmf}. This objective is respondent-level because
-each term uses an individual respondent's observed choice vector
-\(\mathbf{y}_t = (y_{t,1}, \dots, y_{t,K_t})\). Taking expectations over
-\(\mathbf{y}_t \sim \mathbf{q}_t\) conditional on \(c_t\) decomposes the
-expected task loss as
+Equation~\ref{eq-model-pmf}, using each respondent's observed one-hot
+choice vector \(\mathbf{y}_t = (y_{t,1}, \dots, y_{t,K_t})\). Taking
+expectations over the true population choice distribution
+\(\mathbf{y}_t \sim \mathbf{q}_t = (q_{t,1}, \dots, q_{t,K_t})\), with
+\(q_{t,k} = P(y_{t,k} = 1 \mid c_t)\), decomposes the expected task loss
+as
 
 \begin{equation}\protect\phantomsection\label{eq-ce-kl}{
-\begin{aligned}
-\mathbb{E}_{\mathbf{y}_t \sim \mathbf{q}_t}\!\left[-\sum_{k=1}^{K_t} y_{t,k} \log p_{t,k}(\theta)\right]
-&= -\sum_{k=1}^{K_t} q_{t,k} \log p_{t,k}(\theta) \\
-&= H(\mathbf{q}_t) + D_{\mathrm{KL}}\!\big(\mathbf{q}_t \,\|\, \mathbf{p}_t(\theta)\big),
-\end{aligned}
+\begin{gathered}
+\mathbb{E}_{\mathbf{y}_t \sim \mathbf{q}_t}\!\left[-\sum_{k=1}^{K_t} y_{t,k} \log p_{t,k}(\theta)\right] = -\sum_{k=1}^{K_t} q_{t,k} \log p_{t,k}(\theta) \\
+\text{} = H(\mathbf{q}_t) + D_{\mathrm{KL}}\!\big(\mathbf{q}_t \,\|\, \mathbf{p}_t(\theta)\big),
+\end{gathered}
 }\end{equation}
 
 where
@@ -529,21 +525,19 @@ is the Kullback-Leibler (KL) divergence. Because \(H(\mathbf{q}_t)\)
 does not depend on \(\theta\) and
 \(D_{\mathrm{KL}}(\mathbf{q}_t \,\|\, \mathbf{p}_t(\theta)) \ge 0\) with
 equality if and only if \(\mathbf{p}_t(\theta) = \mathbf{q}_t\),
-cross-entropy is a strictly proper scoring rule (i.e., its expected
-value is minimized only by the true choice distribution).
+cross-entropy is a strictly proper scoring rule.
 
-Equation~\ref{eq-ce-kl} resolves an apparent tension in our objective
-function. Choice training minimizes the same cross-entropy loss on the
-same one-hot label format as training regimes with a single correct
-answer, yet the two differ in the distribution of \(\mathbf{q}_t\). On
-objective tasks, \(\mathbf{q}_t\) puts all probability mass on the
-correct option (\(H(\mathbf{q}_t) = 0\)), so minimizing the KL term
-drives \(\mathbf{p}_t(\theta)\) toward zero and one. On human choice
-data, because different respondents facing the same task \(c_t\) choose
-differently, \(\mathbf{q}_t\) is interior (\(H(\mathbf{q}_t) > 0\)), so
-the same loss drives \(\mathbf{p}_t(\theta)\) toward interior choice
-probabilities rather than the most common option. Each one-hot choice is
-a single draw from \(\mathbf{q}_t\), so training requires no aggregate
+Equation~\ref{eq-ce-kl} explains why minimizing the same cross-entropy
+loss on one-hot labels produces different behavior on objective
+benchmarks and human choices. When each task has one correct answer
+(\(H(\mathbf{q}_t) = 0\)), minimizing KL divergence drives
+\(\mathbf{p}_t(\theta)\) toward zero and one. When respondents facing
+the same choice task \(c_t\) differ in unobserved preferences,
+minimizing the same loss matches \(\mathbf{p}_t(\theta)\) to
+\(\mathbf{q}_t\), keeping predicted probabilities split when preferences
+diverge and sharp when respondents agree
+(Figure~\ref{fig-choice-distributions}). Because each one-hot choice is
+a single draw from \(\mathbf{q}_t\), training requires no aggregate
 choice shares. This property is essential in randomized conjoint designs
 with many attribute combinations, where each unique task \(c_t\) is
 typically observed only once and empirical choice shares cannot be
@@ -736,7 +730,7 @@ Because \(B^2(\theta)\) and \(V_n\) are unknown to the researcher, we
 estimate both from \(S_n\) alone. Under the same approximation,
 \(D^2 = \frac{1}{P}\lVert \boldsymbol{\beta}_{S_n}^{\mathrm{zc}} - \boldsymbol{\beta}_{\theta}^{\mathrm{zc}} \rVert_2^2\)
 satisfies \(\mathbb{E}_{S_n}[D^2] \approx B^2(\theta) + V_n\),
-motivating the positive-part Empirical Bayes estimator (Armstrong et al.
+motivating the positive-part empirical Bayes estimator (Armstrong et al.
 2022, Rosenman et al. 2023):
 
 \begin{equation}\protect\phantomsection\label{eq-eb-shrinkage}{
@@ -822,8 +816,17 @@ three-option vaccine conjoint with an outside option
 selection (\texttt{Vending\ choice}). Each choice task is serialized
 from its verbatim task instructions, profile attributes, and choice
 options in a standardized text format (Figure~\ref{fig-pipeline}, panel
-a). We release our standalone data standardization pipeline so future
-work can train and evaluate models directly on these datasets.
+a). Pretraining contamination is unlikely to explain our transfer
+results. KEV's documented training corpus contains only
+text-classification, policy, document, and software-engineering tasks
+rather than choice microdata (Palmer 2026), and several underlying
+studies were published in late 2025 or 2026 (\texttt{Food\ labels},
+\texttt{Flights}, \texttt{Consumer\ rights}, and
+\texttt{AI\ \&\ offshoring}). Moreover, off-the-shelf KEV incurs large
+errors across both older and newer held-out test datasets
+(Table~\ref{tbl-results-mse}), ruling out memorization as an alternative
+explanation. We release our standalone data standardization pipeline so
+future work can train and evaluate models directly on these datasets.
 
 \begin{longtable}[]{@{}
   >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.3059}}
@@ -966,7 +969,17 @@ checkpoints clustering far below the off-the-shelf baseline. However,
 each single-dataset regime increases error on at least one held-out test
 dataset, whereas pooling both studies is the only regime that
 consistently improves over the off-the-shelf baseline everywhere while
-also delivering the strongest validation performance.
+also delivering the strongest validation performance. This pooling
+advantage does not appear to stem from training volume alone:
+\texttt{Drones} contains nearly twice as many tasks as
+\texttt{Electricity} (36,297 vs.~18,591) yet yields higher average
+held-out \(\mathrm{MSE}_\beta\) at all three scales. Moreover, at a
+matched exposure of 384 steps (about 15,360 unique tasks, under one
+epoch of either dataset), \texttt{Drones\ +\ Electricity} already
+outperforms both single-dataset regimes on composite validation
+\(\mathrm{nCE}\) across every scale (0.900 vs.~0.921 and 0.940 at 0.8B;
+0.863 vs.~0.891 and 0.878 at 4B; 0.851 vs.~0.877 and 0.876 at 9B),
+pointing to study diversity rather than sheer task volume.
 
 \begin{figure}
 
@@ -1000,6 +1013,14 @@ Average \(\mathrm{MSE}_\beta\) falls from 0.0056 for pooled
 \texttt{KEV-9B}, with choice-trained \texttt{KEV-9B} outperforming
 \texttt{KEV-0.8B} on every held-out test dataset and reducing average
 error nearly eighteenfold relative to off-the-shelf \texttt{KEV-9B}.
+Against a zero-slope null baseline
+(\(\hat{\boldsymbol{\beta}} = \mathbf{0}\), mean held-out
+\(\mathrm{MSE}_\beta = 0.0107\)), off-the-shelf checkpoints perform
+worse than predicting zero on 13 of 18 held-out cells (averaging 2.0 to
+3.7 times higher error). In contrast, every choice-trained checkpoint
+across all three regimes and scales beats this zero-slope baseline on
+every validation and held-out dataset, with pooled \texttt{KEV-9B}
+reducing error 65\% to 88\% below zero across held-out datasets.
 
 \nexttablesize{\scriptsize}
 
@@ -1118,37 +1139,90 @@ Vending choice & 0.0998 & 1.557 & 0.0007 & \textbf{1.008} &
 \end{longtable}
 
 \emph{Note.} \(\mathrm{MSE}_\beta\) is y-standardized part-worth mean
-squared error (Equation~\ref{eq-eval-mse}). \(\mathrm{nCE}\) is
-chance-normalized cross-entropy, defined as mean task cross-entropy
-divided by the uniform-guessing baseline \(\log K_t\), where \(1.000\)
-equals uniform guessing (Section~\ref{sec-methodology}). Within each
-model panel, \texttt{Flights} and \texttt{EV\ adoption} are validation
-datasets and the remaining six are held-out test datasets. Lower values
-indicate better performance on both metrics. Bold marks the lowest value
-per model, dataset, and metric, including ties at the reported
-precision.
+squared error (Equation~\ref{eq-eval-mse}); the zero-slope null baseline
+(\(\hat{\boldsymbol{\beta}} = \mathbf{0}\), corresponding to uniform
+choice probabilities) yields \(\mathrm{MSE}_\beta\) of 0.0200
+(\texttt{Flights}), 0.0298 (\texttt{EV\ adoption}), 0.0093
+(\texttt{Consumer\ rights}), 0.0121 (\texttt{AI\ \&\ offshoring}),
+0.0069 (\texttt{Vaccine\ incentives}), 0.0073
+(\texttt{Vaccine\ attributes}), 0.0220 (\texttt{Food\ labels}), and
+0.0063 (\texttt{Vending\ choice}; held-out mean 0.0107).
+\(\mathrm{nCE}\) is chance-normalized cross-entropy, defined as mean
+task cross-entropy divided by the uniform-guessing baseline
+\(\log K_t\), where \(1.000\) equals uniform guessing
+(Section~\ref{sec-methodology}). Within each model panel,
+\texttt{Flights} and \texttt{EV\ adoption} are validation datasets and
+the remaining six are held-out test datasets. Lower values indicate
+better performance on both metrics. Bold marks the lowest value per
+model, dataset, and metric, including ties at the reported precision.
 
-Attribute-level estimates illuminate why choice training works and what
-error remains (Web Appendix C). On multi-option and experimental studies
-in particular, off-the-shelf decision models severely exaggerate
-part-worth magnitudes, reflecting the mode collapse induced by
-single-label pretraining, and often distort the relative ordering of
-attributes. Choice training pulls these inflated slopes back toward
-human magnitudes while generally improving the relative ordering of
-predicted part-worths across attributes. These gains cannot be explained
-by price sensitivity learned from the training datasets alone, because
-large reductions appear both on studies with no price attribute
-(\texttt{Food\ labels}, \texttt{Vending\ choice}, and
-\texttt{Vaccine\ attributes}) and on the non-price job attributes of
-\texttt{AI\ \&\ offshoring}. At the same time, choice training narrows
-rather than eliminates the gap to human estimates: visible attenuation
-and localized bias persist on individual attributes even at the 9B scale
-(\quartoappfigref{appfig-consumer-rights-computers-slopes} through
+Task-level choice distributions and attribute-level slopes illuminate
+why choice training works and what error remains
+(Figure~\ref{fig-choice-distributions}; Web Appendix C). On high-entropy
+tasks where human respondents are split, off-the-shelf \texttt{KEV-9B}
+pins 0.99 onto drone delivery in \texttt{Drones} (versus 0.50 human) and
+0.85 onto the high-sodium product in the unseen three-option
+\texttt{Food\ labels} task (versus 0.04 human), whereas pooled choice
+training recovers interior distributions closely tracking human shares
+(0.47 and 0.53 in \texttt{Drones}; 0.47, 0.23, and 0.31 in
+\texttt{Food\ labels}). Crucially, choice training does not merely
+flatten probabilities toward uniform guessing. On low-entropy tasks
+where respondents largely agree, choice training remains sharp (0.98 on
+the dominant ground-delivery option in \texttt{Drones} and 0.74 on the
+healthier tortillas in \texttt{Food\ labels}, closely matching 0.99 and
+0.78 human shares), whereas off-the-shelf \texttt{KEV-9B} either
+collapses onto the strictly dominated drone (0.92) or overshoots (0.96,
+placing 0.00 on \texttt{Same}). Because choice training both adjusts
+dispersion selectively and reverses misranked modes on an unseen domain
+and response format, its gains reflect more than uniform logit softening
+and cannot be attributed to price sensitivity alone, as large reductions
+appear on studies with no price attribute (\texttt{Food\ labels},
+\texttt{Vending\ choice}, and \texttt{Vaccine\ attributes}) and on the
+non-price job attributes of \texttt{AI\ \&\ offshoring}. At the
+attribute level, choice training pulls inflated off-the-shelf
+part-worths back toward human magnitudes while improving relative
+attribute orderings, yet localized bias and residual probability error
+persist even at the 9B scale (e.g., 0.23 versus 0.04 on
+\texttt{Product\ B} in \texttt{Food\ labels};
+\quartoappfigref{appfig-consumer-rights-computers-slopes} through
 \quartoappfigref{appfig-vending-choice-slopes}). This residual gap
 directly motivates Experiment 2, which tests whether combining a
 choice-trained model with a small target-study human pilot closes the
 remaining error more efficiently than either the pilot alone or an
 off-the-shelf model.
+
+\begin{figure}
+
+\centering{
+
+\includegraphics[width=1\linewidth,height=\textheight,keepaspectratio]{manuscript-training-assets/fig-choice-distributions.png}
+
+}
+
+\caption{\label{fig-choice-distributions}Human and model choice
+distributions on high- and low-entropy tasks}
+
+\vspace{\abovecaptionskip}
+
+\noindent \emph{Note.} Bars report empirical human choice shares
+alongside predicted choice probabilities from off-the-shelf and pooled
+(\texttt{Drones\ +\ Electricity}) choice-trained \texttt{KEV-9B} across
+a training dataset (\texttt{Drones}) and a held-out test dataset
+(\texttt{Food\ labels}). Top panels show high-entropy tasks where
+respondents split across options; bottom panels show low-entropy tasks
+where respondents largely agree. In \texttt{Drones}, the high-entropy
+task trades off a \$0, 45-minute ground vehicle against a \$0, 20-minute
+no-privacy drone (\(n = 84\), normalized entropy = 1.00), whereas the
+low-entropy task pits a \$3, 45-minute ground vehicle against a strictly
+worse \$5, 45-minute no-privacy drone (\(n = 81\), normalized entropy =
+0.10). In \texttt{Food\ labels}, respondents judge which product is
+healthier (or \texttt{Same}): the high-entropy task compares Healthy
+Request soup (no label) against Beef Stew (\texttt{High\ In:\ Sodium},
+\(n = 945\), normalized entropy = 0.74), whereas the low-entropy task
+compares all-green corn tortillas against yellow-fat, red-sodium flour
+tortillas (\(n = 935\), normalized entropy = 0.55).
+
+\end{figure}%
 
 \section{Experiment 2}\label{sec-exp2}
 
@@ -1179,14 +1253,14 @@ shaded band between the gray and navy curves directly demonstrates that
 pre-inference choice training and post-inference adjustment act as
 complements. When an off-the-shelf model carries severe prior bias, as
 on \texttt{Vaccine\ attributes}, \texttt{Food\ labels}, and
-\texttt{Vending\ choice}, Empirical Bayes shrinkage protects against
+\texttt{Vending\ choice}, empirical Bayes shrinkage protects against
 that bias by placing almost all weight on the noisy pilot, leaving the
 off-the-shelf combination nearly indistinguishable from the human pilot
 alone. Because choice training removes most of that bias before
-inference, Empirical Bayes can safely borrow substantially more strength
+inference, empirical Bayes can safely borrow substantially more strength
 from the synthetic estimates. Moreover, unlike relying on a synthetic
 model alone, which stalls at a fixed horizontal bias floor, the
-Empirical Bayes combination continues to improve as pilot size grows and
+empirical Bayes combination continues to improve as pilot size grows and
 eventually outperforms both the model alone and the pilot alone. Scaling
 model parameters from \texttt{KEV-0.8B} to \texttt{KEV-9B} further
 widens this advantage: larger choice-trained models steadily push the
@@ -1340,12 +1414,6 @@ Forsythe CR, Gillingham KT, Michalek JJ, Whitefoot KS (2023) Technology
 advancement is driving electric vehicle adoption. \emph{Proceedings of
 the National Academy of Sciences} 120(23):e2219396120.
 \url{https://doi.org/10.1073/pnas.2219396120}.
-
-\bibitem[\citeproctext]{ref-gao2026choicesfewerdecisionsordinalscale}
-Gao T, Li J, Li Z, Chang Y, Wu Y (2026)
-\href{https://arxiv.org/abs/2609.38827}{More choices, fewer decisions:
-Ordinal-scale bias in {JEV}-like direct-decision models}. \emph{arXiv
-preprint arXiv:2609.38827}.
 
 \bibitem[\citeproctext]{ref-geuter2026releasinginnerjevsimple}
 Geuter J, Cheng A, Alvarez-Melis D (2026)
@@ -3470,7 +3538,7 @@ Vending choice & 50 & 58 & \textbf{176} & 54 & \textbf{235} & 52 &
 \emph{Note.} Pilot alone reports each dataset's common small-pilot size
 (\(n = 36\); \(n = 50\) for \texttt{Vending\ choice}, its smallest saved
 grid point at or above 36). Off-the-shelf and Choice-trained report
-effective sample sizes under Empirical Bayes shrinkage
+effective sample sizes under empirical Bayes shrinkage
 (Equation~\ref{eq-eb-shrinkage}) paired with the unmodified or pooled
 (\texttt{Drones\ +\ Electricity}) choice-trained decision model,
 matching mean y-standardized \(\mathrm{MSE}_\beta\)
