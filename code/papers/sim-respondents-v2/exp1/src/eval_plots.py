@@ -8,9 +8,9 @@ All plotting helpers operate strictly on CPU using cached evaluation tables prod
   4. `norm_beta_mse`  — Range-normalized part-worth MSE (Sawtooth Zero-Centered Diffs, unit mean attribute range;
                         scale-free structural preference recovery).
 
-Visual style mirrors `fig-results-overall`, `fig-results-laptops-slopes`, and `appfig-training-curves`:
-  - Open white circles for `Off-the-shelf`; teal (`#2E8B78`) for `Electricity`; burnt orange (`#D55E00`) for `Drones`;
-    dark navy (`#1B365D`) for `Drones + Electricity`.
+Visual style is imported from the central style repository (`assets/plot_style.py`):
+  - `Off-the-shelf`, `Electricity`, `Drones`, `Drones + Electricity`, and `Human` colors, markers,
+    offsets, line styles, and typography defaults all come from `plot_style.ENTITY_STYLES`.
   - Shared axes across model scales (`KEV-0.8B`, `KEV-4B`, `KEV-9B`) so datasets and model sizes compare directly.
 """
 
@@ -20,6 +20,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import sys
 
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
@@ -28,6 +29,39 @@ import matplotlib.ticker as mticker
 import matplotlib.transforms as mtransforms
 import numpy as np
 import pandas as pd
+
+_ASSETS_DIR = Path(__file__).resolve().parents[2] / "assets"
+if not (_ASSETS_DIR / "plot_style.py").is_file():
+    raise FileNotFoundError(f"Missing central plot style module at {_ASSETS_DIR / 'plot_style.py'}")
+if str(_ASSETS_DIR) not in sys.path:
+    sys.path.insert(0, str(_ASSETS_DIR))
+
+from plot_style import (
+    CONNECTOR_COLOR,
+    CURVE_GRID_COLOR,
+    DIVIDER_COLOR,
+    ENTITY_STYLES,
+    FIG2_STYLE,
+    GRID_COLOR,
+    IMPROVE_TINT,
+    MARKER_DARK_EDGE,
+    MUTED_COLOR,
+    REF_LINE_COLOR,
+    REGIME_PLOT_COLORS,
+    REGIME_Y_OFFSETS,
+    REGRESS_TINT,
+    ROW_BAND_COLOR,
+    TEXT_COLOR,
+    apply_paper_style,
+    get_entity_style,
+    legend_bar_handle,
+    legend_human_tick_handle,
+    legend_line_handle,
+    legend_marker_handle,
+    line_kwargs,
+    save_figure,
+    scatter_kwargs,
+)
 
 from src.ols import centered_partworths_df, compute_centered_ols_metrics
 from src.studies import (
@@ -46,15 +80,7 @@ from src.test_eval_cache import (
     load_study_sigmas,
 )
 
-# ---------------------------------------------------------------- canonical styling & labels
-
-TEXT_COLOR = "#2B2B2B"
-MUTED_COLOR = "#52514E"
-REF_LINE_COLOR = "#6E6A64"
-GRID_COLOR = "#D4D2CC"
-CONNECTOR_COLOR = "#C8C4BC"
-IMPROVE_TINT = "#E8F5E9"
-REGRESS_TINT = "#FDECEA"
+# ---------------------------------------------------------------- canonical ordering & labels
 
 SIZE_ORDER: tuple[str, ...] = ("0.8b", "4b", "9b")
 SIZE_DISPLAY_LABELS: dict[str, str] = {
@@ -64,24 +90,7 @@ SIZE_DISPLAY_LABELS: dict[str, str] = {
 }
 
 REGIME_ORDER: tuple[str, ...] = ("off-the-shelf", "electricity", "drones", "drones-electricity")
-REGIME_DISPLAY_LABELS: dict[str, str] = {
-    "off-the-shelf": "Off-the-shelf",
-    "electricity": "Electricity",
-    "drones": "Drones",
-    "drones-electricity": "Drones + Electricity",
-}
-REGIME_PLOT_COLORS: dict[str, str] = {
-    "off-the-shelf": TEXT_COLOR,
-    "electricity": "#2E8B78",
-    "drones": "#D55E00",
-    "drones-electricity": "#1B365D",
-}
-REGIME_Y_OFFSETS: dict[str, float] = {
-    "off-the-shelf": 0.0,
-    "electricity": 0.16,
-    "drones": -0.16,
-    "drones-electricity": 0.0,
-}
+REGIME_DISPLAY_LABELS: dict[str, str] = {slug: ENTITY_STYLES[slug].label for slug in REGIME_ORDER}
 
 DATASET_DISPLAY_LABELS: dict[str, str] = {
     "kriner2026": "Flights",
@@ -448,20 +457,37 @@ def plot_metric_dumbbell(
             for key, label in summary_defs:
                 display_labels[key] = label
 
-    ordered_keys, y_positions, group_spans, divider_ys = _layout_group_rows(resolved_groups)
-    y_min = float(y_positions[0]) - 0.58
-    y_max = float(y_positions[-1]) + 0.58
+    apply_paper_style()
+
+    ordered_keys, y_positions, group_spans, divider_ys = _layout_group_rows(
+        resolved_groups,
+        group_gap=FIG2_STYLE.group_gap,
+    )
+    y_min = float(y_positions[0]) - 0.65
+    y_max = float(y_positions[-1]) + 0.65
 
     sizes = _ordered_sizes(plot_df)
     regimes = _ordered_regimes(plot_df, include_ots=True)
+    draw_regimes = [slug for slug in FIG2_STYLE.draw_order if slug in regimes] + [
+        slug for slug in regimes if slug not in FIG2_STYLE.draw_order
+    ]
+    legend_regimes = [slug for slug in FIG2_STYLE.legend_order if slug in regimes] + [
+        slug for slug in regimes if slug not in FIG2_STYLE.legend_order
+    ]
+
+    if len(sizes) == 3 and not add_summaries and len(ordered_keys) == 8:
+        figsize = FIG2_STYLE.figsize
+    else:
+        figsize = (3.55 * len(sizes) + 2.8, 0.58 * (y_max - y_min) + 1.95)
 
     fig, axes = plt.subplots(
         1,
         len(sizes),
-        figsize=(3.55 * len(sizes) + 2.8, 0.58 * (y_max - y_min) + 1.95),
+        figsize=figsize,
         sharex=True,
         sharey=True,
         squeeze=False,
+        facecolor="white",
     )
     axes_list = list(axes[0])
     used_fallback_connector = False
@@ -469,9 +495,13 @@ def plot_metric_dumbbell(
     all_plot_values = plot_df[metric].dropna().to_numpy(dtype=float)
 
     for ax, size_slug in zip(axes_list, sizes, strict=True):
-        # Dashed dividers separate dataset groups without tinting the main test rows
+        if FIG2_STYLE.row_bands:
+            for row_idx, y_coord in enumerate(y_positions):
+                if row_idx % 2 == 1:
+                    ax.axhspan(y_coord - 0.48, y_coord + 0.48, color=FIG2_STYLE.row_band_color, zorder=0, linewidth=0)
+        # Dashed dividers separate dataset groups cleanly
         for divider_y in divider_ys:
-            ax.axhline(divider_y, color=REF_LINE_COLOR, linestyle="--", linewidth=0.85, alpha=0.65, zorder=0)
+            ax.axhline(divider_y, color=FIG2_STYLE.divider_color, linestyle="--", linewidth=0.9, zorder=1)
         if spec.reference_value is not None:
             ax.axvline(spec.reference_value, color=REF_LINE_COLOR, linestyle=":", linewidth=1.0, alpha=0.8, zorder=1)
 
@@ -487,7 +517,14 @@ def plot_metric_dumbbell(
             )
             if primary_val is not None:
                 bar_y = y_coord + REGIME_Y_OFFSETS["off-the-shelf"]
-                ax.plot([primary_val, ots_val], [bar_y, bar_y], color=CONNECTOR_COLOR, linewidth=2.2, zorder=1)
+                ax.plot(
+                    [primary_val, ots_val],
+                    [bar_y, bar_y],
+                    color=FIG2_STYLE.connector_color,
+                    linewidth=FIG2_STYLE.connector_width,
+                    solid_capstyle="round",
+                    zorder=2,
+                )
             else:
                 fb_val = _lookup_metric_value(
                     plot_df, size_slug=size_slug, regime_slug=fallback_trained_regime, dataset=ds_key, metric=metric
@@ -495,108 +532,58 @@ def plot_metric_dumbbell(
                 if fb_val is not None:
                     used_fallback_connector = True
                     y_ots = y_coord + REGIME_Y_OFFSETS["off-the-shelf"]
-                    y_fb = y_coord + REGIME_Y_OFFSETS.get(fallback_trained_regime, 0.0)
+                    y_fb = y_coord + REGIME_Y_OFFSETS[fallback_trained_regime]
                     ax.plot(
                         [fb_val, ots_val],
                         [y_fb, y_ots],
-                        color=CONNECTOR_COLOR,
+                        color=FIG2_STYLE.connector_color,
                         linestyle="--",
                         linewidth=1.6,
                         alpha=0.9,
-                        zorder=1,
+                        zorder=2,
                     )
 
-        # Scatter each regime's cached points
-        for regime_slug in regimes:
+        # Scatter each regime's cached points using canonical style order and mark attributes
+        for regime_slug in draw_regimes:
+            style = get_entity_style(regime_slug)
             xs: list[float] = []
             ys: list[float] = []
-            y_offset = REGIME_Y_OFFSETS.get(regime_slug, 0.0)
             for y_coord, ds_key in zip(y_positions, ordered_keys, strict=True):
                 val = _lookup_metric_value(
                     plot_df, size_slug=size_slug, regime_slug=regime_slug, dataset=ds_key, metric=metric
                 )
                 if val is not None:
                     xs.append(val)
-                    ys.append(y_coord + y_offset)
+                    ys.append(y_coord + style.y_offset)
             if not xs:
                 continue
-            label = REGIME_DISPLAY_LABELS.get(regime_slug, regime_slug)
-            if regime_slug == "off-the-shelf":
-                ax.scatter(
-                    xs,
-                    ys,
-                    s=58,
-                    facecolors="white",
-                    edgecolors=TEXT_COLOR,
-                    linewidths=1.4,
-                    zorder=4,
-                    label=label,
-                )
-            else:
-                ax.scatter(
-                    xs,
-                    ys,
-                    s=58,
-                    color=REGIME_PLOT_COLORS.get(regime_slug, "#9467bd"),
-                    edgecolors=TEXT_COLOR,
-                    linewidths=0.5,
-                    zorder=3,
-                    label=label,
-                )
+            ax.scatter(xs, ys, label=style.label, **scatter_kwargs(regime_slug))
 
         if spec.log_scale:
             _configure_log_axis(ax, all_plot_values, axis="x")
-            ax.grid(axis="x", color=GRID_COLOR, alpha=0.55, which="both")
+            ax.grid(axis="x", which="major", color=GRID_COLOR, alpha=FIG2_STYLE.major_grid_alpha, linewidth=0.8)
+            ax.grid(axis="x", which="minor", color=GRID_COLOR, alpha=FIG2_STYLE.minor_grid_alpha, linewidth=0.55)
         else:
             if all_plot_values.size > 0:
                 lo = float(np.min(all_plot_values))
                 hi = float(np.max(all_plot_values))
                 pad = 0.08 * max(hi - lo, 0.05)
                 ax.set_xlim(lo - pad, hi + pad)
-            ax.grid(axis="x", color=GRID_COLOR, alpha=0.6)
+            ax.grid(axis="x", color=GRID_COLOR, alpha=FIG2_STYLE.major_grid_alpha, linewidth=0.8)
+        ax.set_axisbelow(True)
 
-        ax.set_title(SIZE_DISPLAY_LABELS.get(size_slug, size_slug), fontsize=11, fontweight="bold", color=TEXT_COLOR)
+        ax.set_title(SIZE_DISPLAY_LABELS[size_slug], fontsize=11, fontweight="bold", color=TEXT_COLOR)
         ax.set_xlabel(spec.xlabel if xlabel is None else xlabel, fontsize=9.5, color=TEXT_COLOR)
 
     axes_list[0].set_yticks(y_positions)
-    axes_list[0].set_yticklabels([display_labels.get(k, k) for k in ordered_keys], fontsize=9.2, color=TEXT_COLOR)
+    axes_list[0].set_yticklabels([display_labels[k] for k in ordered_keys], fontsize=9.2, color=TEXT_COLOR)
     axes_list[0].set_ylim(y_min, y_max)
     axes_list[0].invert_yaxis()
     resolved_bracket_x = bracket_x if bracket_x is not None else (-0.62 if add_summaries else -0.47)
     _draw_group_brackets(axes_list[0], group_spans, bracket_x=resolved_bracket_x)
 
-    # Consistent legend across all panels (even if a regime is only cached on 0.8B so far)
-    legend_handles = []
-    for regime_slug in regimes:
-        label = REGIME_DISPLAY_LABELS.get(regime_slug, regime_slug)
-        if regime_slug == "off-the-shelf":
-            legend_handles.append(
-                Line2D(
-                    [0],
-                    [0],
-                    marker="o",
-                    linestyle="None",
-                    markersize=7.5,
-                    markerfacecolor="white",
-                    markeredgecolor=TEXT_COLOR,
-                    markeredgewidth=1.4,
-                    label=label,
-                )
-            )
-        else:
-            legend_handles.append(
-                Line2D(
-                    [0],
-                    [0],
-                    marker="o",
-                    linestyle="None",
-                    markersize=7.5,
-                    markerfacecolor=REGIME_PLOT_COLORS.get(regime_slug, "#9467bd"),
-                    markeredgecolor=TEXT_COLOR,
-                    markeredgewidth=0.5,
-                    label=label,
-                )
-            )
+    # Consistent legend across all panels matching FIG2_STYLE.legend_order
+    legend_handles = [legend_marker_handle(regime_slug) for regime_slug in legend_regimes]
 
     left_margin = 0.15 if add_summaries else 0.11
     legend_x = 0.57 if add_summaries else 0.56
@@ -697,6 +684,7 @@ def plot_training_gain_grid(
     x_lo = min(float(np.min(ratios_arr)) / 1.45, 0.5)
     x_hi = max(float(np.max(ratios_arr)) * 1.45, 1.5)
 
+    apply_paper_style()
     n_rows = len(sizes)
     n_cols = len(metrics)
     row_height = max(2.8, 0.42 * (y_max - y_min) + 0.55)
@@ -720,22 +708,21 @@ def plot_training_gain_grid(
             ax.axvline(1.0, color=TEXT_COLOR, linestyle="--", linewidth=1.1, alpha=0.85, zorder=1)
 
             for divider_y in divider_ys:
-                ax.axhline(divider_y, color=REF_LINE_COLOR, linestyle="--", linewidth=0.75, alpha=0.55, zorder=1)
+                ax.axhline(divider_y, color=DIVIDER_COLOR, linestyle="--", linewidth=0.75, alpha=0.65, zorder=1)
 
             for regime_slug in trained_regimes:
-                color = REGIME_PLOT_COLORS.get(regime_slug, "#9467bd")
-                y_offset = REGIME_Y_OFFSETS.get(regime_slug, 0.0)
+                style = get_entity_style(regime_slug)
                 xs: list[float] = []
                 ys: list[float] = []
                 for y_coord, ds_key in zip(y_positions, ordered_keys, strict=True):
                     ratio = ratio_lookup.get((size_slug, regime_slug, ds_key, metric))
                     if ratio is not None:
-                        y_dot = y_coord + y_offset
-                        ax.plot([1.0, ratio], [y_dot, y_dot], color=color, linewidth=1.2, alpha=0.45, zorder=2)
+                        y_dot = y_coord + style.y_offset
+                        ax.plot([1.0, ratio], [y_dot, y_dot], color=style.color, linewidth=1.2, alpha=0.45, zorder=2)
                         xs.append(ratio)
                         ys.append(y_dot)
                 if xs:
-                    ax.scatter(xs, ys, s=46, color=color, edgecolors=TEXT_COLOR, linewidths=0.45, zorder=3)
+                    ax.scatter(xs, ys, **scatter_kwargs(regime_slug, size=48.0))
 
             ax.set_xscale("log")
             ax.set_xlim(x_lo, x_hi)
@@ -751,6 +738,7 @@ def plot_training_gain_grid(
             ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _pos: f"{x:g}x"))
             ax.xaxis.set_minor_formatter(mticker.NullFormatter())
             ax.grid(axis="x", color=GRID_COLOR, alpha=0.55)
+            ax.set_axisbelow(True)
 
             if row_idx == 0:
                 ax.set_title(spec.short_title, fontsize=10.5, fontweight="bold", color=TEXT_COLOR)
@@ -758,14 +746,14 @@ def plot_training_gain_grid(
                 ax.set_xlabel("Trained / Off-the-shelf (log scale)", fontsize=8.8, color=TEXT_COLOR)
             if col_idx == 0:
                 ax.set_yticks(y_positions)
-                ax.set_yticklabels([DATASET_DISPLAY_LABELS.get(k, k) for k in ordered_keys], fontsize=8.8, color=TEXT_COLOR)
+                ax.set_yticklabels([DATASET_DISPLAY_LABELS[k] for k in ordered_keys], fontsize=8.8, color=TEXT_COLOR)
                 ax.set_ylim(y_min, y_max)
                 ax.invert_yaxis()
                 # Model-size badge on the far left of each row
                 ax.text(
                     -0.52,
                     0.5,
-                    SIZE_DISPLAY_LABELS.get(size_slug, size_slug),
+                    SIZE_DISPLAY_LABELS[size_slug],
                     transform=ax.transAxes,
                     fontsize=10.5,
                     fontweight="bold",
@@ -776,20 +764,7 @@ def plot_training_gain_grid(
                     clip_on=False,
                 )
 
-    legend_handles = [
-        Line2D(
-            [0],
-            [0],
-            marker="o",
-            linestyle="None",
-            markersize=7.0,
-            markerfacecolor=REGIME_PLOT_COLORS.get(slug, "#9467bd"),
-            markeredgecolor=TEXT_COLOR,
-            markeredgewidth=0.5,
-            label=REGIME_DISPLAY_LABELS.get(slug, slug),
-        )
-        for slug in trained_regimes
-    ]
+    legend_handles = [legend_marker_handle(slug, size=56.0) for slug in trained_regimes]
     legend_handles.append(
         Line2D([0], [0], color=TEXT_COLOR, linestyle="--", linewidth=1.1, label="1x = Off-the-shelf baseline")
     )
@@ -846,6 +821,7 @@ def plot_scaling_curves(
     regimes = _ordered_regimes(sub_df, include_ots=True)
     x_coords = np.arange(len(sizes), dtype=float)
 
+    apply_paper_style()
     fig, axes = plt.subplots(
         1,
         len(metrics),
@@ -880,50 +856,32 @@ def plot_scaling_curves(
 
             if not xs:
                 continue
-            label = REGIME_DISPLAY_LABELS.get(regime_slug, regime_slug)
-            if regime_slug == "off-the-shelf":
-                ax.plot(
-                    xs,
-                    ys,
-                    color=TEXT_COLOR,
-                    linestyle="--",
-                    linewidth=1.7,
-                    marker="o",
-                    markersize=7.2,
-                    markerfacecolor="white",
-                    markeredgecolor=TEXT_COLOR,
-                    markeredgewidth=1.4,
-                    zorder=4,
-                    label=label,
-                )
-                # Reference line at smallest off-the-shelf model to visually test for small-OTS > big-trained inversion
-                if 0.0 in xs:
-                    ots_small_val = ys[xs.index(0.0)]
-                    ax.axhline(ots_small_val, color=REF_LINE_COLOR, linestyle=":", linewidth=1.0, alpha=0.75, zorder=1)
-            else:
-                color = REGIME_PLOT_COLORS.get(regime_slug, "#9467bd")
-                ax.plot(
-                    xs,
-                    ys,
-                    color=color,
-                    linestyle="-",
-                    linewidth=2.0,
-                    marker="o",
+            style = get_entity_style(regime_slug)
+            ax.plot(
+                xs,
+                ys,
+                label=style.label,
+                **line_kwargs(
+                    regime_slug,
+                    linestyle="--" if regime_slug == "off-the-shelf" else style.linestyle,
+                    linewidth=style.linewidth + 0.2,
+                    marker=style.marker,
                     markersize=7.0,
-                    markerfacecolor=color,
-                    markeredgecolor=TEXT_COLOR,
-                    markeredgewidth=0.5,
-                    zorder=3,
-                    label=label,
-                )
+                ),
+            )
+            if regime_slug == "off-the-shelf" and 0.0 in xs:
+                # Reference line at smallest off-the-shelf model to visually test for small-OTS > big-trained inversion
+                ots_small_val = ys[xs.index(0.0)]
+                ax.axhline(ots_small_val, color=REF_LINE_COLOR, linestyle=":", linewidth=1.0, alpha=0.75, zorder=1)
 
         if spec.log_scale and panel_vals:
             _configure_log_axis(ax, np.asarray(panel_vals, dtype=float), axis="y")
         ax.set_xticks(x_coords)
-        ax.set_xticklabels([SIZE_DISPLAY_LABELS.get(s, s) for s in sizes], fontsize=9.2, color=TEXT_COLOR)
+        ax.set_xticklabels([SIZE_DISPLAY_LABELS[s] for s in sizes], fontsize=9.2, color=TEXT_COLOR)
         ax.set_xlim(-0.35, len(sizes) - 0.65)
         ax.set_title(spec.short_title, fontsize=10.5, fontweight="bold", color=TEXT_COLOR)
         ax.grid(axis="y", color=GRID_COLOR, alpha=0.6, which="both" if spec.log_scale else "major")
+        ax.set_axisbelow(True)
 
     axes_list[0].set_ylabel(f"{agg_label} ({dataset_group_label})", fontsize=9.5, color=TEXT_COLOR)
 
@@ -969,6 +927,7 @@ def plot_scaling_by_dataset(
     n_rows = int(np.ceil(n_panels / n_cols))
     share_y = spec.unit_free
 
+    apply_paper_style()
     fig, axes = plt.subplots(
         n_rows,
         n_cols,
@@ -989,7 +948,7 @@ def plot_scaling_by_dataset(
         # Subtle top badge tag distinguishing Validation vs. Core test vs. Additional test
         if ds_key in VAL_STUDY_NAMES:
             split_tag = "Validation"
-            title_color = "#1B365D"
+            title_color = ENTITY_STYLES["drones-electricity"].color
         elif ds_key in TEST_STUDY_NAMES:
             split_tag = "Core test"
             title_color = TEXT_COLOR
@@ -1015,50 +974,33 @@ def plot_scaling_by_dataset(
             )
             if not np.any(np.isfinite(ys_arr)):
                 continue
-            if regime_slug == "off-the-shelf":
-                ax.plot(
-                    x_coords,
-                    ys_arr,
-                    color=TEXT_COLOR,
-                    linestyle="--",
-                    linewidth=1.5,
-                    marker="o",
+            style = get_entity_style(regime_slug)
+            ax.plot(
+                x_coords,
+                ys_arr,
+                **line_kwargs(
+                    regime_slug,
+                    linestyle="--" if regime_slug == "off-the-shelf" else style.linestyle,
+                    marker=style.marker,
                     markersize=6.2,
-                    markerfacecolor="white",
-                    markeredgecolor=TEXT_COLOR,
-                    markeredgewidth=1.3,
-                    zorder=4,
-                )
-            else:
-                color = REGIME_PLOT_COLORS.get(regime_slug, "#9467bd")
-                ax.plot(
-                    x_coords,
-                    ys_arr,
-                    color=color,
-                    linestyle="-",
-                    linewidth=1.8,
-                    marker="o",
-                    markersize=6.0,
-                    markerfacecolor=color,
-                    markeredgecolor=TEXT_COLOR,
-                    markeredgewidth=0.45,
-                    zorder=3,
-                )
+                ),
+            )
 
         if spec.reference_value is not None:
             ax.axhline(spec.reference_value, color=REF_LINE_COLOR, linestyle=":", linewidth=0.9, alpha=0.8)
         if spec.log_scale:
             _configure_log_axis(ax, global_vals if share_y else ds_vals, axis="y")
         ax.set_xticks(x_coords)
-        ax.set_xticklabels([SIZE_DISPLAY_LABELS.get(s, s) for s in sizes], fontsize=8.8, color=TEXT_COLOR)
+        ax.set_xticklabels([SIZE_DISPLAY_LABELS[s] for s in sizes], fontsize=8.8, color=TEXT_COLOR)
         ax.set_xlim(-0.35, len(sizes) - 0.65)
         ax.set_title(
-            f"{DATASET_DISPLAY_LABELS.get(ds_key, ds_key)}  [{split_tag}]",
+            f"{DATASET_DISPLAY_LABELS[ds_key]}  [{split_tag}]",
             fontsize=9.6,
             fontweight="bold",
             color=title_color,
         )
         ax.grid(axis="y", color=GRID_COLOR, alpha=0.55, which="both" if spec.log_scale else "major")
+        ax.set_axisbelow(True)
 
     for extra_ax in flat_axes[n_panels:]:
         extra_ax.set_visible(False)
@@ -1066,42 +1008,15 @@ def plot_scaling_by_dataset(
     for row_idx in range(n_rows):
         axes[row_idx][0].set_ylabel(spec.short_title, fontsize=9.2, color=TEXT_COLOR)
 
-    legend_handles = []
-    for regime_slug in regimes:
-        label = REGIME_DISPLAY_LABELS.get(regime_slug, regime_slug)
-        if regime_slug == "off-the-shelf":
-            legend_handles.append(
-                Line2D(
-                    [0],
-                    [0],
-                    color=TEXT_COLOR,
-                    linestyle="--",
-                    linewidth=1.5,
-                    marker="o",
-                    markersize=6.8,
-                    markerfacecolor="white",
-                    markeredgecolor=TEXT_COLOR,
-                    markeredgewidth=1.3,
-                    label=label,
-                )
-            )
-        else:
-            color = REGIME_PLOT_COLORS.get(regime_slug, "#9467bd")
-            legend_handles.append(
-                Line2D(
-                    [0],
-                    [0],
-                    color=color,
-                    linestyle="-",
-                    linewidth=1.8,
-                    marker="o",
-                    markersize=6.5,
-                    markerfacecolor=color,
-                    markeredgecolor=TEXT_COLOR,
-                    markeredgewidth=0.45,
-                    label=label,
-                )
-            )
+    legend_handles = [
+        legend_line_handle(
+            regime_slug,
+            linestyle="--" if regime_slug == "off-the-shelf" else get_entity_style(regime_slug).linestyle,
+            marker=get_entity_style(regime_slug).marker,
+            markersize=6.5,
+        )
+        for regime_slug in regimes
+    ]
 
     fig_title = title if title is not None else f"Per-dataset scaling across model sizes ({spec.short_title})"
     fig.suptitle(fig_title, y=1.01, fontsize=12, fontweight="bold", color=TEXT_COLOR)
@@ -1260,8 +1175,9 @@ def plot_dataset_slopes(
         if raw_t in divider_targets or disp_t in divider_targets
     ]
 
+    apply_paper_style()
     y_coords = np.arange(len(term_labels), dtype=float)
-    bar_height = 0.30
+    bar_height = 0.34
 
     xlabel_by_mode = {
         "raw": "Raw dummy-coded OLS slope",
@@ -1270,6 +1186,9 @@ def plot_dataset_slopes(
         "normalized": "Range-normalized part-worth",
     }
 
+    ots_color = ENTITY_STYLES["off-the-shelf"].color
+    human_color = ENTITY_STYLES["human"].color
+
     fig, axes = plt.subplots(
         1,
         len(panel_data),
@@ -1277,6 +1196,7 @@ def plot_dataset_slopes(
         sharex=True,
         sharey=True,
         squeeze=False,
+        facecolor="white",
     )
     axes_list = list(axes[0])
 
@@ -1284,40 +1204,42 @@ def plot_dataset_slopes(
         # Alternating subtle bands per attribute row
         for row_idx in range(len(term_labels)):
             if row_idx % 2 == 1:
-                ax.axhspan(row_idx - 0.5, row_idx + 0.5, color=GRID_COLOR, alpha=0.22, zorder=0, linewidth=0)
+                ax.axhspan(row_idx - 0.5, row_idx + 0.5, color=ROW_BAND_COLOR, zorder=0, linewidth=0)
         for div_y in divider_ys:
-            ax.axhline(div_y, color=REF_LINE_COLOR, linestyle="--", linewidth=0.95, alpha=0.8, zorder=3)
-        ax.axvline(0.0, color=REF_LINE_COLOR, linestyle=":", linewidth=0.95, zorder=1)
+            ax.axhline(div_y, color=DIVIDER_COLOR, linestyle="--", linewidth=0.95, alpha=0.85, zorder=3)
+        ax.axvline(0.0, color=REF_LINE_COLOR, linestyle=":", linewidth=0.9, zorder=1)
 
         if ots_ser is not None:
             ax.barh(
                 y_coords - bar_height / 2.0,
                 ots_ser.loc[term_labels].to_numpy(dtype=float),
                 height=bar_height,
-                color="#A6A39D",
-                zorder=2,
+                color=ots_color,
+                alpha=0.88,
+                zorder=3,
             )
         if tr_ser is not None and active_regime is not None:
-            tr_color = REGIME_PLOT_COLORS.get(active_regime, "#1B365D")
+            tr_color = get_entity_style(active_regime).color
             ax.barh(
                 y_coords + bar_height / 2.0,
                 tr_ser.loc[term_labels].to_numpy(dtype=float),
                 height=bar_height,
                 color=tr_color,
-                zorder=2,
+                zorder=3,
             )
 
         # Bold dark vertical tick marks for Human reference
         human_vals = human_ser.loc[term_labels].to_numpy(dtype=float)
         for y_pos, h_val in zip(y_coords, human_vals, strict=True):
-            ax.plot([h_val, h_val], [y_pos - 0.38, y_pos + 0.38], color=TEXT_COLOR, linewidth=2.2, zorder=4)
+            ax.plot([h_val, h_val], [y_pos - 0.40, y_pos + 0.40], color=human_color, linewidth=2.0, zorder=5)
 
-        size_heading = SIZE_DISPLAY_LABELS.get(size_slug, size_slug)
+        size_heading = SIZE_DISPLAY_LABELS[size_slug]
         if active_regime is not None and active_regime != trained_regime:
-            size_heading = f"{size_heading} ({REGIME_DISPLAY_LABELS.get(active_regime, active_regime)})"
+            size_heading = f"{size_heading} ({REGIME_DISPLAY_LABELS[active_regime]})"
         ax.set_title(size_heading, fontsize=10.5, fontweight="bold", color=TEXT_COLOR)
         ax.set_xlabel(xlabel_by_mode[canonical_mode] if xlabel is None else xlabel, fontsize=9.0, color=TEXT_COLOR)
-        ax.grid(axis="x", color=GRID_COLOR, alpha=0.55)
+        ax.grid(axis="x", color=GRID_COLOR, alpha=0.55, linewidth=0.6)
+        ax.set_axisbelow(True)
 
     # Escape literal "$" signs so currency ranges (e.g., "$50-$100") never trigger matplotlib math mode
     escaped_term_labels = [label.replace("$", r"\$") for label in display_term_labels]
@@ -1327,28 +1249,17 @@ def plot_dataset_slopes(
     axes_list[0].invert_yaxis()
 
     legend_handles = [
-        Line2D([0], [0], color="#A6A39D", linewidth=6.0, label="Off-the-shelf"),
-        Line2D(
-            [0],
-            [0],
-            color=REGIME_PLOT_COLORS.get(trained_regime, "#1B365D"),
-            linewidth=6.0,
-            label=REGIME_DISPLAY_LABELS.get(trained_regime, trained_regime),
-        ),
+        legend_bar_handle("off-the-shelf", alpha=0.88),
+        legend_bar_handle(trained_regime),
     ]
     if used_fallback:
         legend_handles.append(
-            Line2D(
-                [0],
-                [0],
-                color=REGIME_PLOT_COLORS.get(fallback_regime, "#2E8B78"),
-                linewidth=6.0,
-                label=f"{REGIME_DISPLAY_LABELS.get(fallback_regime, fallback_regime)} (fallback)",
+            legend_bar_handle(
+                fallback_regime,
+                label=f"{REGIME_DISPLAY_LABELS[fallback_regime]} (fallback)",
             )
         )
-    legend_handles.append(
-        Line2D([0], [0], color=TEXT_COLOR, marker="|", linestyle="None", markersize=11, markeredgewidth=2.2, label=legend_human_label)
-    )
+    legend_handles.append(legend_human_tick_handle(label=legend_human_label))
 
     if show_title:
         ds_label = DATASET_DISPLAY_LABELS.get(dataset, dataset)
@@ -1445,13 +1356,7 @@ def build_multi_metric_summary_table(
 
 def save_figure_assets(fig: Figure, output_stem: Path | str, *, dpi: int = 300) -> tuple[Path, Path]:
     """Write both `<stem>.png` (raster) and `<stem>.pdf` (vector) publication assets and return both paths."""
-    stem_path = Path(output_stem)
-    stem_path.parent.mkdir(parents=True, exist_ok=True)
-    png_path = stem_path.with_suffix(".png")
-    pdf_path = stem_path.with_suffix(".pdf")
-    fig.savefig(png_path, dpi=dpi, bbox_inches="tight", facecolor="white")
-    fig.savefig(pdf_path, bbox_inches="tight", facecolor="white")
-    return png_path, pdf_path
+    return save_figure(fig, output_stem, dpi=dpi)
 
 
 def load_exp1_eval_bundle(
@@ -1692,6 +1597,7 @@ def plot_training_curves(
             raise ValueError(f"Duplicate bundle for {key}: {by_key[key].run_id} and {bundle.run_id}")
         by_key[key] = bundle
 
+    apply_paper_style()
     fig, axes = plt.subplots(
         3,
         len(sizes),
@@ -1699,6 +1605,7 @@ def plot_training_curves(
         sharex=True,
         sharey="row",
         squeeze=False,
+        facecolor="white",
     )
 
     all_mse_vals: list[float] = []
@@ -1719,25 +1626,41 @@ def plot_training_curves(
             bundle = by_key.get((size_slug, regime_slug))
             if bundle is None:
                 continue
-            color = REGIME_PLOT_COLORS[regime_slug]
+            style = get_entity_style(regime_slug)
 
             # Row 1: Smoothed training cross-entropy over continuous epochs
             tr_ce = bundle.steps_df["ce_loss"].rolling(window=smooth_window, min_periods=1).mean()
             ax_tr.plot(
                 bundle.steps_df["epoch_float"].to_numpy(dtype=float),
                 tr_ce.to_numpy(dtype=float),
-                color=color,
-                linewidth=1.55,
+                color=style.color,
+                linestyle=style.linestyle,
+                linewidth=style.linewidth,
+                zorder=style.zorder,
             )
 
             # Row 2: Validation CE / ln(K) (checkpoint selection criterion)
             val_epochs = bundle.val_df["epoch_float"].to_numpy(dtype=float)
             val_ce = bundle.val_df[val_ce_col].to_numpy(dtype=float)
-            ax_ce.plot(val_epochs, val_ce, color=color, linewidth=1.6)
+            ax_ce.plot(
+                val_epochs,
+                val_ce,
+                color=style.color,
+                linestyle=style.linestyle,
+                linewidth=style.linewidth,
+                zorder=style.zorder,
+            )
 
             # Row 3: Validation standardized part-worth MSE (log scale) + selected best_step marker
             val_mse = bundle.val_df[val_mse_col].to_numpy(dtype=float)
-            ax_mse.plot(val_epochs, val_mse, color=color, linewidth=1.6)
+            ax_mse.plot(
+                val_epochs,
+                val_mse,
+                color=style.color,
+                linestyle=style.linestyle,
+                linewidth=style.linewidth,
+                zorder=style.zorder,
+            )
 
             best_rows = bundle.val_df[bundle.val_df["step"].astype(int) == bundle.best_step]
             if best_rows.empty:
@@ -1745,29 +1668,45 @@ def plot_training_curves(
             best_epoch = float(best_rows["epoch_float"].iloc[0])
             best_ce = float(best_rows[val_ce_col].iloc[0])
             best_mse = float(best_rows[val_mse_col].iloc[0])
-            ax_ce.scatter([best_epoch], [best_ce], s=44, color=color, edgecolors=TEXT_COLOR, linewidths=0.9, zorder=5)
-            ax_mse.scatter([best_epoch], [best_mse], s=44, color=color, edgecolors=TEXT_COLOR, linewidths=0.9, zorder=5)
+            ax_ce.scatter(
+                [best_epoch],
+                [best_ce],
+                s=44,
+                marker=style.marker,
+                facecolors=style.color,
+                edgecolors=MARKER_DARK_EDGE,
+                linewidths=0.9,
+                zorder=style.zorder + 2,
+            )
+            ax_mse.scatter(
+                [best_epoch],
+                [best_mse],
+                s=44,
+                marker=style.marker,
+                facecolors=style.color,
+                edgecolors=MARKER_DARK_EDGE,
+                linewidths=0.9,
+                zorder=style.zorder + 2,
+            )
 
         ax_tr.set_title(SIZE_DISPLAY_LABELS[size_slug], fontsize=11, fontweight="bold", color=TEXT_COLOR)
         ax_mse.set_xlabel("Epoch", fontsize=9.5, color=TEXT_COLOR)
-        ax_ce.axhline(1.0, color=REF_LINE_COLOR, linestyle=":", linewidth=0.9, alpha=0.75, zorder=0)
+        ax_ce.axhline(1.0, color=REF_LINE_COLOR, linestyle="--", linewidth=0.9, alpha=0.85, zorder=1)
 
         for ax in (ax_tr, ax_ce, ax_mse):
-            ax.grid(color=GRID_COLOR, alpha=0.55)
+            ax.grid(color=CURVE_GRID_COLOR, linewidth=0.6, zorder=0)
+            ax.set_axisbelow(True)
             ax.set_xticks([0, 1, 2, 3])
 
         if all_mse_vals:
             _configure_log_axis(ax_mse, np.asarray(all_mse_vals, dtype=float), axis="y")
-            ax_mse.grid(color=GRID_COLOR, alpha=0.55, which="both")
+            ax_mse.grid(color=CURVE_GRID_COLOR, linewidth=0.6, which="both", zorder=0)
 
     axes[0][0].set_ylabel("Training CE", fontsize=9.5, color=TEXT_COLOR)
     axes[1][0].set_ylabel(val_ce_ylabel, fontsize=9.5, color=TEXT_COLOR)
     axes[2][0].set_ylabel(val_mse_ylabel, fontsize=9.5, color=TEXT_COLOR)
 
-    legend_handles = [
-        Line2D([0], [0], color=REGIME_PLOT_COLORS[slug], linewidth=1.8, label=REGIME_DISPLAY_LABELS[slug])
-        for slug in regimes
-    ]
+    legend_handles = [legend_line_handle(slug, linewidth=2.0) for slug in regimes]
     legend_handles.append(
         Line2D(
             [0],
@@ -1776,8 +1715,8 @@ def plot_training_curves(
             linestyle="None",
             markersize=6.5,
             markerfacecolor="white",
-            markeredgecolor=TEXT_COLOR,
-            markeredgewidth=1.1,
+            markeredgecolor=MARKER_DARK_EDGE,
+            markeredgewidth=1.0,
             label="Selected checkpoint",
         )
     )

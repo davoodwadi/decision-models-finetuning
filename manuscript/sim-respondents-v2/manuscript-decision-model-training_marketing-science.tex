@@ -302,6 +302,9 @@
 \newcommand*\listoflistings{\listof{codelisting}{List of Listings}}
 \makeatother
 \makeatletter
+\usepackage{pdflscape}
+\makeatother
+\makeatletter
 \makeatother
 \makeatletter
 \@ifpackageloaded{caption}{}{\usepackage{caption}}
@@ -336,25 +339,25 @@
 Researchers increasingly use large language models (LLMs) as synthetic
 respondents in behavioral experiments, yet off-the-shelf models severely
 bias downstream inference. Post-inference calibration methods debias
-synthetic outputs with target-study human data, yet their efficiency
+synthetic choice data with target-study human data, yet their efficiency
 depends on how closely the underlying model approximates human
-preferences. We study open-weight decision models (System One
-architectures), which output choice probabilities over valid options. We
-train decision models on historical choice microdata via conditional
-maximum likelihood. Across three model scales (KEV-0.8B, 4B, and 9B),
-choice training on only two binary-choice studies lowers part-worth
-error by 12\% to 99\% across six unseen studies spanning new domains and
-response formats. Even the smallest choice-trained model (0.8B) achieves
-nearly sevenfold lower average error than the largest off-the-shelf
-model (9B). For researchers, combining a small human pilot (36 or 50
-respondents) with a choice-trained model via empirical Bayes matches the
-performance of 66 to 601 human respondents (vs.~41 to 264 respondents
-when using an off-the-shelf model). Choice training on archival studies
-complements post-inference calibration to reduce recruitment costs and
-accelerate behavioral research. To support adoption, we also release our
-choice-data standardization pipeline and open-weight
-\texttt{CHOICE-0.8B}, \texttt{CHOICE-4B}, and \texttt{CHOICE-9B}
-decision models.
+preferences. We instead study open-weight decision models (System One
+architectures), which output choice probabilities over the valid
+options, and we train them on historical choice microdata via
+conditional maximum likelihood. Across three model scales (KEV-0.8B, 4B,
+and 9B), choice training on only two binary-choice studies lowers
+part-worth error by 12\% to 99\% across six unseen studies spanning new
+domains and response formats. Even the smallest choice-trained model
+(0.8B) achieves nearly sevenfold lower average error than the largest
+off-the-shelf model (9B). For researchers, combining a small human pilot
+(36 or 50 respondents) with a choice-trained model via empirical Bayes
+matches the performance of 66 to 601 human respondents (vs.~41 to 264
+respondents when using an off-the-shelf model). Choice training on
+archival studies thus complements post-inference calibration to reduce
+recruitment costs and accelerate behavioral research. To support
+adoption, we also release our choice-data standardization pipeline and
+open-weight \texttt{CHOICE-0.8B}, \texttt{CHOICE-4B}, and
+\texttt{CHOICE-9B} decision models.
 
 \textbf{Keywords.} decision models, large language models, synthetic
 respondents, econometric inference, marketing research
@@ -364,8 +367,8 @@ respondents, econometric inference, marketing research
 Foundation models are increasingly used as synthetic respondents in
 marketing and behavioral research (Argyle et al. 2023, Horton et al.
 2023, Santurkar et al. 2023, Goli and Singh 2024, Toubia et al. 2025),
-where a primary goal is downstream econometric inference, including
-estimating conjoint part-worths and experimental treatment effects.
+where a primary goal is downstream econometric inference (e.g.,
+estimating conjoint part-worths and experimental treatment effects).
 Recent work generates synthetic choice data with off-the-shelf
 generative large language models (LLMs), yet substituting their outputs
 for human responses severely biases downstream regressions (Leng et al.
@@ -377,10 +380,10 @@ on identical queries. In contrast, human respondents facing the same
 choice task differ in unobserved preferences, so simulating human
 choices requires matching the underlying human probability distribution
 rather than collapsing onto a single option. Moreover, autoregressive
-text generation also requires costly Monte Carlo sampling to approximate
+text generation requires costly Monte Carlo sampling to approximate
 choice probabilities (Wadi and Fredette 2025).
 
-Recent work addresses these biases by updating model weights or
+Recent work addresses these biases by updating model weights or by
 post-inference calibration. Updating model weights on human data in
 marketing has struggled to remove regression bias or generalize to new
 domains (Brand et al. 2023, Ye et al. 2025, Wang et al. 2026). Outside
@@ -389,7 +392,7 @@ evaluate choice prediction or response distributions rather than
 econometric treatment effects ({Binz et al.} 2025, Kolluri et al. 2025).
 Alternatively, post-inference calibration methods keep model weights
 fixed and use target-study human data to debias or reweight synthetic
-outputs (Leng et al. 2026, Wang et al. 2026). For these methods, the
+choice data (Leng et al. 2026, Wang et al. 2026). For these methods, the
 gain over using human respondents alone hinges on how closely the
 underlying model approximates human preferences (Hullman et al. 2026).
 
@@ -430,21 +433,41 @@ pilot size. For a small pilot of 36 to 50 respondents, this combination
 matches the estimation error of 66 to 601 human respondents alone,
 compared with 41 to 264 when using an off-the-shelf model.
 
+More broadly, combining a choice-trained model with a small human pilot
+builds on a long marketing tradition of bringing prior information to
+conjoint analysis. Bayesian conjoint models encode ordinal constraints
+and informative priors in estimation (Allenby et al. 1995, Lenk and Orme
+2009) or managerial beliefs in experimental design (Sandor and Wedel
+2001). Meta-analyses summarize typical attribute effects across studies
+(Bijmolt et al. 2005), while data-fusion methods pool conjoint responses
+with archival market data (Feit et al. 2010). However, these approaches
+tie prior information to pre-defined attributes and levels or require
+shared bridging variables. They therefore offer little guidance when a
+new study introduces unseen attributes, a new category, or a different
+response format. Choice-trained decision models relax this constraint
+because attributes enter as natural-language text rather than fixed
+parameters. The model can thus form a prior for any attribute described
+in words, including attributes absent from all historical studies. In
+this sense, choice training generalizes prior-informed estimation by
+supplying model-implied part-worths as an informative prior for
+empirical Bayes shrinkage.
+
 Our research makes the following contributions to the literature on
-synthetic respondents in marketing and behavioral research. First, we
-show that choice training enables compact decision models to learn from
-small datasets of human choice data and generalize to unseen studies
-across new domains and response formats. Second, we show that
-pre-inference choice training and post-inference calibration can be
-combined to reduce the number of human participants required for pilot
-studies, allowing researchers to reach the same estimation error with
-substantially fewer human respondents. Third, independent of our
-unseen-study evaluation, we release our reproducible choice-data
-standardization pipeline alongside open-weight \texttt{CHOICE-0.8B},
-\texttt{CHOICE-4B}, and \texttt{CHOICE-9B} decision models trained on
-all eight non-validation datasets (Web Appendix E), which provide
-researchers and practitioners with ready-to-use models for exploratory
-pre-testing and post-inference calibration.
+synthetic respondents and prior-informed choice estimation in marketing
+and behavioral research. First, we show that choice training enables
+compact decision models to learn from small datasets of human choice
+data and generalize to unseen studies across new domains and response
+formats. Second, we show that pre-inference choice training and
+post-inference calibration can be combined to reduce the number of human
+participants required for pilot studies, allowing researchers to reach
+the same estimation error with substantially fewer human respondents.
+Third, independent of our unseen-study evaluation, we release our
+reproducible choice-data standardization pipeline alongside open-weight
+\texttt{CHOICE-0.8B}, \texttt{CHOICE-4B}, and \texttt{CHOICE-9B}
+decision models trained on all eight non-validation datasets
+(Web Appendix E), which provide researchers and practitioners with
+ready-to-use models for exploratory pre-testing and post-inference
+calibration.
 
 \section{Methodology}\label{sec-methodology}
 
@@ -803,6 +826,22 @@ also report the empirical Bayes estimator's effective sample size. This
 quantity is the number of human respondents a standalone human study
 would require to achieve the same expected \(\mathrm{MSE}_\beta\).
 
+While our evaluation focuses on point estimation, researchers can extend
+\(\boldsymbol{\beta}_{\mathrm{EB}}\) to statistical inference via robust
+empirical Bayes confidence intervals (Armstrong et al. 2022). Naive
+intervals centered on a shrunken estimate can undercover because
+shrinking toward \(\boldsymbol{\beta}_{\theta}\) introduces
+finite-sample bias. Robust empirical Bayes intervals account for this
+shrinkage bias by replacing the standard normal critical value with a
+bias-aware one. Its calibration uses two quantities already estimated
+from the pilot: the per-parameter jackknife variances
+(Equation~\ref{eq-eb-jackknife}) and the estimated bias second moment
+\(\max(D^2 - \hat{V}_n, 0)\) (Equation~\ref{eq-eb-shrinkage}). The
+resulting intervals guarantee average coverage across part-worths
+without assuming a parametric bias distribution. As with point
+estimation, lower pre-inference bias from choice training directly
+produces shorter intervals.
+
 \section{Data and empirical setup}\label{sec-setup}
 
 \subsection{Datasets}\label{datasets}
@@ -999,7 +1038,11 @@ off-the-shelf \texttt{KEV-9B}. Compared to a zero-slope null baseline
 \(\mathrm{MSE}_\beta = 0.0107\)), off-the-shelf checkpoints perform
 worse than predicting zero on 13 of 18 held-out cells. In contrast,
 every choice-trained checkpoint across all three regimes and scales
-beats this zero-slope baseline on every validation and held-out dataset.
+attains lower \(\mathrm{MSE}_\beta\) than this zero-slope baseline on
+every validation and held-out dataset. However, on
+\texttt{AI\ \&\ offshoring}, \texttt{Vaccine\ incentives}, and
+\texttt{Vending\ choice}, pooled choice training leaves \(\mathrm{nCE}\)
+near the uniform-guessing level (0.996 to 1.026).
 
 \nexttablesize{\scriptsize}
 
@@ -1133,29 +1176,34 @@ task cross-entropy divided by the uniform-guessing baseline
 performance on both metrics. Bold marks the lowest value per model,
 dataset, and metric, including ties at the reported precision.
 
-Pretraining contamination is unlikely to explain these gains. KEV's
-documented training corpus contains text-classification, policy,
-document, and software-engineering tasks rather than human choice
-microdata (Palmer 2026). Moreover, off-the-shelf KEV incurs large errors
-across both older and newer held-out test datasets
-(Table~\ref{tbl-results-mse}), whereas choice training lowers error
-across both groups alike, which rules out memorization as an alternative
-explanation.
+Two forms of data contamination could confound our unseen-study
+evaluation: direct inclusion of choice microdata in KEV's decision-model
+training, or pretraining exposure of the underlying language-model
+backbone (\texttt{Qwen3.5}) to public replication files from our test
+studies. KEV's documented training corpus rules out the first concern,
+as it contains text-classification, policy, document, and
+software-engineering tasks rather than human choice microdata (Palmer
+2026). While we cannot verify that the pretrained backbone never
+encountered older public data (2020 to 2023), study-specific
+memorization cannot explain our gains. Off-the-shelf KEV shares the same
+pretrained backbone yet incurs large errors on both older (2020 to 2023)
+and recent (2025 to 2026) test datasets (Table~\ref{tbl-results-mse}),
+whereas choice training reduces error across both groups alike.
 
-To illustrate how choice training changes model predictions,
+To illustrate how choice training aligns predicted choice distributions,
 Figure~\ref{fig-choice-distributions} compares human choice shares with
 off-the-shelf and choice-trained \texttt{KEV-9B} on high- and
 low-entropy tasks from \texttt{Drones} (training) and
-\texttt{Food\ labels} (test). On high-entropy tasks where respondents
-are split, choice training replaces extreme off-the-shelf probabilities
-with interior distributions. On low-entropy tasks where respondents
-largely agree, it still concentrates probability on the consensus
-option. More broadly, these improvements extend to held-out test
-datasets without attributes seen during training (\texttt{Food\ labels},
-\texttt{Vending\ choice}, and \texttt{Vaccine\ attributes}) and bring
-model-implied part-worths closer to full-sample human part-worths in
-both magnitude and ordering (Table~\ref{tbl-results-mse};
-Web Appendix C).
+\texttt{Food\ labels} (test). This contrast rules out a uniform
+reduction in overconfidence: rather than flattening all predictions,
+choice training produces interior probabilities on high-entropy tasks
+where respondents are split while concentrating probability on the human
+consensus on low-entropy tasks where respondents largely agree. Across
+unseen studies, including domains with no attributes shared with
+training (\texttt{Food\ labels}, \texttt{Vending\ choice}, and
+\texttt{Vaccine\ attributes}), aligning predicted choice probabilities
+with human choice distributions translates directly into lower
+part-worth error (Table~\ref{tbl-results-mse}; Web Appendix C).
 
 \begin{figure}
 
@@ -1198,16 +1246,16 @@ We evaluate post-inference calibration
 using the models from Section~\ref{sec-setup}. We compare three
 estimators: the human pilot alone, the choice-trained model combined
 with the pilot (Equation~\ref{eq-eb-shrinkage}), and, as a baseline, the
-off-the-shelf model combined with the pilot. Each model alone
-(\(n = 0\)) serves as a reference. At each model scale, the
+off-the-shelf model combined with the pilot. At each model scale, the
 choice-trained model is the pooled \texttt{Drones\ +\ Electricity}
 checkpoint, and the off-the-shelf model is the corresponding checkpoint
 prior to choice training. For each dataset, pilot sizes start at the
-smallest \(n\) (with at least two respondents per stratum) for which the
-pilot OLS fit. Every jackknife replicate in
-Equation~\ref{eq-eb-jackknife} are full rank in all draws. We draw 200
-pilots per pilot size and reuse the same draws across all estimators and
-model scales, so comparisons between estimators are paired.
+smallest \(n\) (with at least two respondents per stratum) that yields a
+full-rank pilot OLS fit in every draw. Every jackknife replicate in
+Equation~\ref{eq-eb-jackknife} is also full rank across all draws. We
+draw 200 pilots per pilot size and reuse the same draws across all
+estimators and model scales, so comparisons between estimators are
+paired.
 
 \subsection{Results}\label{sec-calibration-results}
 
@@ -1219,22 +1267,22 @@ results show that choice training and post-inference calibration act as
 complements. When a model carries severe bias (see off-the-shelf on
 \texttt{Vaccine\ attributes}, \texttt{Food\ labels}, and
 \texttt{Vending\ choice}), empirical Bayes shrinkage places most of the
-weight on the noisy pilot. Because choice training eliminates most of
-this bias before inference, empirical Bayes places more weight on
-model-implied part-worths. Moreover, unlike relying on a decision model
-alone, whose error remains at a fixed horizontal floor, the empirical
-Bayes combination continues to improve as pilot size grows and
-eventually outperforms both the model alone and the pilot alone.
+weight on the pilot. Because choice training eliminates most of this
+bias before inference, empirical Bayes places greater weight on
+model-implied part-worths while remaining anchored to the human data. As
+a result, estimation error decreases steadily as pilot size grows.
 Increasing model scale consistently lowers the combined estimator's
 \(\mathrm{MSE}_\beta\) for choice-trained models, whereas for
 off-the-shelf models it yields little improvement or raises error back
 toward the human pilot alone.
 
+\begin{landscape}
+
 \begin{figure}
 
 \centering{
 
-\includegraphics[width=0.9\linewidth,height=\textheight,keepaspectratio]{manuscript-training-assets/fig-exp2-pilot-eb.png}
+\includegraphics[width=8.5in,height=\textheight,keepaspectratio]{manuscript-training-assets/fig-exp2-pilot-eb.png}
 
 }
 
@@ -1243,6 +1291,8 @@ calibration across held-out test datasets, model scales, and pilot
 sizes}
 
 \end{figure}%
+
+\end{landscape}
 
 Translating these error reductions into effective human sample size
 highlights the practical benefits for behavioral researchers
@@ -1340,6 +1390,11 @@ practitioners and empirical researchers.
 
 \protect\phantomsection\label{refs}
 \begin{CSLReferences}{1}{0}
+\bibitem[\citeproctext]{ref-allenby1995incorporating}
+Allenby GM, Arora N, Ginter JL (1995) Incorporating prior knowledge into
+the analysis of conjoint studies. \emph{Journal of Marketing Research}
+32(2):152--162.
+
 \bibitem[\citeproctext]{ref-angelopoulos2023prediction}
 Angelopoulos AN, Bates S, Fannjiang C, Jordan MI, Zrnic T (2023)
 Prediction-powered inference. \emph{Science} 382(6671):669--674.
@@ -1365,6 +1420,11 @@ MZ (2023) Drone delivery and the value of customer privacy: A discrete
 choice experiment with US consumers. \emph{Transportation Research Part
 C: Emerging Technologies} 157:104391.
 
+\bibitem[\citeproctext]{ref-bijmolt2005new}
+Bijmolt TH, Van Heerde HJ, Pieters RG (2005) New empirical
+generalizations on the determinants of price elasticity. \emph{Journal
+of Marketing Research} 42(2):141--156.
+
 \bibitem[\citeproctext]{ref-binz2025foundation}
 {Binz M, Akata E, Bethge M, Brändle F, Callaway F, Coda-Forno J, Dayan
 P, et al.} (2025) A foundation model to predict and capture human
@@ -1373,6 +1433,11 @@ cognition. \emph{Nature} 644(8078):1002--1009.
 \bibitem[\citeproctext]{ref-brand2023using}
 Brand J, Israeli A, Ngwe D (2023) \emph{Using {LLMs} for market
 research}. Working Paper 23-062 (Harvard Business School).
+
+\bibitem[\citeproctext]{ref-feit2010reality}
+Feit EM, Beltramo MA, Feinberg FM (2010) Reality check: Combining choice
+experiments with market data to estimate the importance of product
+attributes. \emph{Management Science} 56(5):785--800.
 
 \bibitem[\citeproctext]{ref-forsythe2023technology}
 Forsythe CR, Gillingham KT, Michalek JJ, Whitefoot KS (2023) Technology
@@ -1455,6 +1520,11 @@ Leng Y, Sang Y, Agarwal A (2026) Reducing disparity between {LLM}s and
 humans: Optimal {LLM} sample calibration. \emph{Marketing Science}.
 \url{https://doi.org/10.1287/mksc.2024.0983}.
 
+\bibitem[\citeproctext]{ref-lenk2009value}
+Lenk P, Orme B (2009) The value of informative priors in bayesian
+inference with sparse data. \emph{Journal of Marketing Research}
+46(6):832--845.
+
 \bibitem[\citeproctext]{ref-mackinnon2023cluster}
 MacKinnon JG, Nielsen MØ, Webb MD (2023) Cluster-robust inference: A
 guide to empirical practice. \emph{Journal of Econometrics}
@@ -1474,6 +1544,11 @@ Palmer J (2026) Kev: Small {Jev}-like decision models.
 Rosenman ET, Basse G, Owen AB, Baiocchi M (2023) Combining observational
 and experimental datasets using shrinkage estimators. \emph{Biometrics}
 79(4):2961--2973.
+
+\bibitem[\citeproctext]{ref-sandor2001designing}
+Sandor Z, Wedel M (2001) Designing conjoint choice experiments using
+managers' prior beliefs. \emph{Journal of Marketing Research}
+38(4):430--444.
 
 \bibitem[\citeproctext]{ref-pmlr-v202-santurkar23a}
 Santurkar S, Durmus E, Ladhak F, Lee C, Liang P, Hashimoto T (2023)
@@ -3649,9 +3724,10 @@ CHOICE-4B (8 datasets) & 8,960 & 2.11 & \textbf{0.846} & 0.850 &
 \multicolumn{8}{@{}>{\centering\arraybackslash}p{(\linewidth - 14\tabcolsep) * \real{0.9760} + 14\tabcolsep}@{}}{%
 \emph{9B scale}} \\
 KEV-9B (Off-the-shelf) & & & 1.476 & 1.085 & 0.0085 & 1.866 & 0.0385 \\
-KEV-9B (Drones + Electricity) & 3,584 & 2.61 & \textbf{0.842} &
-\textbf{0.839} & \textbf{0.0018} & \textbf{0.844} & \textbf{0.0086} \\
-CHOICE-9B (8 datasets) & & & & & & & \\
+KEV-9B (Drones + Electricity) & 3,584 & 2.61 & 0.842 & 0.839 & 0.0018 &
+0.844 & 0.0086 \\
+CHOICE-9B (8 datasets) & 7,936 & 1.87 & \textbf{0.839} & \textbf{0.838}
+& \textbf{0.0013} & \textbf{0.840} & \textbf{0.0078} \\
 \end{longtable}
 }
 

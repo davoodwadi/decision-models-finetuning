@@ -15,6 +15,7 @@ appended to the stem, e.g. manuscript.docx -> manuscript_.docx.
 
 Usage: python3 fix-docx.py [manuscript.docx]
 """
+import copy
 import re
 import sys
 import pathlib
@@ -23,6 +24,10 @@ from lxml import etree
 
 W_URI = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 W = "{%s}" % W_URI
+WP_URI = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+WP = "{%s}" % WP_URI
+A_URI = "http://schemas.openxmlformats.org/drawingml/2006/main"
+A = "{%s}" % A_URI
 NSMAP = {"w": W_URI}
 
 BORDER_ATTRS = {
@@ -379,19 +384,176 @@ def m_run_text(r):
     return "".join(t.text or "" for t in r.findall(f"{M}t"))
 
 
-def text_block_width(tree):
-    """Usable text width in twips, from the (single) body section."""
-    widths = set()
+EMU_PER_TWIP = 635
+FIGURE_CAPTION_RESERVE = 1728  # twips (1.2") reserved for caption and spacing
+
+
+def section_dimensions(sectPr):
+    """Usable (text_width, text_height) in twips for one w:sectPr."""
+    pgSz = sectPr.find(f"{W}pgSz")
+    pgMar = sectPr.find(f"{W}pgMar")
+    if pgSz is None or pgMar is None:
+        raise ValueError("Section without w:pgSz/w:pgMar; cannot compute usable dimensions.")
+    text_width = (
+        int(pgSz.attrib[f"{W}w"])
+        - int(pgMar.attrib[f"{W}left"])
+        - int(pgMar.attrib[f"{W}right"])
+    )
+    text_height = (
+        int(pgSz.attrib[f"{W}h"])
+        - int(pgMar.attrib[f"{W}top"])
+        - int(pgMar.attrib[f"{W}bottom"])
+    )
+    return text_width, text_height
+
+
+def normalize_sections(tree):
+    """Align Quarto's landscape/preceding w:sectPr blocks with the template page size and margins."""
+    body = tree.find(f"{W}body")
+    if body is None:
+        raise ValueError("Document has no w:body element.")
+    base_sect = body.find(f"{W}sectPr")
+    if base_sect is None:
+        raise ValueError("Document body has no trailing w:sectPr.")
+    base_pgSz = base_sect.find(f"{W}pgSz")
+    base_pgMar = base_sect.find(f"{W}pgMar")
+    if base_pgSz is None or base_pgMar is None:
+        raise ValueError("Body w:sectPr lacks w:pgSz or w:pgMar.")
+
+    w_attr = f"{W}w"
+    h_attr = f"{W}h"
+    orient_attr = f"{W}orient"
+    short_side = min(int(base_pgSz.attrib[w_attr]), int(base_pgSz.attrib[h_attr]))
+    long_side = max(int(base_pgSz.attrib[w_attr]), int(base_pgSz.attrib[h_attr]))
+
+    normalized = 0
     for sectPr in tree.iter(f"{W}sectPr"):
+        if sectPr is base_sect:
+            continue
         pgSz = sectPr.find(f"{W}pgSz")
         pgMar = sectPr.find(f"{W}pgMar")
-        if pgSz is None or pgMar is None:
-            raise ValueError("Section without w:pgSz/w:pgMar; cannot size equation rows.")
-        widths.add(int(pgSz.attrib[f"{W}w"]) - int(pgMar.attrib[f"{W}left"])
-                   - int(pgMar.attrib[f"{W}right"]))
-    if len(widths) != 1:
-        raise ValueError(f"Expected one text-block width across sections, got {sorted(widths)}.")
-    return widths.pop()
+        changed = False
+        if pgSz is None:
+            pgSz = copy.deepcopy(base_pgSz)
+            insert_at = 0
+            for i, child in enumerate(sectPr):
+                if child.tag in SECT_PR_REF_TAGS:
+                    insert_at = i + 1
+                else:
+                    break
+            sectPr.insert(insert_at, pgSz)
+            changed = True
+        elif orient_attr in pgSz.attrib and pgSz.attrib[orient_attr] == "landscape":
+            if int(pgSz.attrib[w_attr]) != long_side or int(pgSz.attrib[h_attr]) != short_side:
+                pgSz.set(w_attr, str(long_side))
+                pgSz.set(h_attr, str(short_side))
+                changed = True
+        if pgMar is None:
+            pgSz_idx = list(sectPr).index(pgSz)
+            sectPr.insert(pgSz_idx + 1, copy.deepcopy(base_pgMar))
+            changed = True
+        if changed:
+            normalized += 1
+    return normalized
+
+
+def build_section_dims(tree):
+    """Map each direct child of w:body to its enclosing section's (width, height) in twips."""
+    body = tree.find(f"{W}body")
+    if body is None:
+        raise ValueError("Document has no w:body element.")
+    final_sect = body.find(f"{W}sectPr")
+    if final_sect is None:
+        raise ValueError("Document body has no trailing w:sectPr.")
+
+    dims_by_child = {}
+    pending = []
+    for child in body:
+        if child.tag == f"{W}sectPr":
+            continue
+        pending.append(child)
+        sectPr = child.find(f"{W}pPr/{W}sectPr")
+        if sectPr is not None:
+            dims = section_dimensions(sectPr)
+            for el in pending:
+                dims_by_child[el] = dims
+            pending = []
+    final_dims = section_dimensions(final_sect)
+    for el in pending:
+        dims_by_child[el] = final_dims
+    return dims_by_child
+
+
+def element_section_dims(el, dims_by_child):
+    """Return (text_width, text_height) in twips for any element inside w:body."""
+    cur = el
+    while cur is not None:
+        if cur in dims_by_child:
+            return dims_by_child[cur]
+        cur = cur.getparent()
+    raise ValueError(f"Element {el.tag} is not inside w:body.")
+
+
+def fix_float_containers_and_figures(tree, dims_by_child):
+    """Widen Quarto's 1-cell float wrappers to section width and fit figures to their container."""
+    body = tree.find(f"{W}body")
+    val_attr = f"{W}val"
+    w_attr = f"{W}w"
+    type_attr = f"{W}type"
+    widened_wrappers = 0
+    resized_figures = 0
+
+    for child in body:
+        if child.tag != f"{W}tbl":
+            continue
+        tblPr = child.find(f"{W}tblPr")
+        tblStyle = tblPr.find(f"{W}tblStyle") if tblPr is not None else None
+        if tblStyle is None or val_attr not in tblStyle.attrib or tblStyle.attrib[val_attr] != "Table":
+            continue
+        grid = child.find(f"{W}tblGrid")
+        cols = grid.findall(f"{W}gridCol") if grid is not None else []
+        if len(cols) != 1:
+            continue
+        tblW = tblPr.find(f"{W}tblW")
+        if tblW is None or type_attr not in tblW.attrib or tblW.attrib[type_attr] != "pct" or tblW.attrib[w_attr] != "5000":
+            continue
+
+        text_width, text_height = dims_by_child[child]
+        tblW.set(w_attr, str(text_width))
+        tblW.set(type_attr, "dxa")
+        cols[0].set(w_attr, str(text_width))
+        for tc in child.findall(f"{W}tr/{W}tc"):
+            tcPr = ensure_tc_pr(tc)
+            tcW = tcPr.find(f"{W}tcW")
+            if tcW is None:
+                tcW = etree.Element(f"{W}tcW")
+                insert_at = 1 if tcPr.find(f"{W}cnfStyle") is not None else 0
+                tcPr.insert(insert_at, tcW)
+            tcW.set(w_attr, str(text_width))
+            tcW.set(type_attr, "dxa")
+        widened_wrappers += 1
+
+        inner_width_emu = (text_width - 2 * WRAPPER_CELL_MARGIN) * EMU_PER_TWIP
+        max_height_emu = (text_height - FIGURE_CAPTION_RESERVE) * EMU_PER_TWIP
+        for inline in child.findall(f".//{WP}inline"):
+            extent = inline.find(f"{WP}extent")
+            a_ext = inline.find(f".//{A}xfrm/{A}ext")
+            if extent is None or a_ext is None:
+                raise ValueError("Figure wp:inline is missing wp:extent or a:xfrm/a:ext.")
+            cx = int(extent.attrib["cx"])
+            cy = int(extent.attrib["cy"])
+            if cx <= 0 or cy <= 0:
+                raise ValueError(f"Invalid image extent ({cx}, {cy}).")
+            scale = min(inner_width_emu / cx, max_height_emu / cy)
+            new_cx = int(round(cx * scale))
+            new_cy = int(round(cy * scale))
+            extent.set("cx", str(new_cx))
+            extent.set("cy", str(new_cy))
+            a_ext.set("cx", str(new_cx))
+            a_ext.set("cy", str(new_cy))
+            resized_figures += 1
+
+    return widened_wrappers, resized_figures
 
 
 def split_equation_number(omath):
@@ -461,8 +623,7 @@ def equation_table(text_width):
     return tbl, middle
 
 
-def fix_equation_numbers(tree):
-    text_width = text_block_width(tree)
+def fix_equation_numbers(tree, dims_by_child):
     expected = {
         b.attrib[f"{W}name"] for b in tree.iter(f"{W}bookmarkStart")
         if b.attrib[f"{W}name"].startswith(EQ_BOOKMARK_PREFIX)
@@ -491,6 +652,7 @@ def fix_equation_numbers(tree):
         pStyle = p.find(f"{W}pPr/{W}pStyle")
         style = pStyle.attrib[f"{W}val"] if pStyle is not None else "BodyText"
 
+        text_width, _ = element_section_dims(p, dims_by_child)
         tbl, middle = equation_table(text_width)
         tr = etree.SubElement(tbl, f"{W}tr")
         etree.SubElement(etree.SubElement(tr, f"{W}trPr"), f"{W}cantSplit")
@@ -803,6 +965,9 @@ def fix_document_xml(xml_bytes, footer_rid):
     tree = etree.fromstring(xml_bytes)
     # lxml needs the r: prefix declared on the root to serialize w:footerReference.
     etree.register_namespace("r", R_URI)
+    normalized_sections = normalize_sections(tree)
+    dims_by_child = build_section_dims(tree)
+    wrappers, figures = fix_float_containers_and_figures(tree, dims_by_child)
     tables = tree.findall(f".//{W}tbl")
     fixed = 0
     val_attr = f"{W}val"
@@ -844,12 +1009,13 @@ def fix_document_xml(xml_bytes, footer_rid):
                     set_cell_valign(tc, "top")
             preserve_pandoc_cell_jc(tbl)
         left_justify_first_column(tbl)
-        fit_table_columns(tbl, table_available_width(tbl, text_block_width(tree)))
+        section_width, _ = element_section_dims(tbl, dims_by_child)
+        fit_table_columns(tbl, table_available_width(tbl, section_width))
         fixed += 1
     captions = fix_captions(tree)
-    equations = fix_equation_numbers(tree)
+    equations = fix_equation_numbers(tree, dims_by_child)
     sections = reference_footer(tree, footer_rid)
-    return serialize(tree), fixed, captions, equations, sections
+    return serialize(tree), fixed, captions, equations, sections, normalized_sections, wrappers, figures
 
 
 def main():
@@ -866,9 +1032,16 @@ def main():
         names = set(zin.namelist())
         new_rels, footer_rid = add_footer_relationship(zin.read(rels_name))
         new_ct = add_footer_content_type(zin.read(ct_name))
-        new_document, fixed, captions, equations, sections = fix_document_xml(
-            zin.read("word/document.xml"), footer_rid
-        )
+        (
+            new_document,
+            fixed,
+            captions,
+            equations,
+            sections,
+            normalized_sections,
+            wrappers,
+            figures,
+        ) = fix_document_xml(zin.read("word/document.xml"), footer_rid)
         replacements = {
             "word/document.xml": new_document,
             rels_name: new_rels,
@@ -890,6 +1063,9 @@ def main():
                 if name not in written:
                     zout.writestr(name, data)
 
+    if normalized_sections:
+        print(f"Normalized {normalized_sections} landscape/preceding section(s) to template page size and margins.")
+    print(f"Widened {wrappers} float wrapper container(s) and sized {figures} figure(s) to fit.")
     print(f"Baked borders, left-aligned stub column and fitted column widths in {fixed} "
           f"APATable table(s).")
     print(f"Reformatted {captions} float caption(s) to INFORMS style.")

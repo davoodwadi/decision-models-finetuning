@@ -51,8 +51,6 @@ filters:
     path: quarto-files/note-in-float.lua
   - at: post-quarto
     path: quarto-files/anonymize-docx.lua
-  - at: post-quarto
-    path: quarto-files/docx-fig-width.lua
 
 crossref:
   custom:
@@ -93,7 +91,6 @@ bibliography:
 
 <!-- **** Strictly 6,000 words total (including references, tables, figures; online appendix excluded). -->
 <!-- .pdf figures do not render in MS Word. strictly only use high DPI png. -->
-<!-- DOCX figure width is capped at 85% by quarto-files/docx-fig-width.lua so figures do not clip on the right in MS Word; do not disable this filter or widen DOCX figures past 85%. -->
 <!--
 TERMINOLOGY GUIDE (synced with .github/skills/paper-terminology/SKILL.md):
 1. Weight updates on human choice data -> "training" and "choice training" (verb: "train"; adjective: "trained" or "choice-trained"). Never use "fine-tuning" or "fine-tune" to refer to updating model weights, and avoid "post-training" or "calibration" for weight updates.
@@ -108,13 +105,12 @@ TERMINOLOGY GUIDE (synced with .github/skills/paper-terminology/SKILL.md):
 
 **Abstract.**  
 Researchers increasingly use large language models (LLMs) as synthetic respondents in behavioral experiments, yet off-the-shelf models severely bias downstream inference.
-Post-inference calibration methods debias synthetic outputs with target-study human data, yet their efficiency depends on how closely the underlying model approximates human preferences.
-We study open-weight decision models (System One architectures), which output choice probabilities over valid options.
-We train decision models on historical choice microdata via conditional maximum likelihood.
+Post-inference calibration methods debias synthetic choice data with target-study human data, yet their efficiency depends on how closely the underlying model approximates human preferences.
+We instead study open-weight decision models (System One architectures), which output choice probabilities over the valid options, and we train them on historical choice microdata via conditional maximum likelihood.
 Across three model scales (KEV-0.8B, 4B, and 9B), choice training on only two binary-choice studies lowers part-worth error by 12% to 99% across six unseen studies spanning new domains and response formats.
 Even the smallest choice-trained model (0.8B) achieves nearly sevenfold lower average error than the largest off-the-shelf model (9B).
 For researchers, combining a small human pilot (36 or 50 respondents) with a choice-trained model via empirical Bayes matches the performance of 66 to 601 human respondents (vs. 41 to 264 respondents when using an off-the-shelf model).
-Choice training on archival studies complements post-inference calibration to reduce recruitment costs and accelerate behavioral research.
+Choice training on archival studies thus complements post-inference calibration to reduce recruitment costs and accelerate behavioral research.
 To support adoption, we also release our choice-data standardization pipeline and open-weight `CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B` decision models.
 
 **Keywords.** decision models, large language models, synthetic respondents, econometric inference, marketing research
@@ -122,17 +118,17 @@ To support adoption, we also release our choice-data standardization pipeline an
 
 # Introduction {#sec-intro}
 
-Foundation models are increasingly used as synthetic respondents in marketing and behavioral research [@argyle2023out; @horton2023large; @goli2024frontiers; @pmlr-v202-santurkar23a; @toubia2025database], where a primary goal is downstream econometric inference, including estimating conjoint part-worths and experimental treatment effects.
+Foundation models are increasingly used as synthetic respondents in marketing and behavioral research [@argyle2023out; @horton2023large; @goli2024frontiers; @pmlr-v202-santurkar23a; @toubia2025database], where a primary goal is downstream econometric inference (e.g., estimating conjoint part-worths and experimental treatment effects).
 Recent work generates synthetic choice data with off-the-shelf generative large language models (LLMs), yet substituting their outputs for human responses severely biases downstream regressions [@leng2026reducing; @wang2026large].
 Optimized for single-label objective benchmarks (e.g., mathematics and factual questions) and safety compliance, these models are rewarded for concentrating probability mass on one answer.
 As a result, they exhibit mode collapse---repeating nearly the same choice on identical queries.
 In contrast, human respondents facing the same choice task differ in unobserved preferences, so simulating human choices requires matching the underlying human probability distribution rather than collapsing onto a single option.
-Moreover, autoregressive text generation also requires costly Monte Carlo sampling to approximate choice probabilities [@wadi2025monte].
+Moreover, autoregressive text generation requires costly Monte Carlo sampling to approximate choice probabilities [@wadi2025monte].
 
-Recent work addresses these biases by updating model weights or post-inference calibration.
+Recent work addresses these biases by updating model weights or by post-inference calibration.
 Updating model weights on human data in marketing has struggled to remove regression bias or generalize to new domains [@wang2026large; @brand2023using; @ye2025fine].
 Outside marketing, behavioral foundation models rely on hundreds of studies and evaluate choice prediction or response distributions rather than econometric treatment effects [@binz2025foundation; @kolluri2025finetuning].
-Alternatively, post-inference calibration methods keep model weights fixed and use target-study human data to debias or reweight synthetic outputs [@wang2026large; @leng2026reducing].
+Alternatively, post-inference calibration methods keep model weights fixed and use target-study human data to debias or reweight synthetic choice data [@wang2026large; @leng2026reducing].
 For these methods, the gain over using human respondents alone hinges on how closely the underlying model approximates human preferences [@hullman2026human].
 
 
@@ -357,6 +353,13 @@ This quantity is the number of human respondents a standalone human study would 
 [^shrinkage-scale]: When $\sigma_g$ is constant across regressions within a dataset, rescaling cancels in $\hat{\lambda}$, making unstandardized shrinkage exact for @eq-eval-mse. When $\sigma_g$ varies across regressions, unstandardized shrinkage weights regressions differently from @eq-eval-mse.
 
 
+While our evaluation focuses on point estimation, researchers can extend $\boldsymbol{\beta}_{\mathrm{EB}}$ to statistical inference via robust empirical Bayes confidence intervals [@armstrong2022robust].
+Naive intervals centered on a shrunken estimate can undercover because shrinking toward $\boldsymbol{\beta}_{\theta}$ introduces finite-sample bias.
+Robust empirical Bayes intervals account for this shrinkage bias by replacing the standard normal critical value with a bias-aware one.
+Its calibration uses two quantities already estimated from the pilot: the per-parameter jackknife variances (@eq-eb-jackknife) and the estimated bias second moment $\max(D^2 - \hat{V}_n, 0)$ (@eq-eb-shrinkage).
+The resulting intervals guarantee average coverage across part-worths without assuming a parametric bias distribution.
+As with point estimation, lower pre-inference bias from choice training directly produces shorter intervals.
+
 # Data and empirical setup {#sec-setup}
 
 ## Datasets
@@ -421,7 +424,9 @@ Even the smallest choice-trained model (`KEV-0.8B`, mean $\mathrm{MSE}_\beta = 0
 Also, with choice training, larger parameter counts improves performance monotonically.
 Choice-trained `KEV-9B` outperforms `KEV-0.8B` on every held-out test dataset and reduces average error nearly eighteenfold relative to off-the-shelf `KEV-9B`.
 Compared to a zero-slope null baseline ($\tilde{\boldsymbol{\beta}} = \mathbf{0}$, mean held-out $\mathrm{MSE}_\beta = 0.0107$), off-the-shelf checkpoints perform worse than predicting zero on 13 of 18 held-out cells.
-In contrast, every choice-trained checkpoint across all three regimes and scales beats this zero-slope baseline on every validation and held-out dataset.
+In contrast, every choice-trained checkpoint beats this zero-slope baseline on $\mathrm{MSE}_\beta$ across all regimes, scales, and datasets.
+On `AI & offshoring`, `Vaccine incentives`, and `Vending choice`, pooled $\mathrm{nCE}$ remains near 1, although human choices are themselves close to uniform (normalized entropy 0.92 to 0.96; @eq-ce-kl).
+
 
 ::: {#tbl-results-mse size="scriptsize"}
 
@@ -439,14 +444,14 @@ Lower values indicate better performance on both metrics.
 Bold marks the lowest value per model, dataset, and metric, including ties at the reported precision.
 :::
 
-Pretraining contamination is unlikely to explain these gains.
-KEV's documented training corpus contains text-classification, policy, document, and software-engineering tasks rather than human choice microdata [@palmer2026kev]. 
-Moreover, off-the-shelf KEV incurs large errors across both older and newer held-out test datasets (@tbl-results-mse), whereas choice training lowers error across both groups alike, which rules out memorization as an alternative explanation.
+Two forms of data contamination could confound our unseen-study evaluation: direct inclusion of choice microdata in KEV's decision-model training, or pretraining exposure of the underlying language-model backbone (`Qwen3.5`) to public replication files from our test studies.
+KEV's documented training corpus rules out the first concern, as it contains text-classification, policy, document, and software-engineering tasks rather than human choice microdata [@palmer2026kev].
+While we cannot verify that the pretrained backbone never encountered older public data (2020 to 2023), study-specific memorization cannot explain our gains.
+Off-the-shelf KEV shares the same pretrained backbone yet incurs large errors on both older (2020 to 2023) and recent (2025 to 2026) test datasets (@tbl-results-mse), whereas choice training reduces error across both groups alike.
 
-To illustrate how choice training changes model predictions, @fig-choice-distributions compares human choice shares with off-the-shelf and choice-trained `KEV-9B` on high- and low-entropy tasks from `Drones` (training) and `Food labels` (test).
-On high-entropy tasks where respondents are split, choice training replaces extreme off-the-shelf probabilities with interior distributions.
-On low-entropy tasks where respondents largely agree, it still concentrates probability on the consensus option.
-More broadly, these improvements extend to held-out test datasets without attributes seen during training (`Food labels`, `Vending choice`, and `Vaccine attributes`) and bring model-implied part-worths closer to full-sample human part-worths in both magnitude and ordering (@tbl-results-mse; @app-ols-partworths).
+To illustrate how choice training aligns predicted choice distributions, @fig-choice-distributions compares human choice shares with off-the-shelf and choice-trained `KEV-9B` on high- and low-entropy tasks from `Drones` (training) and `Food labels` (test).
+This contrast rules out a uniform reduction in overconfidence: rather than flattening all predictions, choice training produces interior probabilities on high-entropy tasks where respondents are split while concentrating probability on the human consensus on low-entropy tasks where respondents largely agree.
+Across unseen studies, including domains with no attributes shared with training (`Food labels`, `Vending choice`, and `Vaccine attributes`), aligning predicted choice probabilities with human choice distributions translates directly into lower part-worth error (@tbl-results-mse; @app-ols-partworths).
 
 ![Human and model choice distributions on high- and low-entropy tasks](manuscript-training-assets/fig-choice-distributions.png){#fig-choice-distributions width=100%}
 
@@ -463,27 +468,29 @@ The low-entropy task compares all-green corn tortillas against yellow-fat, red-s
 
 We evaluate post-inference calibration (@sec-method-calibration) on the six held-out test datasets using the models from @sec-setup.
 We compare three estimators: the human pilot alone, the choice-trained model combined with the pilot (@eq-eb-shrinkage), and, as a baseline, the off-the-shelf model combined with the pilot.
-Each model alone ($n = 0$) serves as a reference.
 At each model scale, the choice-trained model is the pooled `Drones + Electricity` checkpoint, and the off-the-shelf model is the corresponding checkpoint prior to choice training.
-For each dataset, pilot sizes start at the smallest $n$ (with at least two respondents per stratum) for which the pilot OLS fit.
-Every jackknife replicate in @eq-eb-jackknife are full rank in all draws.
+For each dataset, pilot sizes start at the smallest $n$ (with at least two respondents per stratum) that yields a full-rank pilot OLS fit in every draw.
+Every jackknife replicate in @eq-eb-jackknife is also full rank across all draws.
 We draw 200 pilots per pilot size and reuse the same draws across all estimators and model scales, so comparisons between estimators are paired.
 
 ## Results {#sec-calibration-results}
 
 Across every held-out test dataset, model scale, and pilot size, combining the choice-trained model with a human pilot lowers part-worth estimation error below both the human pilot alone and the off-the-shelf model combined with the same pilot (@fig-exp2-pilot-eb).
 The results show that choice training and post-inference calibration act as complements.
-When a model carries severe bias (see off-the-shelf on `Vaccine attributes`, `Food labels`, and `Vending choice`), empirical Bayes shrinkage places most of the weight on the noisy pilot.
-Because choice training eliminates most of this bias before inference, empirical Bayes places more weight on model-implied part-worths.
-Moreover, unlike relying on a decision model alone, whose error remains at a fixed horizontal floor, the empirical Bayes combination continues to improve as pilot size grows and eventually outperforms both the model alone and the pilot alone.
+When a model carries severe bias (see off-the-shelf on `Vaccine attributes`, `Food labels`, and `Vending choice`), empirical Bayes shrinkage places most of the weight on the pilot.
+Because choice training eliminates most of this bias before inference, empirical Bayes places greater weight on model-implied part-worths while remaining anchored to the human data. 
+As a result, estimation error decreases steadily as pilot size grows.
 Increasing model scale consistently lowers the combined estimator's $\mathrm{MSE}_\beta$ for choice-trained models, whereas for off-the-shelf models it yields little improvement or raises error back toward the human pilot alone.
 
-![Part-worth error under post-inference calibration across held-out test datasets, model scales, and pilot sizes](manuscript-training-assets/fig-exp2-pilot-eb.png){#fig-exp2-pilot-eb width=90%}
+::: {.landscape}
+![Part-worth error under post-inference calibration across held-out test datasets, model scales, and pilot sizes](manuscript-training-assets/fig-exp2-pilot-eb.png){#fig-exp2-pilot-eb width=8.5in}
+:::
 
 Translating these error reductions into effective human sample size highlights the practical benefits for behavioral researchers (@apptbl-exp2-pilot-eb).
 At a small pilot of 36 to 50 human respondents, combining the pilot with a choice-trained model matches the estimation error of 66 to 601 human respondents alone (median 3.5 times the pilot size), compared with 41 to 264 (median 1.4 times) when pairing the same pilot with an off-the-shelf model.
 For the 9B model, this gap widens further, with choice-trained models delivering 88 to 601 effective human respondents (median 4.7 times the pilot size) versus 42 to 175 (median 1.7 times) for off-the-shelf models.
 Post-inference calibration alone therefore cannot rescue a heavily biased off-the-shelf model, whereas pairing choice training with a small human pilot provides large, consistent savings in human data collection across every dataset and scale.
+
 
 
 # Conclusion {#sec-conclusion}
