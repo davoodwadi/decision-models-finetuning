@@ -9,7 +9,7 @@ All plotting helpers operate strictly on CPU using cached evaluation tables prod
                         scale-free structural preference recovery).
 
 Visual style mirrors `fig-results-overall`, `fig-results-laptops-slopes`, and `appfig-training-curves`:
-  - Open white circles for `Off-the-shelf`; teal (`#2E8B78`) for `Electricity`; purple (`#6F5091`) for `Drones`;
+  - Open white circles for `Off-the-shelf`; teal (`#2E8B78`) for `Electricity`; burnt orange (`#D55E00`) for `Drones`;
     dark navy (`#1B365D`) for `Drones + Electricity`.
   - Shared axes across model scales (`KEV-0.8B`, `KEV-4B`, `KEV-9B`) so datasets and model sizes compare directly.
 """
@@ -73,7 +73,7 @@ REGIME_DISPLAY_LABELS: dict[str, str] = {
 REGIME_PLOT_COLORS: dict[str, str] = {
     "off-the-shelf": TEXT_COLOR,
     "electricity": "#2E8B78",
-    "drones": "#6F5091",
+    "drones": "#D55E00",
     "drones-electricity": "#1B365D",
 }
 REGIME_Y_OFFSETS: dict[str, float] = {

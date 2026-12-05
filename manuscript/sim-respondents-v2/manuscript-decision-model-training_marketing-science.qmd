@@ -51,6 +51,8 @@ filters:
     path: quarto-files/note-in-float.lua
   - at: post-quarto
     path: quarto-files/anonymize-docx.lua
+  - at: post-quarto
+    path: quarto-files/docx-fig-width.lua
 
 crossref:
   custom:
@@ -91,6 +93,7 @@ bibliography:
 
 <!-- **** Strictly 6,000 words total (including references, tables, figures; online appendix excluded). -->
 <!-- .pdf figures do not render in MS Word. strictly only use high DPI png. -->
+<!-- DOCX figure width is capped at 85% by quarto-files/docx-fig-width.lua so figures do not clip on the right in MS Word; do not disable this filter or widen DOCX figures past 85%. -->
 <!--
 TERMINOLOGY GUIDE (synced with .github/skills/paper-terminology/SKILL.md):
 1. Weight updates on human choice data -> "training" and "choice training" (verb: "train"; adjective: "trained" or "choice-trained"). Never use "fine-tuning" or "fine-tune" to refer to updating model weights, and avoid "post-training" or "calibration" for weight updates.
@@ -148,7 +151,16 @@ Moreover, even the smallest choice-trained model (0.8B parameters) achieves near
 When combined with a small target-study human pilot, a choice-trained model outperforms both the human pilot alone and an off-the-shelf model combined with the same pilot across every unseen study, model scale, and pilot size.
 For a small pilot of 36 to 50 respondents, this combination matches the estimation error of 66 to 601 human respondents alone, compared with 41 to 264 when using an off-the-shelf model.
 
-Our research makes the following contributions to the literature on synthetic respondents in marketing and behavioral research.
+More broadly, combining a choice-trained model with a small human pilot builds on a long marketing tradition of bringing prior information to conjoint analysis.
+Bayesian conjoint models encode ordinal constraints and informative priors in estimation [@allenby1995incorporating; @lenk2009value] or managerial beliefs in experimental design [@sandor2001designing].
+Meta-analyses summarize typical attribute effects across studies [@bijmolt2005new], while data-fusion methods pool conjoint responses with archival market data [@feit2010reality].
+However, these approaches tie prior information to pre-defined attributes and levels or require shared bridging variables.
+They therefore offer little guidance when a new study introduces unseen attributes, a new category, or a different response format.
+Choice-trained decision models relax this constraint because attributes enter as natural-language text rather than fixed parameters.
+The model can thus form a prior for any attribute described in words, including attributes absent from all historical studies.
+In this sense, choice training generalizes prior-informed estimation by supplying model-implied part-worths as an informative prior for empirical Bayes shrinkage.
+
+Our research makes the following contributions to the literature on synthetic respondents and prior-informed choice estimation in marketing and behavioral research.
 First, we show that choice training enables compact decision models to learn from small datasets of human choice data and generalize to unseen studies across new domains and response formats.
 Second, we show that pre-inference choice training and post-inference calibration can be combined to reduce the number of human participants required for pilot studies, allowing researchers to reach the same estimation error with substantially fewer human respondents.
 Third, independent of our unseen-study evaluation, we release our reproducible choice-data standardization pipeline alongside open-weight `CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B` decision models trained on all eight non-validation datasets (@app-release), which provide researchers and practitioners with ready-to-use models for exploratory pre-testing and post-inference calibration.
