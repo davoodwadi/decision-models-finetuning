@@ -142,7 +142,7 @@ We then test whether combining a choice-trained model with a small target-study 
 
 We perform choice training across three open-weight decision-model scales [0.8B, 4B, and 9B parameters\; @palmer2026kev] using ten empirical choice datasets.
 We train on two binary-choice datasets, select checkpoints on two validation datasets, and evaluate unseen-study transfer on six held-out test datasets spanning new domains and response formats (including three-option and sixteen-option choices, and five-point ratings).
-Without target-study human data, choice training lowers both part-worth estimation error and cross-entropy on every held-out test dataset and model scale compared to off-the-shelf models.
+Without target-study human data, pooled choice training lowers both part-worth estimation error and cross-entropy on every held-out test dataset and model scale compared to off-the-shelf models.
 Moreover, even the smallest choice-trained model (0.8B parameters) achieves nearly sevenfold lower average part-worth error across the unseen studies than the largest off-the-shelf model (9B parameters).
 When combined with a small target-study human pilot, a choice-trained model outperforms both the human pilot alone and an off-the-shelf model combined with the same pilot across every unseen study, model scale, and pilot size.
 For a small pilot of 36 to 50 respondents, this combination matches the estimation error of 66 to 601 human respondents alone, compared with 41 to 264 when using an off-the-shelf model.
@@ -157,7 +157,7 @@ The model can thus form a prior for any attribute described in words, including 
 In this sense, choice training generalizes prior-informed estimation by supplying model-implied part-worths as an informative prior for empirical Bayes shrinkage.
 
 Our research makes the following contributions to the literature on synthetic respondents and prior-informed choice estimation in marketing and behavioral research.
-First, we show that choice training enables compact decision models to learn from small datasets of human choice data and generalize to unseen studies across new domains and response formats.
+First, we show that choice training on only two studies enables compact decision models to generalize to unseen studies across new domains and response formats.
 Second, we show that pre-inference choice training and post-inference calibration can be combined to reduce the number of human participants required for pilot studies, allowing researchers to reach the same estimation error with substantially fewer human respondents.
 Third, independent of our unseen-study evaluation, we release our reproducible choice-data standardization pipeline alongside open-weight `CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B` decision models trained on all eight non-validation datasets (@app-release), which provide researchers and practitioners with ready-to-use models for exploratory pre-testing and post-inference calibration.
 
@@ -347,8 +347,7 @@ where $\bar{\boldsymbol{\beta}}_{n,j} = \frac{1}{n_j}\sum_{i \in S_j} \boldsymbo
 For evaluation on a common scale, we divide each regression block of $\boldsymbol{\beta}_{n}$ and $\boldsymbol{\beta}_{\mathrm{EB}}$ by $\sigma_g$ to form $\tilde{\boldsymbol{\beta}}_{n}$ and $\tilde{\boldsymbol{\beta}}_{\mathrm{EB}}$.
 Both vectors are then evaluated against $\tilde{\boldsymbol{\beta}}_{\mathrm{H}}$ via @eq-eval-mse.
 Because $\sigma_g$ enters only at evaluation time, no full-sample information leaks into $\boldsymbol{\beta}_{n}$, $\hat{V}_n$, $D^2$, or $\hat{\lambda}$.[^shrinkage-scale]
-Finally, to quantify data-collection savings in managerial terms, we also report the empirical Bayes estimator's effective sample size.
-This quantity is the number of human respondents a standalone human study would require to achieve the same expected $\mathrm{MSE}_\beta$.
+Finally, to quantify data-collection savings, we report the effective sample size of each combined estimator: the human-only pilot size whose mean $\mathrm{MSE}_\beta$ across 200 draws equals the combined estimator's, interpolated in log–log scale on a grid of human-only pilot sizes.
 
 [^shrinkage-scale]: When $\sigma_g$ is constant across regressions within a dataset, rescaling cancels in $\hat{\lambda}$, making unstandardized shrinkage exact for @eq-eval-mse. When $\sigma_g$ varies across regressions, unstandardized shrinkage weights regressions differently from @eq-eval-mse.
 
@@ -364,18 +363,12 @@ As with point estimation, lower pre-inference bias from choice training directly
 
 ## Datasets
 
-For choice training and evaluation, we assemble ten empirical datasets spanning distinct product, transportation, labor, health, and nutrition domains (@tbl-datasets).
+For choice training and evaluation, we assemble ten empirical datasets spanning distinct energy, product, transportation, labor, health, and nutrition domains (@tbl-datasets).
 Two datasets provide the respondent-level training microdata: a paired electricity-plan conjoint [`Electricity`\; @wu2025partisan] and a discrete-choice experiment on drone versus ground delivery [`Drones`\; @berke2023drone]. Both training datasets use binary choices ($K = 2$).
 We use two conjoint studies as our validation datasets, for checkpoint selection (@sec-methodology): an airline [`Flights`\; @goldfarb2026comfort] and an electric-vehicle [`EV adoption`\; @forsythe2023technology] conjoint study.
 Finally, six held-out test datasets, which never enter training or checkpoint selection, evaluate generalizability to unseen studies.
 
-The domains and response formats in the validation and held-out test datasets extend well beyond the binary tasks used in training (@tbl-datasets).
-These evaluation datasets include 
-three-option vehicle choices (`EV adoption`), 
-a three-option vaccine conjoint with an outside option (`Vaccine attributes`), 
-three-option food-label choices (`Food labels`), 
-five-point ordinal policy-support ratings (`AI & offshoring`), 
-and sixteen-option beverage and snack selection (`Vending choice`).
+The validation and test datasets extend beyond the binary training tasks to multi-option choices, including an outside option (`Vaccine attributes`), and five-point ordinal ratings (`AI & offshoring`; @tbl-datasets).
 Each choice task is preprocessed from its verbatim task instructions, profile attributes, and choice options in a standardized text format (@fig-pipeline, panel a).
 We release our standalone data standardization pipeline so future work can train and evaluate models directly on these datasets.
 
@@ -414,18 +407,18 @@ This pooling advantage does not appear to stem from training volume alone.
 `Drones` contains nearly twice as many tasks as `Electricity` (36,297 vs. 18,591), 
 yet `Electricity` achieves lower $\mathrm{MSE}_\beta$ in 10 of 18 held-out test dataset comparisons across all models.
 Moreover, at 384 steps (about 15,360 unique tasks), `Drones + Electricity` already outperforms both single-dataset regimes on composite validation $\mathrm{nCE}$ across every scale (@appfig-training-curves).
-This indicates that study diversity could outweigh sheer task volume.
+This pattern suggests that study diversity may matter more than task volume.
 
 ![Part-worth error across datasets and choice-training regimes](manuscript-training-assets/fig-results-overall.png){#fig-results-overall width=100%}
 
 
 Moreover, choice training outperforms parameter scaling alone. 
 Even the smallest choice-trained model (`KEV-0.8B`, mean $\mathrm{MSE}_\beta = 0.0056$) achieves nearly sevenfold lower average error than the largest off-the-shelf model (`KEV-9B`, mean $\mathrm{MSE}_\beta = 0.0393$; @fig-results-overall; @tbl-results-mse).
-Also, with choice training, larger parameter counts improves performance monotonically.
+With choice training, average error also falls as model scale increases.
 Choice-trained `KEV-9B` outperforms `KEV-0.8B` on every held-out test dataset and reduces average error nearly eighteenfold relative to off-the-shelf `KEV-9B`.
 Compared to a zero-slope null baseline ($\tilde{\boldsymbol{\beta}} = \mathbf{0}$, mean held-out $\mathrm{MSE}_\beta = 0.0107$), off-the-shelf checkpoints perform worse than predicting zero on 13 of 18 held-out cells.
 In contrast, every choice-trained checkpoint beats this zero-slope baseline on $\mathrm{MSE}_\beta$ across all regimes, scales, and datasets.
-On `AI & offshoring`, `Vaccine incentives`, and `Vending choice`, pooled $\mathrm{nCE}$ remains near 1, although human choices are themselves close to uniform (normalized entropy 0.92 to 0.96; @eq-ce-kl).
+On `AI & offshoring`, `Vaccine incentives`, and `Vending choice`, pooled $\mathrm{nCE}$ remains near 1, because human choices are themselves close to uniform (normalized entropy 0.92 to 0.96; @eq-ce-kl).
 
 
 ::: {#tbl-results-mse size="scriptsize"}
@@ -450,18 +443,15 @@ While we cannot verify that the pretrained backbone never encountered older publ
 Off-the-shelf KEV shares the same pretrained backbone yet incurs large errors on both older (2020 to 2023) and recent (2025 to 2026) test datasets (@tbl-results-mse), whereas choice training reduces error across both groups alike.
 
 To illustrate how choice training aligns predicted choice distributions, @fig-choice-distributions compares human choice shares with off-the-shelf and choice-trained `KEV-9B` on high- and low-entropy tasks from `Drones` (training) and `Food labels` (test).
-This contrast rules out a uniform reduction in overconfidence: rather than flattening all predictions, choice training produces interior probabilities on high-entropy tasks where respondents are split while concentrating probability on the human consensus on low-entropy tasks where respondents largely agree.
+Rather than flattening all predictions, choice training produces interior probabilities on high-entropy tasks where respondents are split while concentrating probability on the human consensus on low-entropy tasks.
 Across unseen studies, including domains with no attributes shared with training (`Food labels`, `Vending choice`, and `Vaccine attributes`), aligning predicted choice probabilities with human choice distributions translates directly into lower part-worth error (@tbl-results-mse; @app-ols-partworths).
 
 ![Human and model choice distributions on high- and low-entropy tasks](manuscript-training-assets/fig-choice-distributions.png){#fig-choice-distributions width=100%}
 
 ::: {custom-style="Table Note"}
-*Note.* Bars report empirical human choice shares alongside predicted choice probabilities from off-the-shelf and pooled (`Drones + Electricity`) choice-trained `KEV-9B` across a training dataset (`Drones`) and a held-out test dataset (`Food labels`).
-Top panels show high-entropy tasks where respondents split across options. 
-Bottom panels show low-entropy tasks where respondents largely agree.
-In `Drones`, the high-entropy task includes a \$0, 45-minute ground vehicle against a \$0, 20-minute no-privacy drone ($n = 84$, normalized entropy = 1.00), whereas the low-entropy task includes a \$3, 45-minute ground vehicle against a worse \$5, 45-minute no-privacy drone ($n = 81$, normalized entropy = 0.10).
-In `Food labels`, respondents judge which product is healthier (or `Same`). The high-entropy task compares Healthy Request soup (no label) against Beef Stew (`High In: Sodium`, $n = 945$, normalized entropy = 0.74). 
-The low-entropy task compares all-green corn tortillas against yellow-fat, red-sodium flour tortillas ($n = 935$, normalized entropy = 0.55).
+*Note.* 
+Bars report human choice shares alongside predicted choice probabilities from off-the-shelf and pooled choice-trained `KEV-9B` on a training dataset (`Drones`) and a held-out test dataset (`Food labels`).
+Normalized entropy is 1.00 ($n = 84$) and 0.10 ($n = 81$) for the `Drones` high- and low-entropy tasks, and 0.74 ($n = 945$) and 0.55 ($n = 935$) for the `Food labels` tasks.
 :::
 
 # Post-inference calibration with a human pilot {#sec-calibration}
@@ -473,14 +463,13 @@ For each dataset, pilot sizes start at the smallest $n$ (with at least two respo
 Every jackknife replicate in @eq-eb-jackknife is also full rank across all draws.
 We draw 200 pilots per pilot size and reuse the same draws across all estimators and model scales, so comparisons between estimators are paired.
 
-## Results {#sec-calibration-results}
 
 Across every held-out test dataset, model scale, and pilot size, combining the choice-trained model with a human pilot lowers part-worth estimation error below both the human pilot alone and the off-the-shelf model combined with the same pilot (@fig-exp2-pilot-eb).
 The results show that choice training and post-inference calibration act as complements.
 When a model carries severe bias (see off-the-shelf on `Vaccine attributes`, `Food labels`, and `Vending choice`), empirical Bayes shrinkage places most of the weight on the pilot.
 Because choice training eliminates most of this bias before inference, empirical Bayes places greater weight on model-implied part-worths while remaining anchored to the human data. 
-As a result, estimation error decreases steadily as pilot size grows.
-Increasing model scale consistently lowers the combined estimator's $\mathrm{MSE}_\beta$ for choice-trained models, whereas for off-the-shelf models it yields little improvement or raises error back toward the human pilot alone.
+Estimation error decreases steadily as pilot size grows.
+Increasing model scale generally lowers the combined estimator's $\mathrm{MSE}_\beta$ for choice-trained models, whereas for off-the-shelf models it yields little improvement or raises error back toward the human pilot alone.
 
 ::: {.landscape}
 ![Part-worth error under post-inference calibration across held-out test datasets, model scales, and pilot sizes](manuscript-training-assets/fig-exp2-pilot-eb.png){#fig-exp2-pilot-eb width=8.5in}
@@ -489,7 +478,7 @@ Increasing model scale consistently lowers the combined estimator's $\mathrm{MSE
 Translating these error reductions into effective human sample size highlights the practical benefits for behavioral researchers (@apptbl-exp2-pilot-eb).
 At a small pilot of 36 to 50 human respondents, combining the pilot with a choice-trained model matches the estimation error of 66 to 601 human respondents alone (median 3.5 times the pilot size), compared with 41 to 264 (median 1.4 times) when pairing the same pilot with an off-the-shelf model.
 For the 9B model, this gap widens further, with choice-trained models delivering 88 to 601 effective human respondents (median 4.7 times the pilot size) versus 42 to 175 (median 1.7 times) for off-the-shelf models.
-Post-inference calibration alone therefore cannot rescue a heavily biased off-the-shelf model, whereas pairing choice training with a small human pilot provides large, consistent savings in human data collection across every dataset and scale.
+Post-inference calibration alone therefore recovers only modest savings from a heavily biased off-the-shelf model, whereas pairing choice training with a small human pilot provides large, consistent savings in human data collection across every dataset and scale.
 
 
 
@@ -512,7 +501,7 @@ These `CHOICE` models provide researchers and practitioners with ready-to-use, b
 Several limitations of this study suggest directions for future research.
 First, because decision models produce differentiable model-implied OLS slopes (@eq-pop-ols), future work can combine respondent-level cross-entropy with treatment-effect objectives to further reduce residual attribute-level error.
 Second, matched-volume training experiments can help isolate the effect of training-dataset diversity from sample size. 
-Third, systematic benchmarks of choice-trained generative LLMs would clarify the relative contribution of architecture versus choice training.
+Third, benchmarking or choice-training generative LLMs falls outside our scope, yet doing so would separate the contributions of architecture and choice training.
 Fourth, expanding choice training beyond binary US datasets to multi-option, ordinal, and cross-national studies with richer respondent covariates would test the boundaries of unseen-study transfer.
 Finally, combining choice-trained decision models with broader post-inference calibration methods [@wang2026large; @leng2026reducing] and extending evaluation from linear part-worths to nonlinear or individual-level preference models warrant further investigation.
 
@@ -925,7 +914,6 @@ Effective sample size of a human pilot alone and combined with off-the-shelf or 
 ::: {custom-style="Table Note"}
 *Note.* Pilot alone reports the small-pilot sample size for each dataset ($n = 36$, or $n = 50$ for `Vending choice`, its smallest evaluated grid point at or above 36).
 Off-the-shelf and Choice-trained pair that same human pilot with either the off-the-shelf model or the pooled (`Drones + Electricity`) choice-trained model under empirical Bayes shrinkage (@eq-eb-shrinkage).
-Each entry reports the effective human sample size across 200 random pilot draws.
 Bold marks the larger effective sample size within each dataset and model scale.
 :::
 
