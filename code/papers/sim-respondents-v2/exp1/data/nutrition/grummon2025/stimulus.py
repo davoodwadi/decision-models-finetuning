@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 
 GRUMMON2025_DIR = Path(__file__).resolve().parent
-RAW_CSV = GRUMMON2025_DIR / "ParentFile_wide.csv"
+RAW_DTA = GRUMMON2025_DIR / "ParentFile_wide.dta"  # the file published in the authors' GitHub repository
 
 # Canonical 6 trial arms (Positive is the control/reference arm in OLS and eTable 9)
 ARM_NAMES = [
@@ -615,13 +615,19 @@ def format_product_label(stem: str, product_name: str, arm_name: str) -> str:
     return f"Front-of-package label: {badge}"
 
 
-def load_analytic_cohort(raw_csv: Path = RAW_CSV) -> pd.DataFrame:
-    """Load `ParentFile_wide.csv` (`N = 5,636`) and validate trial arms and participant IDs."""
-    if not raw_csv.exists():
-        raise FileNotFoundError(f"Grummon 2025 raw CSV not found: {raw_csv}")
-    df = pd.read_csv(raw_csv)
+def load_analytic_cohort(raw_dta: Path = RAW_DTA) -> pd.DataFrame:
+    """Load `ParentFile_wide.dta` (`N = 5,636`) and validate trial arms and participant IDs."""
+    if not raw_dta.exists():
+        raise FileNotFoundError(f"Grummon 2025 raw Stata file not found: {raw_dta}")
+    # Read codes, then map the treatment arm to its Stata value label (e.g. "HighIn")
+    with pd.io.stata.StataReader(raw_dta) as reader:
+        value_labels = reader.value_labels()
+        label_name_by_column = dict(zip(reader._varlist, reader._lbllist, strict=True))
+    df = pd.read_stata(raw_dta, convert_categoricals=False)
+    arm_labels = value_labels[label_name_by_column["foplcond"]]
+    df["foplcond"] = df["foplcond"].map(arm_labels)
     if len(df) != 5_636:
-        raise ValueError(f"Expected N=5,636 rows in {raw_csv.name}, got {len(df)}")
+        raise ValueError(f"Expected N=5,636 rows in {raw_dta.name}, got {len(df)}")
     observed_arms = set(df["foplcond"].dropna().unique())
     if observed_arms != set(ARM_NAMES) or df["foplcond"].isna().any():
         raise ValueError(f"Unexpected foplcond values: {sorted(observed_arms)} vs {ARM_NAMES}")

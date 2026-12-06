@@ -1,0 +1,220 @@
+---
+title: "Title to be decided"
+# Separate title page holds author details; authors don't show in the DOCX export
+author:
+    - name: Davood Wadi
+      email: davood.wadi@hec.ca
+      affiliations:
+        - ref: mcgill
+    - name: Yu Ma
+      email: yu.ma@mcgill.ca
+      affiliations:
+        - ref: mcgill
+affiliations:
+      - id: mcgill
+        name: McGill University
+        department: Desautels Faculty of Management
+        city: Montreal
+        region: Quebec
+        country: Canada
+format:
+  docx:
+    reference-doc: quarto-files/ms_template.docx
+    number-sections: true
+    toc: false
+  pdf:
+    documentclass: article
+    fontsize: 11pt
+    pdf-engine: pdflatex
+    number-sections: true
+    toc: false
+    keep-tex: true
+    geometry:
+      - margin=1in
+    papersize: letter
+    template-partials:
+      - quarto-files/fonts.latex
+      - quarto-files/title.latex
+    include-in-header:
+      - file: quarto-files/preamble.tex
+csl: quarto-files/apa.csl
+filters:
+  - at: pre-quarto
+    path: quarto-files/apa-table.lua
+  - at: pre-quarto
+    path: quarto-files/appendix-refs.lua
+  - at: pre-quarto
+    path: quarto-files/table-size.lua
+  - at: post-render
+    path: quarto-files/breakable-apptbl.lua
+  - at: post-render
+    path: quarto-files/note-in-float.lua
+  - at: post-quarto
+    path: quarto-files/anonymize-docx.lua
+
+crossref:
+  custom:
+    - kind: float
+      key: apptbl
+      reference-prefix: Table A
+      caption-prefix: Table A
+      caption-location: top
+      latex-env: apptbl
+      space-before-numbering: false
+    - kind: float
+      key: appfig
+      reference-prefix: Figure A
+      caption-prefix: Figure A
+      caption-location: bottom
+      latex-env: appfig
+      space-before-numbering: false
+    - kind: float
+      key: app
+      reference-prefix: Appendix
+      caption-prefix: Appendix
+      caption-location: top
+      latex-env: appenv
+      space-before-numbering: false
+
+bibliography:
+  - refs/myrefs.bib
+  - refs/custom.bib
+  - refs/custom_2.bib
+  - refs/others.bib
+  - refs/acl-refs.bib
+  - refs/marketing.bib
+  - refs/ai-marketing.bib
+  - refs/silicon-sampling.bib
+---
+
+<!--
+Target journal: Journal of Marketing Research (JMR)
+Submission notes: double-blind main manuscript (separate title page holds author details); concise abstract (around 200 words) and keywords; place tables and figures close to first mention; substantive marketing validation and explicit managerial boundary conditions; Web Appendix for extended tables and robustness checks.
+-->
+
+**Abstract.**
+
+**Keywords.**
+
+# Introduction {#sec-intro}
+
+# Literature review {#sec-lit}
+
+## Synthetic respondents and consumer heterogeneity in marketing research 
+
+Marketing researchers increasingly recognize that deploying artificial intelligence effectively requires purpose-built architectures, empirical alignment objectives, and explicit deployment boundaries rather than off-the-shelf prompting of general-purpose models. Recent methodological research in the Journal of Marketing Research illustrates this shift across core marketing decisions. @lu2026ai introduce a heterogeneous mixture multi-head self-attention transformer specifically designed to capture individual customer heterogeneity for multichannel targeting. @angelopoulos2026causal fine-tune a compact language model on within-experiment A/B test comparisons and demonstrate a 32% field click-through gain across 36 email campaigns, whereas a general-purpose large language model (LLM) with thirty times more parameters fails to improve outcomes. @ellickson2026evaluating combine pretrained LLM representations with causal prediction and rejection sampling to screen novel generative AI treatments, establishing clear similarity thresholds separating settings where historical data support reliable prediction from cases requiring direct experimentation. Similarly, @sisodia2025generative pair deep generative disentanglement with structured product attributes to elicit consumer preferences and generate segment-targeted product designs.
+
+Alongside these advances in customer modeling and content optimization, marketing scholars have examined whether LLMs can serve as synthetic respondents in surveys and market research [@li2024frontiers; @goli2024frontiers; @arora2025ai; @blanchard2025new]. Early evidence shows that LLM ratings can track aggregate brand similarity and broad attitudinal patterns [@argyle2023out; @li2024frontiers], yet systematic benchmarks document persistent biases when synthetic responses replace human samples [@goli2024frontiers; @sarstedt2024using]. To reduce aggregate estimation bias, recent Marketing Science methods apply post-inference statistical data augmentation using target-study human samples [@wang2026large] or post hoc reweighting of fixed LLM outputs against aggregate human benchmarks [@leng2026reducing].
+
+However, two recent empirical evaluations expose a deeper, unresolved bottleneck at the core of quantitative marketing research: recovering consumer heterogeneity across demographic segments for segmentation and targeting. @brand2026using fine-tune GPT with demographic personas (income and gender) on prior survey data and show that although fine-tuning improves average alignment within a product category, it fails to recover statistically significant differences between customer segments or to generalize across categories. Likewise, @krefeldschwalb2026training evaluate both weight-based fine-tuned models and persona-prompted digital twins on price sensitivity and 14 behavioral interventions. They find that persona-steered twins compress variance, miss genuine covariate effects, invent spurious differences, and occasionally reverse signs, concluding that neither current weight-based nor persona-based digital twins adequately capture consumer heterogeneity for market segmentation and targeting.
+
+## System 2 drift, architecture dependence, and System One decision models
+
+Cross-disciplinary survey research clarifies why off-the-shelf generative LLMs struggle to represent consumer heterogeneity. Modern instruction-tuned and chain-of-thought LLMs have drifted progressively from intuitive System 1 patterns toward deliberative System 2 reasoning [@hagendorff2023human; @sarstedt2024using]. Optimized to generate coherent prose and a single defensible answer under safety alignment, generative models compress interpersonal dispersion, produce deterministic consensus, and flatten subgroup perspectives [@pmlr-v202-santurkar23a; @sarstedt2024using]. Crucially, supplying exact demographic profiles in the prompt does not resolve these distortions. @zahradnickova2026ai show that even when a frontier generative LLM is conditioned directly on the exact demographic profiles of human survey respondents [Study 2 and Study 4, Table 5\; @zahradnickova2026ai], its attitudinal distributions diverge markedly from human benchmarks and collapse variance. Comparing generative LLMs against a proprietary neuro-symbolic system, @zahradnickova2026ai argue that distributional fidelity in synthetic respondents is architecture-dependent rather than solely a prompting problem, though their evaluation relies on proprietary black boxes and tests six closed-ended items within a single narrow domain.
+
+Decision models offer an open-weight architectural alternative explicitly designed as System One models [@deusser2026evaluatingbenchmarkingmodeljev; @geuter2026releasinginnerjevsimple; @palmer2026kev]. Rather than generating text tokens sequentially, a decision model replaces a language backbone's autoregressive text-generation head with a pointer head that scores all candidate survey options directly in a single forward pass. This design yields exact analytical conditional probabilities over valid response options, eliminating Monte Carlo sampling noise, temperature heuristics, safety refusals, and duplicate-persona redundancy. Even so, a System One architecture alone does not encode human social or consumer priors. Because off-the-shelf decision models are pretrained on objective single-label benchmarks, they exhibit ordinal-scale distortion and cultural miscalibration prior to survey training [@gao2026choicesfewerdecisionsordinalscale; @asseri2026calibratedwhompersonalanguage].
+
+## Learning demographic priors through marginal and respondent-level supervision
+
+Moving beyond off-the-shelf prompting, researchers have explored three paradigms for adapting models with human data. Post-inference calibration and data-augmentation estimators adjust fixed LLM outputs to reduce bias, yet they rely on target-study human samples or aggregate human benchmarks rather than learning generalizable subgroup distributions [@wang2026large; @leng2026reducing]. Individual-level digital twins capture rich personal heterogeneity but require extensive prior questionnaires from each target individual [@toubia2025database], whereas cognitive foundation models trained on behavioral task trials lack demographic persona structure for population segmentation [@binz2025foundation].
+
+A third paradigm, pre-inference survey fine-tuning, updates model weights directly on archival human survey microdata so the model learns how demographic attributes map onto response distributions on unseen questions [@suh-etal-2025-language; @kolluri2025finetuning; @wang2025can; @huang-etal-2026-distribution; @ku2026siliconsamplingcrosssurveytransfer]. Existing open-weight efforts in this stream rely primarily on autoregressive text-generation LLMs trained on individual respondent records or small target-study pilots [@kolluri2025finetuning; @wang2025can; @ku2026siliconsamplingcrosssurveytransfer]. Yet naive respondent-level fine-tuning leaves two challenges unresolved. Theoretically, training models on group data creates a tension between variance flattening and exaggerated demographic caricature [@pmlr-v202-santurkar23a; @sarstedt2024using]. Statistically, respondent-level fine-tuning suffers from a conditioning-granularity mismatch: archival surveys record noisy one-hot responses attached to full profiles of 15 to 20 correlated traits, whereas marketing analysts routinely query segment distributions conditioned on only one to three traits, which requires marginalizing over unobserved covariates according to the empirical population joint distribution.
+
+@tbl-lit-positioning summarizes how our framework sits relative to these synthetic-respondent paradigms. Because open-weight Kev decision models [@palmer2026kev] are built directly on pretrained Qwen3.5 backbones, we can separate explicit System 2 deliberation (Qwen3.5 with reasoning enabled versus disabled), System One pointer-head architecture alone (off-the-shelf Kev), and learned demographic priors (survey-trained Kev) on the same foundation family across matched parameter scales (0.8B, 4B, and 9B). Combining exact empirical $k$-trait marginal supervision with full respondent-level records directly resolves the conditioning-granularity mismatch and tests whether compact, empirically aligned System One decision models recover between-segment contrasts, within-segment dispersion, and downstream targeting decisions zero-shot on unseen marketing and attitude surveys.
+
+::: {#tbl-lit-positioning size="scriptsize"}
+
+| Paradigm | Representative studies | Open and reproducible | Persona and training mechanism | Target-study human data required | Exact option probabilities | Recovers unseen segment contrasts |
+| --- | --- | --- | --- | --- | --- | --- |
+| Persona-prompted GenAI | @argyle2023out; @sarstedt2024using; @zahradnickova2026ai | Partial or API-dependent | Zero-shot text prompt | No | No (Monte Carlo) | No (flattening and variance collapse) |
+| Post-inference calibration and augmentation | @wang2026large; @leng2026reducing | Yes | Fixed LLM plus statistical reweighting or pooling | Yes (target study or aggregate benchmark) | Depends on base model | Limited (aggregate or choice slopes) |
+| Individual digital twins and cognitive FMs | @toubia2025database; @binz2025foundation; @krefeldschwalb2026training | Mixed | Individual survey history or non-demographic trials | Yes (target individual) or N/A | Varies | No (missed or flipped covariate effects) |
+| Respondent-level LLM fine-tuning | @kolluri2025finetuning; @wang2025can; @brand2026using | Mixed | Autoregressive fine-tuning on full respondent records | Sometimes (small pilot) | No (token decoding) | Weak (fails across segments or categories) |
+| Marginal and respondent-trained System One decision models | Present study | Yes (open-weight) | Pointer-head decision model trained on exact $k$-trait marginals and respondent records | No (zero-shot unseen items) | Yes (single forward pass) | Yes (marketing and cross-domain benchmarks) |
+
+Positioning of survey-trained System One decision models within the marketing research literature on synthetic respondents
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* GenAI refers to generative artificial intelligence; LLM refers to large language model; FM refers to foundation model.
+:::
+
+# Methodology {#sec-methods}
+
+## System One decision-model architecture {#sec-architecture}
+
+Let $q$ denote a closed-ended survey item with $M_q$ discrete response options $\mathcal{Y}_q = \{o_1, \dots, o_{M_q}\}$, and let $x$ denote a demographic persona description specifying either a full respondent profile or a partial market segment. Standard generative LLMs map $(x, q)$ to a sequence of output tokens, requiring repeated stochastic sampling to approximate a response distribution and exposing predictions to formatting drift, safety refusals, and System 2 rationalization. By contrast, a System One decision model encodes the persona, question stem, and candidate options in a single forward pass through a pretrained transformer backbone (Qwen3.5) and applies a pointer head over option representations to output option logits $z_\theta(x, q) \in \mathbb{R}^{M_q}$ [@deusser2026evaluatingbenchmarkingmodeljev; @palmer2026kev]. Applying a softmax transformation over valid option positions yields an exact, normalized conditional response distribution,
+
+$$
+p_\theta(y = m \mid x, q) = \frac{\exp(z_{\theta, m}(x, q))}{\sum_{j=1}^{M_q} \exp(z_{\theta, j}(x, q))}, \qquad m \in \{1, \dots, M_q\}.
+$$
+
+Because $p_\theta(\cdot \mid x, q)$ is computed analytically in one pass, the architecture eliminates Monte Carlo sampling variance and guarantees valid probability mass over the response scale. At the same time, because off-the-shelf decision models lack empirical demographic priors, we adapt the backbone via low-rank adaptation (LoRA) using archival human survey microdata.
+
+## Joint marginal and respondent-level persona supervision {#sec-supervision}
+
+Public archival surveys contain individual observations $(x_i, q, y_i)$ where each respondent $i$ carries a rich profile $x_i = (x_{i,1}, \dots, x_{i,D})$ across $D$ correlated demographic attributes (typically 15 to 20 traits) and selects a single discrete response $y_i \in \{1, \dots, M_q\}$. Naive respondent-level fine-tuning minimizes the negative log-likelihood over one-hot targets on full profiles,
+
+$$
+\mathcal{L}_{\text{resp}}(\theta) = -\frac{1}{N} \sum_{i, q} \log p_\theta(y_i \mid x_i, q).
+$$
+
+In marketing segmentation and targeting, however, analysts routinely query segment-level response distributions conditioned on a compact subset $S \subset \{1, \dots, D\}$ of $k \in \{1, 2, 3\}$ demographic traits $x_S$ (e.g., gender, income bracket, age group, or region). Recovering the true segment distribution requires integrating over unobserved demographic covariates according to the empirical population joint distribution,
+
+$$
+P(y \mid x_S, q) = \int P(y \mid x_S, x_{-S}, q)\, dP(x_{-S} \mid x_S).
+$$
+
+A model trained exclusively on one-hot full-persona records faces a conditioning-granularity mismatch: it never observes partial-persona prompts $x_S$ during training, never receives soft distributional targets, and is never explicitly supervised to marginalize over omitted traits $x_{-S}$. As a result, predictions queried on segment definitions suffer from poor calibration and attenuated between-segment contrasts.
+
+To resolve this mismatch, we introduce exact empirical $k$-trait marginal supervision alongside respondent-level supervision. For a training survey question $q$ and a sampled trait subset $S$ of cardinality $k$, we aggregate all human respondents sharing trait realization $x_S$ to form the empirical segment distribution $\hat{P}(y \mid x_S, q)$ whenever the subgroup cell meets a minimum sample-size threshold. We then supervise the decision model's predicted distribution on the partial persona $x_S$ directly against $\hat{P}(y \mid x_S, q)$ via cross-entropy (equivalently, Kullback-Leibler divergence up to an additive entropy constant),
+
+$$
+\mathcal{L}_{\text{marg}}(\theta) = -\sum_{q} \sum_{(S, x_S)} \sum_{m=1}^{M_q} \hat{P}(y = m \mid x_S, q) \log p_\theta(y = m \mid x_S, q).
+$$
+
+Combining $\mathcal{L}_{\text{marg}}(\theta)$ across a schedule of trait cardinalities $k$ with respondent-level supervision $\mathcal{L}_{\text{resp}}(\theta)$ aligns the model with both partial-trait segment marginals and multi-attribute respondent interactions. To test this statistical mechanism cleanly, we compare four training regimes on the identical survey corpus and backbone: flat independent and identically distributed (i.i.d.) one-hot respondent training, persona-grouped shared-prefix full-profile training, pure $k$-trait marginal training, and joint marginal plus respondent-level training.
+
+## Experimental design and evaluation protocol {#sec-setup}
+
+Our empirical design isolates architectural alignment, System 2 deliberation, and learned demographic priors without cross-vendor confounds by holding the Qwen3.5 foundation family constant across matched parameter scales (0.8B, 4B, and 9B). We compare four progressive regimes: Qwen3.5 with explicit chain-of-thought reasoning enabled (System 2 deliberation), Qwen3.5 with reasoning disabled (direct autoregressive decoding), off-the-shelf Kev (System One pointer-head architecture without survey training), and survey-trained Kev across the four supervision ablations defined above. Where informative, we benchmark these compact open-weight models against frontier commercial LLMs to evaluate whether domain-aligned compact models outperform substantially larger general-purpose models on survey heterogeneity recovery, paralleling @angelopoulos2026causal.
+
+All survey-trained models are fit exclusively on free, public archival human survey microdata mapped onto a harmonized demographic persona schema, anchored by International Social Survey Programme (ISSP) waves from 2015 to 2024 and extensible to complementary public waves. No target-study human responses are used during training or calibration.
+
+To evaluate substantive marketing utility alongside broad generalization, we test zero-shot transfer on unseen survey topics across two complementary benchmark tiers. First, we evaluate consumer preference and attitude heterogeneity on held-out marketing-relevant surveys, including consumer pricing, product preference, and behavioral modules from Twin-2K-500 [consumer heterogeneity benchmark\; @krefeldschwalb2026training], household financial and spending attitudes from the Federal Reserve Survey of Household Economics and Decisionmaking (SHED), and consumer health and media preferences from the Health Information National Trends Survey (HINTS). Second, we evaluate broad cross-domain subgroup transfer on the SubPOP benchmark spanning eight demographic dimensions [political party, political ideology, sex, race, religion, education, income, and region\; @suh-etal-2025-language]. Across both tiers, we measure distributional fidelity (Kullback-Leibler divergence, total variation distance, and Earth Mover's Distance), signed between-segment contrasts and contrast-magnitude calibration (distinguishing variance flattening from demographic caricature), within-segment dispersion, and downstream segmentation and targeting accuracy. Finally, we map performance heterogeneity across demographic dimensions, topic domains, and model scales to derive practical boundary conditions identifying when survey-trained decision models reliably support marketing decisions and when direct human sampling remains necessary, paralleling @ellickson2026evaluating.
+
+# Results {#sec-results}
+
+# Discussion {#sec-discussion}
+
+# Conclusion {#sec-conclusion}
+
+# Funding {.unnumbered}
+
+The authors have no funding to report.
+
+# Ethics statement {.unnumbered}
+
+This study uses publicly available, anonymized secondary human survey datasets and open-weight AI models; no new human subjects data were collected.
+
+# Conflicts of interest {.unnumbered}
+
+The authors declare no conflicts of interest.
+
+# AI disclosure {.unnumbered}
+
+Open-weight language and decision models were used as research instruments to generate synthetic survey respondents as part of the formal experimental design.
+
+# Data availability statement {.unnumbered}
+
+All code, training recipes, evaluation scripts, and public dataset references supporting the findings of this study will be made openly available upon publication.
+
+# References {.unnumbered}
+
+::: {#refs}
+:::
+
+{{< pagebreak >}}
+
+# Appendix {.unnumbered}

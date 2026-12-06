@@ -1,0 +1,15 @@
+# Minimal build file for the bundled copy of kev (see NOTICE.md). The upstream pyproject at commit 2074cc4
+# pins torch<2.9 and lists dependencies; the paper's environment is fixed by environment/requirements.txt instead.
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kev"
+version = "0.1.0"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.12,<3.14"
+
+[tool.setuptools]
+packages = ["kev"]

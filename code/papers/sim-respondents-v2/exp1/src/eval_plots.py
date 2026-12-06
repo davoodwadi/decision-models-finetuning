@@ -246,6 +246,18 @@ def _layout_group_rows(
     return ordered_keys, np.asarray(y_positions, dtype=float), group_spans, divider_ys
 
 
+def _bracket_x_left_of_ticklabels(fig: Figure, ax: plt.Axes, gap_inches: float = 0.08) -> float:
+    """Return the x position (axes fraction) just left of the widest y tick label of `ax`."""
+    renderer = fig.canvas.get_renderer()
+    label_lefts = []
+    for label in ax.get_yticklabels():
+        if label.get_text():
+            label_lefts.append(label.get_window_extent(renderer=renderer).x0)
+    leftmost_pixel = min(label_lefts) - gap_inches * fig.dpi
+    axes_box = ax.get_window_extent(renderer=renderer)
+    return (leftmost_pixel - axes_box.x0) / axes_box.width
+
+
 def _draw_group_brackets(
     ax: plt.Axes,
     group_spans: Sequence[tuple[str, float, float]],
@@ -579,8 +591,6 @@ def plot_metric_dumbbell(
     axes_list[0].set_yticklabels([display_labels[k] for k in ordered_keys], fontsize=9.2, color=TEXT_COLOR)
     axes_list[0].set_ylim(y_min, y_max)
     axes_list[0].invert_yaxis()
-    resolved_bracket_x = bracket_x if bracket_x is not None else (-0.62 if add_summaries else -0.47)
-    _draw_group_brackets(axes_list[0], group_spans, bracket_x=resolved_bracket_x)
 
     # Consistent legend across all panels matching FIG2_STYLE.legend_order
     legend_handles = [legend_marker_handle(regime_slug) for regime_slug in legend_regimes]
@@ -618,6 +628,13 @@ def plot_metric_dumbbell(
         fig.tight_layout(rect=(left_margin, 0.03, 1.0, top_margin))
     else:
         fig.tight_layout(rect=(left_margin, 0.0, 1.0, top_margin))
+
+    # Brackets go in after the layout is final, just left of the widest dataset label
+    if bracket_x is None:
+        resolved_bracket_x = _bracket_x_left_of_ticklabels(fig, axes_list[0])
+    else:
+        resolved_bracket_x = bracket_x
+    _draw_group_brackets(axes_list[0], group_spans, bracket_x=resolved_bracket_x)
     return fig
 
 

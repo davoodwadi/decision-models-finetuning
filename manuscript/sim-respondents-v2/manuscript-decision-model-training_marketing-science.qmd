@@ -118,15 +118,16 @@ To support adoption, we also release our choice-data standardization pipeline an
 
 # Introduction {#sec-intro}
 
-Foundation models are increasingly used as synthetic respondents in marketing and behavioral research [@argyle2023out; @horton2023large; @goli2024frontiers; @pmlr-v202-santurkar23a; @toubia2025database], where a primary goal is downstream econometric inference (e.g., estimating conjoint part-worths and experimental treatment effects).
+Foundation models are increasingly used as synthetic respondents in marketing and behavioral research [@argyle2023out; @horton2023large; @goli2024frontiers; @pmlr-v202-santurkar23a; @toubia2025database], where a primary goal is downstream econometric inference, such as estimating conjoint part-worths and experimental treatment effects [cf. @wang2026scalable].
 Recent work generates synthetic choice data with off-the-shelf generative large language models (LLMs), yet substituting their outputs for human responses severely biases downstream regressions [@leng2026reducing; @wang2026large].
 Optimized for single-label objective benchmarks (e.g., mathematics and factual questions) and safety compliance, these models are rewarded for concentrating probability mass on one answer.
-As a result, they exhibit mode collapse---repeating nearly the same choice on identical queries.
+As a result, they exhibit mode collapse---repeating nearly the same choice on identical queries, which suits tasks with an objectively better action [cf. @jin2025effects].
 In contrast, human respondents facing the same choice task differ in unobserved preferences, so simulating human choices requires matching the underlying human probability distribution rather than collapsing onto a single option.
 Moreover, autoregressive text generation requires costly Monte Carlo sampling to approximate choice probabilities [@wadi2025monte].
 
 Recent work addresses these biases by updating model weights or by post-inference calibration.
-Updating model weights on human data in marketing has struggled to remove regression bias or generalize to new domains [@wang2026large; @brand2023using; @ye2025fine].
+Fine-tuned models struggle to extrapolate beyond their training distribution [@brand2023using]. 
+Also, fine-tuning alone leaves regression bias unless rectified with human labels [@wang2026large; @ye2025fine].
 Outside marketing, behavioral foundation models rely on hundreds of studies and evaluate choice prediction or response distributions rather than econometric treatment effects [@binz2025foundation; @kolluri2025finetuning].
 Alternatively, post-inference calibration methods keep model weights fixed and use target-study human data to debias or reweight synthetic choice data [@wang2026large; @leng2026reducing].
 For these methods, the gain over using human respondents alone hinges on how closely the underlying model approximates human preferences [@hullman2026human].
@@ -158,7 +159,7 @@ In this sense, choice training generalizes prior-informed estimation by supplyin
 
 Our research makes the following contributions to the literature on synthetic respondents and prior-informed choice estimation in marketing and behavioral research.
 First, we show that choice training on only two studies enables compact decision models to generalize to unseen studies across new domains and response formats.
-Second, we show that pre-inference choice training and post-inference calibration can be combined to reduce the number of human participants required for pilot studies, allowing researchers to reach the same estimation error with substantially fewer human respondents.
+Second, we show that pre-inference choice training and post-inference calibration can be combined to reach the same estimation error with substantially fewer human respondents.
 Third, independent of our unseen-study evaluation, we release our reproducible choice-data standardization pipeline alongside open-weight `CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B` decision models trained on all eight non-validation datasets (@app-release), which provide researchers and practitioners with ready-to-use models for exploratory pre-testing and post-inference calibration.
 
 
@@ -279,7 +280,7 @@ Because $\sigma_g$ depends only on the human outcome distribution and not on $\t
 Let $L = \sum_{g=1}^G \sum_{a=1}^{A_g} L_{g,a}$ denote the total number of part-worth levels across all $G$ regressions.
 Applying @eq-std-partworth to $\boldsymbol{\gamma}_{\mathrm{H}}^{(g)}$ and stacking across all $G$ regressions yields the unstandardized full-sample human part-worths $\boldsymbol{\beta}_{\mathrm{H}} \in \mathbb{R}^L$ and their y-standardized counterparts $\tilde{\boldsymbol{\beta}}_{\mathrm{H}} \in \mathbb{R}^L$.
 Applying the same transformation to $\boldsymbol{\gamma}_{\theta}^{(g)}$ yields the model-implied part-worths $\boldsymbol{\beta}_{\theta}$ and $\tilde{\boldsymbol{\beta}}_{\theta}$.
-For any y-standardized part-worth vector $\tilde{\boldsymbol{\beta}} \in \mathbb{R}^L$ (such as $\tilde{\boldsymbol{\beta}}_{\theta}$ or the pilot-based estimators introduced next), we measure econometric recovery via part-worth mean squared error [cf.\; @wang2026large]:
+For any y-standardized part-worth vector $\tilde{\boldsymbol{\beta}} \in \mathbb{R}^L$ (such as $\tilde{\boldsymbol{\beta}}_{\theta}$ or the pilot-based estimators introduced next), we measure econometric recovery via part-worth mean squared error [cf. @wang2026large]:
 
 $$
 \mathrm{MSE}_{\beta}(\tilde{\boldsymbol{\beta}}) = \frac{1}{L} \left\lVert \tilde{\boldsymbol{\beta}} - \tilde{\boldsymbol{\beta}}_{\mathrm{H}} \right\rVert_2^2.
@@ -289,7 +290,7 @@ Alongside @eq-eval-mse, we report held-out chance-normalized cross-entropy ($\ma
 
 ## Post-inference calibration with a human pilot {#sec-method-calibration}
 
-Now suppose that, for a new study, a researcher seeks to combine the model-implied part-worths $\boldsymbol{\beta}_{\theta}$ of a fixed decision model with a small human pilot $S$ of $n$ respondents [cf.\; @angelopoulos2023prediction; @wang2026large; @leng2026reducing].
+Now suppose that, for a new study, a researcher seeks to combine the model-implied part-worths $\boldsymbol{\beta}_{\theta}$ of a fixed decision model with a small human pilot $S$ of $n$ respondents [cf. @angelopoulos2023prediction; @wang2026large; @leng2026reducing; @ye2025fine].
 The goal of this post-inference calibration is to reduce the sampling noise of the small pilot and achieve lower estimation error than using the human pilot alone.
 Formally, partition the $N$ full-sample respondents into $J$ strata of sizes $N_1, \dots, N_J$ ($\sum_{j=1}^J N_j = N$).
 In between-subject designs, strata correspond to experimental cells, whereas in within-subject designs, $J = 1$.
@@ -332,7 +333,7 @@ $$ {#eq-eb-shrinkage}
 When the observed discrepancy does not exceed sampling noise ($D^2 \le \hat{V}_n$), $\hat{\lambda} = 0$ assigns full weight to $\boldsymbol{\beta}_{\theta}$.
 Conversely, when sampling noise $\hat{V}_n$ is small relative to $D^2$, $\hat{\lambda}$ approaches one and concentrates weight on the human pilot.
 
-To estimate $V_n$ from $S$, we use a respondent-level delete-one jackknife [cf.\; @mackinnon2023cluster].
+To estimate $V_n$ from $S$, we use a respondent-level delete-one jackknife [cf. @mackinnon2023cluster].
 Deleting one respondent at a time accounts for within-respondent clustering when a respondent completes multiple tasks.
 For each respondent $i \in S_j$, we omit respondent $i$ and reweight the remaining $n_j - 1$ respondents in stratum $j$ by $n_j / (n_j - 1)$.
 Re-estimating the zero-centered part-worths on this reweighted sample produces the leave-one-out replicate $\boldsymbol{\beta}_{n}^{(-i)}$, while preserving stratum proportions in regressions that pool observations across strata.
@@ -365,7 +366,7 @@ As with point estimation, lower pre-inference bias from choice training directly
 
 For choice training and evaluation, we assemble ten empirical datasets spanning distinct energy, product, transportation, labor, health, and nutrition domains (@tbl-datasets).
 Two datasets provide the respondent-level training microdata: a paired electricity-plan conjoint [`Electricity`\; @wu2025partisan] and a discrete-choice experiment on drone versus ground delivery [`Drones`\; @berke2023drone]. Both training datasets use binary choices ($K = 2$).
-We use two conjoint studies as our validation datasets, for checkpoint selection (@sec-methodology): an airline [`Flights`\; @goldfarb2026comfort] and an electric-vehicle [`EV adoption`\; @forsythe2023technology] conjoint study.
+We use two conjoint studies as our validation datasets, for checkpoint selection (@sec-methodology): an airline [`Flights`\; @goldfarb2026comfort] and an electric-vehicle [`EV adoption`\; @forsythe2023technology] conjoint study, a technology-adoption setting widely studied in marketing [e.g., @wang2019mobile; @soleymanian2019sensor].
 Finally, six held-out test datasets, which never enter training or checkpoint selection, evaluate generalizability to unseen studies.
 
 The validation and test datasets extend beyond the binary training tasks to multi-option choices, including an outside option (`Vaccine attributes`), and five-point ordinal ratings (`AI & offshoring`; @tbl-datasets).
@@ -468,8 +469,8 @@ Across every held-out test dataset, model scale, and pilot size, combining the c
 The results show that choice training and post-inference calibration act as complements.
 When a model carries severe bias (see off-the-shelf on `Vaccine attributes`, `Food labels`, and `Vending choice`), empirical Bayes shrinkage places most of the weight on the pilot.
 Because choice training eliminates most of this bias before inference, empirical Bayes places greater weight on model-implied part-worths while remaining anchored to the human data. 
-Estimation error decreases steadily as pilot size grows.
-Increasing model scale generally lowers the combined estimator's $\mathrm{MSE}_\beta$ for choice-trained models, whereas for off-the-shelf models it yields little improvement or raises error back toward the human pilot alone.
+Estimation error tends to decrease as pilot size grows.
+Increasing model scale generally lowers the combined estimator's $\mathrm{MSE}_\beta$ for choice-trained models, whereas for off-the-shelf models it yields less improvement or raises error back toward the human pilot alone.
 
 ::: {.landscape}
 ![Part-worth error under post-inference calibration across held-out test datasets, model scales, and pilot sizes](manuscript-training-assets/fig-exp2-pilot-eb.png){#fig-exp2-pilot-eb width=8.5in}
@@ -496,7 +497,7 @@ Training compact open-weight decision models on pooled archival studies provides
 When a new product, pricing, or messaging study is fielded, combining this choice-trained model with a small human pilot can reduce data-collection costs more effectively than deploying a larger off-the-shelf model or applying post-inference calibration alone.
 
 To facilitate adoption, and independent of the unseen-study evaluation above, we also release open-weight `CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B` decision models, choice-trained on all eight non-validation datasets while holding out `Flights` and `EV adoption` for checkpoint selection (@app-release).
-These `CHOICE` models provide researchers and practitioners with ready-to-use, broadly trained models for exploratory pre-testing and post-inference calibration on new studies without the need to perform choice training themselves.
+These models let researchers and practitioners skip choice training when pre-testing or calibrating new studies.
 
 Several limitations of this study suggest directions for future research.
 First, because decision models produce differentiable model-implied OLS slopes (@eq-pop-ols), future work can combine respondent-level cross-entropy with treatment-effect objectives to further reduce residual attribute-level error.
@@ -505,16 +506,7 @@ Third, benchmarking or choice-training generative LLMs falls outside our scope, 
 Fourth, expanding choice training beyond binary US datasets to multi-option, ordinal, and cross-national studies with richer respondent covariates would test the boundaries of unseen-study transfer.
 Finally, combining choice-trained decision models with broader post-inference calibration methods [@wang2026large; @leng2026reducing] and extending evaluation from linear part-worths to nonlinear or individual-level preference models warrant further investigation.
 
-# Declarations {.unnumbered}
 
-## Funding and competing interests {.unnumbered}
-
-All authors certify that they have no affiliations with or involvement in any organization or entity with any financial interest or non-financial interest in the subject matter or materials discussed in this manuscript. The authors have no funding to report.
-
-## Data and code availability {.unnumbered}
-
-We release the choice-data standardization pipeline so researchers can reproduce the standardized dataset from the upstream public archives. 
-We also release the open-weight model checkpoints publicly, including both the experimental checkpoints used for replication of all main-paper results and the eight-dataset release checkpoints (`CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B`; @app-release) for practitioners and empirical researchers.
 
 # References {.unnumbered}
 

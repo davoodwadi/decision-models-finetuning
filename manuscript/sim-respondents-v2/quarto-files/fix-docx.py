@@ -494,6 +494,27 @@ def element_section_dims(el, dims_by_child):
     raise ValueError(f"Element {el.tag} is not inside w:body.")
 
 
+def set_row_cant_split(row):
+    """Mark a w:tr as "do not break across pages" (w:trPr/w:cantSplit), creating w:trPr if needed."""
+    trPr = row.find(f"{W}trPr")
+    if trPr is None:
+        trPr = etree.Element(f"{W}trPr")
+        # Schema order inside w:tr: optional w:tblPrEx, then w:trPr, then the cells.
+        insert_at = 1 if row.find(f"{W}tblPrEx") is not None else 0
+        row.insert(insert_at, trPr)
+    if trPr.find(f"{W}cantSplit") is not None:
+        return
+    # Schema order inside w:trPr puts these after w:cantSplit; insert before the first one present.
+    after_cant_split = {f"{W}{name}" for name in (
+        "trHeight", "tblHeader", "tblCellSpacing", "jc", "hidden", "ins", "del", "trPrChange")}
+    cant_split = etree.Element(f"{W}cantSplit")
+    for index, setting in enumerate(trPr):
+        if setting.tag in after_cant_split:
+            trPr.insert(index, cant_split)
+            return
+    trPr.append(cant_split)
+
+
 def fix_float_containers_and_figures(tree, dims_by_child):
     """Widen Quarto's 1-cell float wrappers to section width and fit figures to their container."""
     body = tree.find(f"{W}body")
@@ -531,6 +552,10 @@ def fix_float_containers_and_figures(tree, dims_by_child):
                 tcPr.insert(insert_at, tcW)
             tcW.set(w_attr, str(text_width))
             tcW.set(type_attr, "dxa")
+        # Keep the caption and its figure or table on one page: Word may otherwise break the wrapper's
+        # single row at a page boundary. (A row taller than a page is still split by Word.)
+        for row in child.findall(f"{W}tr"):
+            set_row_cant_split(row)
         widened_wrappers += 1
 
         inner_width_emu = (text_width - 2 * WRAPPER_CELL_MARGIN) * EMU_PER_TWIP
@@ -668,6 +693,10 @@ def fix_equation_numbers(tree, dims_by_child):
         num_p.append(ends[0])
         tr.append(equation_cell(EQ_NUMBER_CELL, num_p))
 
+        # LibreOffice re-saves add empty runs (<w:r><w:rPr/></w:r>) next to the math; drop them.
+        for run in p.findall(f"{W}r"):
+            if all(child.tag == f"{W}rPr" for child in run):
+                p.remove(run)
         if len(p) and any(c.tag != f"{W}pPr" for c in p):
             raise ValueError(f"Equation {name}: unexpected content left in its paragraph.")
         p.getparent().replace(p, tbl)
