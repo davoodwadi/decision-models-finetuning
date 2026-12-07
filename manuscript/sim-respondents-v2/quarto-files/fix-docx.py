@@ -7,7 +7,10 @@
 2. Left-justify the first (stub) column of every APATable, per APA/INFORMS style.
 3. Set table and figure captions in INFORMS style: "Table 1. Caption",
    the label bold with a trailing period, text roman, flush left, kept with float.
-4. Ensure a centered page-number footer and strip author metadata from core.xml
+4. Take tables out of Quarto's one-cell float wrapper, so a table taller than a page breaks
+   between rows (with repeated header rows) instead of being clipped by the journal's converter;
+   a table estimated to fit on a page is kept on one page with its caption.
+5. Ensure a centered page-number footer and strip author metadata from core.xml
    for double-anonymous review.
 
 The input is left untouched; the result is written alongside it with a "_"
@@ -515,16 +518,69 @@ def set_row_cant_split(row):
     trPr.append(cant_split)
 
 
+def set_paragraph_keep_next(paragraph):
+    """Mark a w:p "keep with next" (w:pPr/w:keepNext), creating w:pPr if needed."""
+    pPr = paragraph.find(f"{W}pPr")
+    if pPr is None:
+        pPr = etree.Element(f"{W}pPr")
+        paragraph.insert(0, pPr)
+    if pPr.find(f"{W}keepNext") is not None:
+        return
+    # Schema order inside w:pPr: w:pStyle first, then w:keepNext.
+    insert_at = 1 if pPr.find(f"{W}pStyle") is not None else 0
+    pPr.insert(insert_at, etree.Element(f"{W}keepNext"))
+
+
+def unwrap_table_wrapper(wrapper, dims_by_child):
+    """Replace Quarto's 1-cell float wrapper around a table with its contents (caption, table, note).
+
+    The wrapper's single row cannot break across pages, so the journal's Aspose docx-to-PDF converter
+    clips a table taller than a page (Word splits it anyway). Word also ignores repeated header rows
+    in a nested table. As top-level body elements, a table taller than a page breaks between rows
+    and repeats its header rows; keep_table_on_page() keeps a shorter one on a single page.
+
+    Side effects: moves the cell's children into w:body in place of the wrapper, marks every row of
+    the table "do not break across pages", and registers the moved elements in dims_by_child.
+    """
+    cells = wrapper.findall(f"{W}tr/{W}tc")
+    if len(cells) != 1:
+        raise ValueError(f"Expected a 1-cell table wrapper, found {len(cells)} cells.")
+    cell = cells[0]
+    inner_tables = cell.findall(f"{W}tbl")
+    if len(inner_tables) != 1:
+        raise ValueError(f"Expected exactly one table inside the wrapper, found {len(inner_tables)}.")
+    if cell.find(f".//{WP}inline") is not None:
+        raise ValueError("Table wrapper also holds a figure; unwrapping would change the figure's layout.")
+
+    # Keep each row whole; keep_table_on_page() later decides which rows stay with the next one.
+    for row in inner_tables[0].findall(f"{W}tr"):
+        set_row_cant_split(row)
+
+    # Move every cell child except the cell's own properties into the body, in place of the wrapper.
+    section_dims = dims_by_child[wrapper]
+    contents = [child for child in cell if child.tag != f"{W}tcPr"]
+    body = wrapper.getparent()
+    position = body.index(wrapper)
+    for offset, element in enumerate(contents):
+        body.insert(position + offset, element)
+        dims_by_child[element] = section_dims
+    body.remove(wrapper)
+    del dims_by_child[wrapper]
+
+
 def fix_float_containers_and_figures(tree, dims_by_child):
-    """Widen Quarto's 1-cell float wrappers to section width and fit figures to their container."""
+    """Unwrap Quarto's 1-cell float wrappers around tables; widen the figure wrappers to section width
+    and fit figures to their container."""
     body = tree.find(f"{W}body")
     val_attr = f"{W}val"
     w_attr = f"{W}w"
     type_attr = f"{W}type"
+    unwrapped_tables = 0
     widened_wrappers = 0
     resized_figures = 0
 
-    for child in body:
+    # Iterate over a copy: unwrapping a table replaces body children.
+    for child in list(body):
         if child.tag != f"{W}tbl":
             continue
         tblPr = child.find(f"{W}tblPr")
@@ -537,6 +593,12 @@ def fix_float_containers_and_figures(tree, dims_by_child):
             continue
         tblW = tblPr.find(f"{W}tblW")
         if tblW is None or type_attr not in tblW.attrib or tblW.attrib[type_attr] != "pct" or tblW.attrib[w_attr] != "5000":
+            continue
+
+        # Tables leave their wrapper; only figures keep it (and its unbreakable row).
+        if child.find(f"{W}tr/{W}tc/{W}tbl") is not None:
+            unwrap_table_wrapper(child, dims_by_child)
+            unwrapped_tables += 1
             continue
 
         text_width, text_height = dims_by_child[child]
@@ -552,8 +614,8 @@ def fix_float_containers_and_figures(tree, dims_by_child):
                 tcPr.insert(insert_at, tcW)
             tcW.set(w_attr, str(text_width))
             tcW.set(type_attr, "dxa")
-        # Keep the caption and its figure or table on one page: Word may otherwise break the wrapper's
-        # single row at a page boundary. (A row taller than a page is still split by Word.)
+        # Keep the caption and its figure on one page: Word may otherwise break the wrapper's single row
+        # at a page boundary. Figures are scaled below to fit a page, so the row never exceeds one.
         for row in child.findall(f"{W}tr"):
             set_row_cant_split(row)
         widened_wrappers += 1
@@ -578,7 +640,7 @@ def fix_float_containers_and_figures(tree, dims_by_child):
             a_ext.set("cy", str(new_cy))
             resized_figures += 1
 
-    return widened_wrappers, resized_figures
+    return unwrapped_tables, widened_wrappers, resized_figures
 
 
 def split_equation_number(omath):
@@ -752,6 +814,82 @@ def cell_runs(tc):
         bold = bool(runs) and all(r.find(f"{W}rPr/{W}b") is not None for r in runs)
         out.append((text, bold))
     return out
+
+
+TABLE_LINE_PITCH = round(TABLE_FONT_PT * 1.15 * 20)  # single-spaced Times line, twips
+TABLE_PARAGRAPH_SPACING = 2 * 36  # Compact style: 36 twips before and after each paragraph
+TABLE_CELL_VERTICAL_MARGIN = 2 * 100  # APATable top and bottom cell margins, twips
+
+
+def wrapped_line_count(text, bold, width):
+    """Lines a cell paragraph takes when Word wraps it at spaces and after hyphens within `width` twips."""
+    lines = 1
+    line_width = 0.0
+    for word in re.split(r"\s+", text.strip()):
+        if not word:
+            continue
+        word_width = text_twips(word, bold)
+        space_width = text_twips(" ", bold) if line_width else 0.0
+        if line_width and line_width + space_width + word_width > width:
+            lines += 1
+            line_width = word_width
+        else:
+            line_width += space_width + word_width
+    return lines
+
+
+def estimated_table_height(tbl):
+    """Estimate a table's rendered height in twips from its fitted column widths and real font metrics."""
+    col_widths = [int(col.attrib[f"{W}w"]) for col in tbl.find(f"{W}tblGrid").findall(f"{W}gridCol")]
+    height = 0
+    for row in tbl.findall(f"{W}tr"):
+        row_height = 0
+        k = 0
+        for tc in row.findall(f"{W}tc"):
+            span = cell_grid_span(tc)
+            text_width = sum(col_widths[k : k + span]) - 2 * TABLE_CELL_MARGIN
+            paragraphs = cell_runs(tc)
+            lines = sum(wrapped_line_count(text, bold, text_width) for text, bold in paragraphs)
+            cell_height = (lines * TABLE_LINE_PITCH + len(paragraphs) * TABLE_PARAGRAPH_SPACING
+                           + TABLE_CELL_VERTICAL_MARGIN)
+            row_height = max(row_height, cell_height)
+            k += span
+        height += row_height
+    return height
+
+
+def is_group_label_row(row, column_count):
+    """A row holding one cell that spans every column, e.g. the italic "KEV-9B" panel label."""
+    cells = row.findall(f"{W}tc")
+    return len(cells) == 1 and cell_grid_span(cells[0]) == column_count
+
+
+def keep_table_on_page(tbl, text_height):
+    """Choose which rows of a body-level table stay on the same page as the next row.
+
+    A table that fits on a page (with room for its caption) has every row but the last kept with the
+    next, so it moves to the next page whole. A taller table must break: only its header rows, its
+    first body row and every group label stay with the next row, so neither the caption and header
+    nor a panel label is left alone at the foot of a page, and the table starts right after the text.
+    Returns True when the whole table is kept on one page.
+    """
+    rows = tbl.findall(f"{W}tr")
+    if estimated_table_height(tbl) <= text_height - FIGURE_CAPTION_RESERVE:
+        kept_rows = rows[:-1]
+        whole = True
+    else:
+        column_count = len(tbl.find(f"{W}tblGrid").findall(f"{W}gridCol"))
+        header_rows = [row for row in rows if is_header_row(row)]
+        body_rows = rows[len(header_rows):]
+        if not body_rows:
+            raise ValueError("Table taller than a page has no body rows.")
+        group_labels = [row for row in body_rows[:-1] if is_group_label_row(row, column_count)]
+        kept_rows = header_rows + [body_rows[0]] + group_labels
+        whole = False
+    for row in kept_rows:
+        for paragraph in row.findall(f"{W}tc/{W}p"):
+            set_paragraph_keep_next(paragraph)
+    return whole
 
 
 def unbreakable_pieces(text):
@@ -996,9 +1134,11 @@ def fix_document_xml(xml_bytes, footer_rid):
     etree.register_namespace("r", R_URI)
     normalized_sections = normalize_sections(tree)
     dims_by_child = build_section_dims(tree)
-    wrappers, figures = fix_float_containers_and_figures(tree, dims_by_child)
+    unwrapped_tables, wrappers, figures = fix_float_containers_and_figures(tree, dims_by_child)
     tables = tree.findall(f".//{W}tbl")
     fixed = 0
+    tables_kept_whole = 0
+    tables_breaking = 0
     val_attr = f"{W}val"
     for tbl in tables:
         tblStyle = tbl.find(f"{W}tblPr/{W}tblStyle")
@@ -1038,13 +1178,19 @@ def fix_document_xml(xml_bytes, footer_rid):
                     set_cell_valign(tc, "top")
             preserve_pandoc_cell_jc(tbl)
         left_justify_first_column(tbl)
-        section_width, _ = element_section_dims(tbl, dims_by_child)
+        section_width, section_height = element_section_dims(tbl, dims_by_child)
         fit_table_columns(tbl, table_available_width(tbl, section_width))
+        if tbl.getparent().tag == f"{W}body":
+            if keep_table_on_page(tbl, section_height):
+                tables_kept_whole += 1
+            else:
+                tables_breaking += 1
         fixed += 1
     captions = fix_captions(tree)
     equations = fix_equation_numbers(tree, dims_by_child)
     sections = reference_footer(tree, footer_rid)
-    return serialize(tree), fixed, captions, equations, sections, normalized_sections, wrappers, figures
+    return (serialize(tree), fixed, captions, equations, sections, normalized_sections,
+            unwrapped_tables, tables_kept_whole, tables_breaking, wrappers, figures)
 
 
 def main():
@@ -1068,6 +1214,9 @@ def main():
             equations,
             sections,
             normalized_sections,
+            unwrapped_tables,
+            tables_kept_whole,
+            tables_breaking,
             wrappers,
             figures,
         ) = fix_document_xml(zin.read("word/document.xml"), footer_rid)
@@ -1094,6 +1243,8 @@ def main():
 
     if normalized_sections:
         print(f"Normalized {normalized_sections} landscape/preceding section(s) to template page size and margins.")
+    print(f"Unwrapped {unwrapped_tables} table(s) from their float wrapper: {tables_kept_whole} fit on a page "
+          f"and are kept whole, {tables_breaking} are taller and break between rows.")
     print(f"Widened {wrappers} float wrapper container(s) and sized {figures} figure(s) to fit.")
     print(f"Baked borders, left-aligned stub column and fitted column widths in {fixed} "
           f"APATable table(s).")

@@ -101,6 +101,83 @@ def answer_position(dist: np.ndarray) -> float:
     return float(np.dot(dist, positions))
 
 
+SIGN_ACC_MIN_HUMAN_CONTRAST = 0.03
+MULTI_QUESTION_CONTRAST_METRICS: tuple[str, ...] = (
+    "contrast_r",
+    "contrast_slope",
+    "contrast_mae",
+    "contrast_sign_acc",
+    "prob_diff_l2",
+)
+
+
+def per_question_contrast_metrics(
+    records: Sequence[dict],
+    predictions: Sequence[np.ndarray],
+    *,
+    sign_threshold: float = SIGN_ACC_MIN_HUMAN_CONTRAST,
+) -> dict[str, float]:
+    """Compute per-(qid, attribute, level) contrast metrics against each question's reference level.
+
+    Contrasts are computed within each `(qid, attribute)` pair before aggregating so opposite-signed shifts
+    across questions never cancel out.
+    """
+    persona_specs = load_persona_spec(DEFAULT_SPEC_PATH)
+    grouped: dict[tuple[str, str], list[tuple[int, float, float, np.ndarray, np.ndarray]]] = {}
+    for record, pred in zip(records, predictions, strict=True):
+        if len(record["personas"]) != 1:
+            raise ValueError(f"Expected 1-attribute marginal record, got {record['personas']} for {record['qid']}")
+        attr, level = next(iter(record["personas"].items()))
+        human_dist = np.asarray(record["human_dist"], dtype=np.float64)
+        model_dist = np.asarray(pred, dtype=np.float64)
+        if human_dist.shape != model_dist.shape:
+            raise ValueError(f"{record['qid']}: shape mismatch human={human_dist.shape}, model={model_dist.shape}")
+        grouped.setdefault((str(record["qid"]), attr), []).append(
+            (
+                persona_specs[attr].levels.index(level),
+                answer_position(human_dist),
+                answer_position(model_dist),
+                human_dist,
+                model_dist,
+            )
+        )
+
+    human_contrasts: list[float] = []
+    model_contrasts: list[float] = []
+    prob_diff_l2s: list[float] = []
+    for entries in grouped.values():
+        if len(entries) < 2:
+            continue
+        entries.sort(key=lambda item: item[0])
+        _, ref_h_pos, ref_m_pos, ref_h_dist, ref_m_dist = entries[0]
+        for _, h_pos, m_pos, h_dist, m_dist in entries[1:]:
+            human_contrasts.append(h_pos - ref_h_pos)
+            model_contrasts.append(m_pos - ref_m_pos)
+            prob_diff_l2s.append(float(np.linalg.norm((m_dist - ref_m_dist) - (h_dist - ref_h_dist))))
+
+    if not human_contrasts:
+        raise ValueError("No valid (qid, attribute) contrast pairs found")
+
+    hc = np.asarray(human_contrasts, dtype=np.float64)
+    mc = np.asarray(model_contrasts, dtype=np.float64)
+    h_std = float(np.std(hc))
+    m_std = float(np.std(mc))
+    contrast_r = float(np.corrcoef(hc, mc)[0, 1]) if (h_std > 0.0 and m_std > 0.0) else float("nan")
+    h_var = float(np.var(hc))
+    contrast_slope = (
+        float(np.mean((hc - hc.mean()) * (mc - mc.mean())) / h_var) if h_var > 0.0 else float("nan")
+    )
+    nontrivial = np.abs(hc) >= sign_threshold
+    sign_acc = float(np.mean(np.sign(mc[nontrivial]) == np.sign(hc[nontrivial]))) if bool(nontrivial.any()) else float("nan")
+    return {
+        "contrast_r": contrast_r,
+        "contrast_slope": contrast_slope,
+        "contrast_mae": float(np.mean(np.abs(mc - hc))),
+        "contrast_sign_acc": sign_acc,
+        "prob_diff_l2": float(np.mean(prob_diff_l2s)),
+    }
+
+
 def segment_table(records: Sequence[dict], predictions: Sequence[np.ndarray], record_df: pd.DataFrame) -> pd.DataFrame:
     """Per-segment means and between-segment contrasts for records whose persona is one attribute at one level.
 
@@ -292,8 +369,14 @@ class PopulationValidator:
         record_df = evaluate_records(self.bundle["records"], predictions)
         segment_df = segment_table(self.bundle["records"], predictions, record_df)
         eval_wall_sec = time.perf_counter() - eval_start_time
+        extra_metrics = (
+            per_question_contrast_metrics(self.bundle["records"], predictions)
+            if self.single_question_option_texts is None
+            else {}
+        )
         metrics = {
             **{metric_name: float(record_df[metric_name].mean()) for metric_name in METRIC_NAMES},
+            **extra_metrics,
             "eval_prep_sec": float(inference_stats["prep_sec"]),
             "eval_gpu_sec": float(inference_stats["gpu_sec"]),
             "eval_wall_sec": eval_wall_sec,

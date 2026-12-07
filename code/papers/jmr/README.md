@@ -4,13 +4,13 @@ The manuscript is `manuscript/jmr/manuscript-jmr.qmd`. This folder holds everyth
 
 ## Rules
 
-Only `kev/` (the Kev model library) and `models/` (`KevPointerModel`) are shared from `code/`. Everything else is this paper's own copy, so a change here never changes another paper, and the reverse. `data/` holds this paper's loaders and survey datasets (ISSP 2015 to 2024 and the two SubPOP splits, copied from `code/data/`). `src/` holds the training and evaluation modules, copied from `exp1/src/` and changed only where survey answer distributions differ from choice tasks. Checkpoints and run folders are not copied, so a notebook here may read another paper's run folders but never writes into them. The cache is this paper's `.cache/`. Locally the environment is the repository's `.venv-cu13`, and on the clusters it is `~/envs/kev-cu13`.
+Only `kev/` (the Kev model library) and `models/` (`KevPointerModel`) are shared from `code/`. Everything else is this paper's own copy, so a change here never changes another paper, and the reverse. `data/` holds this paper's loaders and survey datasets (ISSP 2015 to 2024 and WVS Wave 7, plus `benchmarks.py` for held-out consumer benchmark loaders). `src/` holds the training and evaluation modules, copied from `exp1/src/` and changed only where survey answer distributions differ from choice tasks. Checkpoints and run folders are not copied, so a notebook here may read another paper's run folders but never writes into them. The cache is this paper's `.cache/`. Locally the environment is the repository's `.venv-cu13`, and on the clusters it is `~/envs/kev-cu13`.
 
 ## Folders
 
 | Folder | Contents |
 |---|---|
-| `data/` | `base.py` (records, Kev views, fused evaluation; copied from `exp1/data/base.py`), `issp.py` (respondent rows and per-subgroup distributions of one question) and `subpop.py` (loaders), `persona_spec.py` and `persona_spec.yaml`, and the dataset folders `issp2015/` to `issp2024/`, `subpop_train/`, `subpop_eval/` |
+| `data/` | `base.py` (records, Kev views, fused evaluation; copied from `exp1/data/base.py`), `issp.py`, `wvs.py`, and `benchmarks.py` (survey and consumer benchmark loaders), `persona_spec.py` and `persona_spec.yaml`, and the dataset folders `issp2015/` to `issp2024/` and `WVS-Wave7/` |
 | `src/` | Training and evaluation modules (table below) |
 | `train/` | Training notebooks, each with a `.md` file of the same name holding its prose |
 | `analysis/` | Evaluation and analysis notebooks |
@@ -27,7 +27,7 @@ Only `kev/` (the Kev model library) and `models/` (`KevPointerModel`) are shared
 | Module | Contents | Change from `exp1/src/` |
 |---|---|---|
 | `config.py` | `TrainConfig`, metric names, OneCycle shape | every field required; metrics `ce`, `dist_kl`, `ce_over_null` instead of OLS betas |
-| `studies.py` | `STUDIES` registry (ISSP years for training, `issp2022_v1_gender` for validation, `subpop_train` and `subpop_eval` for test), `resolve_persona_cols` | survey datasets instead of choice studies |
+| `studies.py` | `STUDIES` registry (ISSP years for training, `issp2022_v1_gender` and `wvs7_val50` for validation), `resolve_persona_cols` | survey datasets instead of choice studies |
 | `items.py` | `build_items`, `items_summary` | items are tokenized in the training step, because each view shuffles persona order |
 | `batching.py` | `steps_per_epoch`, `build_epoch_samples` | none |
 | `validation.py` | `PopulationValidator`, `segment_table`, `validate_all`, `validate_all_cached`, `validation_metrics_frame` | KL, CE, mean answer position and between-segment contrast per segment instead of OLS |

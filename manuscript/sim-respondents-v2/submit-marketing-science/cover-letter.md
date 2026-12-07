@@ -1,12 +1,7 @@
-Dear Professor Manchanda,
+We are pleased to submit our manuscript, "Training Decision Models for Simulating Human Respondents," for consideration in Marketing Science: Frontiers.
 
-We are pleased to submit our manuscript, "Training decision models for simulating human respondents," for consideration in Marketing Science: Frontiers.
+Decision models, which score candidate options directly rather than generate text, have emerged as a rapidly growing AI paradigm. While we were finalizing this manuscript, OpenAI and Google announced new decision-model offerings, including Google's release of Gemini Decision 1 (gemini-decision-1) and the Gemini Decisions API on November 11, 2026, highlighting the rapid emergence of models designed specifically for decision-making rather than text generation. Alongside open-weight families such as KEV, these developments suggest that marketing researchers and firms will increasingly adopt decision models as synthetic respondents. Because these models output calibrated choice probabilities at low computational cost, they offer a promising alternative to generative language models for simulating consumer decisions. However, we show that off-the-shelf decision models can severely bias downstream conjoint and experimental estimates. To address this problem, we train compact, open-weight decision models directly on historical choice microdata and combine them with small target-study human pilots.
 
-Decision models, which score candidate options directly rather than generating text, have proliferated rapidly in recent months, from OpenAI and Google's decision models to open-weight families such as KEV. Because these models output exact choice probabilities at low computational cost, marketing researchers and firms are poised to adopt them as synthetic respondents. However, off-the-shelf decision models severely bias downstream conjoint and experimental estimates. To address this bias, we train compact, open-weight decision models directly on historical choice microdata and combine them with small target-study human pilots. 
+We demonstrate that choice training on only two archival binary-choice studies generalizes across previously unseen domains and response formats, substantially increasing the effective sample size of a small pilot. In particular, we show that combining a choice-trained model with a modest target-study pilot can achieve the estimation accuracy of a substantially larger human-only study, offering a practical way to reduce data collection costs while maintaining reliable inference. 
 
-We show that choice training on just two archival binary-choice studies generalizes across unseen domains and response formats and substantially increases the effective sample size of a small pilot. 
 Given the rapid emergence of decision models across industry and academia, we believe this concise manuscript, together with our open-weight CHOICE models and data-standardization pipeline, is a timely fit for the Frontiers track.
-
-Sincerely,
-Davood Wadi (corresponding author, davood.wadi@hec.ca) and Yu Ma (yu.ma@mcgill.ca)
-Desautels Faculty of Management, McGill University

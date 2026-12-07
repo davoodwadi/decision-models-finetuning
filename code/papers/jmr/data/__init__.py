@@ -1,1 +1,1 @@
-"""jmr paper snapshot of the data package: persona spec, ISSP and SubPOP loaders, and Kev view and evaluation helpers."""
+"""jmr paper snapshot of the data package: persona spec, ISSP, WVS, and benchmark loaders, plus Kev evaluation helpers."""

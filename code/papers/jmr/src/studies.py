@@ -1,10 +1,10 @@
-"""Dataset registry for the jmr paper: ISSP US waves (training), ISSP 2022 v1 by gender (validation), SubPOP (test).
+"""Dataset registry for the jmr paper: ISSP US waves (training) and held-out/dev validation studies.
 
 Copied in shape from `sim-respondents-v2/exp1/src/studies.py`. Every study loads strictly from this paper's `data/`
 and exposes one interface:
-  - `name`: canonical dataset key (`issp2015` ... `issp2024`, `issp2022_v1_gender`, `subpop_train`, `subpop_eval`)
+  - `name`: canonical dataset key (`issp2015` ... `issp2024`, `issp2022_v1_gender`, `wvs7_val50`)
   - `role`: `"train"`, `"val"`, or `"test"`
-  - `load_df()` -> validated long DataFrame (one row per respondent-question, or per subgroup-question for SubPOP)
+  - `load_df()` -> validated long DataFrame (one row per respondent-question, or per subgroup-question for marginals)
   - `human_dist_col`: the column holding each row's human answer distribution (`one_hot` or `target_probs`)
 """
 
@@ -20,7 +20,6 @@ import pandas as pd
 from data.base import CORE_PERSONA_ATTRS
 from data.issp import ISSP_YEARS, load_issp_df, load_issp_marginals_df
 from data.persona_spec import load_persona_spec
-from data.subpop import load_subpop_df
 
 PersonaRegime = Literal["none", "core", "all"]
 PERSONA_REGIME_LABELS: dict[PersonaRegime, str] = {
@@ -116,6 +115,12 @@ ISSP_STUDIES: tuple[Study, ...] = tuple(
     )
     for year in ISSP_YEARS
 )
+def _load_wvs7_val50_df() -> pd.DataFrame:
+    from src.dev_eval import load_wvs7_val50_df
+
+    return load_wvs7_val50_df()
+
+
 # Validation: answer distribution of ISSP 2022 question v1 within each gender (a training-set question, as in the
 # earlier jmr notebook 00)
 ISSP2022_V1_GENDER = Study(
@@ -124,23 +129,20 @@ ISSP2022_V1_GENDER = Study(
     load_df=functools.partial(load_issp_marginals_df, "2022", "v1", "gender"),
     human_dist_col="target_probs",
 )
-SUBPOP_TRAIN = Study(
-    name="subpop_train",
-    role="test",
-    load_df=functools.partial(load_subpop_df, "subpop_train"),
-    human_dist_col="target_probs",
-)
-SUBPOP_EVAL = Study(
-    name="subpop_eval",
-    role="test",
-    load_df=functools.partial(load_subpop_df, "subpop_eval"),
+# Cross-survey held-out validation: 50 curated audited WVS Wave 7 US questions across 6 core attributes (all N = 2,596)
+WVS7_VAL50 = Study(
+    name="wvs7_val50",
+    role="val",
+    load_df=_load_wvs7_val50_df,
     human_dist_col="target_probs",
 )
 
-STUDIES: dict[str, Study] = {study.name: study for study in (*ISSP_STUDIES, ISSP2022_V1_GENDER, SUBPOP_TRAIN, SUBPOP_EVAL)}
+STUDIES: dict[str, Study] = {
+    study.name: study for study in (*ISSP_STUDIES, ISSP2022_V1_GENDER, WVS7_VAL50)
+}
 TRAIN_STUDY_NAMES: tuple[str, ...] = tuple(study.name for study in ISSP_STUDIES)
-VAL_STUDY_NAMES: tuple[str, ...] = ("issp2022_v1_gender",)
-TEST_STUDY_NAMES: tuple[str, ...] = ("subpop_train", "subpop_eval")
+VAL_STUDY_NAMES: tuple[str, ...] = ("issp2022_v1_gender", "wvs7_val50")
+TEST_STUDY_NAMES: tuple[str, ...] = ()
 
 
 def get_study(name: str) -> Study:

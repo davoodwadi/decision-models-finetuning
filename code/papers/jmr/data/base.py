@@ -311,7 +311,7 @@ def build_long_records(
     """Convert each row of a *_long.parquet DataFrame into a record dict compatible with evaluate_records().
 
     `human_dist_col` names the column holding each row's human answer distribution: `one_hot` for respondent rows
-    (ISSP), `target_probs` for subgroup marginal rows (SubPOP).
+    (ISSP), `target_probs` for subgroup marginal rows.
     """
     country_col = _resolve_country_col(long_df.columns)
     if include_country and country_col is None:

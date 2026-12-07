@@ -1,14 +1,15 @@
 """Curated fast validation set (`wvs7_val50`) and multi-question contrast metrics for the jmr paper.
 
-Uses World Values Survey Wave 7 US (`code/data/WVS-Wave7/wvs7_US_long.parquet`, all N = 2,596 respondents)
-restricted to 50 hand-curated, unflagged, self-contained questions spanning all 13 WVS thematic categories and
-aggregated into exact empirical subgroup marginals across 6 core attributes (25 high-N states with >= 100
-respondents each; 1,250 records; 950 per-question contrasts; ~78k total prefill tokens).
+Uses the processed World Values Survey Wave 7 US dataset stored inside `code/papers/jmr/data/WVS-Wave7/`
+(`wvs7_US_long.parquet` + `question_audit.csv`, all N = 2,596 US respondents, 252 manually audited
+`include == True` questions). Selects 50 hand-curated, unflagged, self-contained questions spanning all
+13 official `audit_ui` categories and aggregates them into exact empirical subgroup marginals across 6
+core attributes (25 high-N states with >= 100 respondents each; 1,250 records; 950 per-question contrasts;
+~78k total prefill tokens).
 
-Keeps both `subpop_train` and `subpop_eval` (GSS 2022) completely untouched. All between-segment contrast metrics
-(`contrast_r`, `contrast_slope`, `contrast_std_ratio`, `contrast_mae`, `contrast_sign_acc`, `prob_diff_l2`) are
-computed per `(qid, attribute, level)` against that question's reference level so opposite-signed contrasts across
-questions never cancel out.
+All between-segment contrast metrics (`contrast_r`, `contrast_slope`, `contrast_std_ratio`, `contrast_mae`,
+`contrast_sign_acc`, `prob_diff_l2`) are computed per `(qid, attribute, level)` against that question's
+reference level so opposite-signed contrasts across questions never cancel out.
 """
 
 from __future__ import annotations
@@ -29,6 +30,12 @@ from data.base import (
     predict_probs_grouped,
 )
 from data.persona_spec import DEFAULT_SPEC_PATH, load_persona_spec
+from data.wvs import (
+    WVS_AUDIT_PATH,
+    WVS_PARQUET_PATH,
+    load_wvs_audit_df,
+    load_wvs_df,
+)
 
 from src.cache import dataframe_fingerprint
 from src.display import HtmlProgress, NullProgress
@@ -36,26 +43,26 @@ from src.model_state import free_gpu
 from src.studies import Study
 from src.validation import PopulationValidator, answer_position, check_training_mode_restored
 
-# Shared repository path to the verified WVS Wave 7 US long-format parquet (all 2,596 US respondents)
-WVS7_PARQUET_PATH = (
-    Path(__file__).resolve().parents[3] / "data" / "WVS-Wave7" / "wvs7_US_long.parquet"
-)
+# Local jmr paper paths to the audited, processed WVS Wave 7 US dataset
+WVS7_PARQUET_PATH = WVS_PARQUET_PATH
+WVS7_AUDIT_PATH = WVS_AUDIT_PATH
 
-# 50 curated, unflagged, self-contained verified questions covering all 13 WVS Wave 7 thematic categories
+# 50 curated, unflagged, self-contained questions strictly from `question_audit.csv` (`include == True`)
+# grouped by the official 13 `audit_ui` categories (`category` column in `question_audit.csv`).
 WVS7_VAL50_BY_CATEGORY: dict[str, tuple[str, ...]] = {
-    "Life priorities": ("Q4", "Q5", "Q6"),
-    "Gender, family & social change": ("Q29", "Q34", "Q36", "Q42", "Q45"),
-    "Well-being & household finance": ("Q47", "Q50", "Q54", "Q56"),
-    "Trust & institutional confidence": ("Q57", "Q59", "Q66", "Q69", "Q71", "Q83"),
-    "Civic & organizational membership": ("Q94", "Q100"),
-    "Economic values & environment": ("Q106", "Q108", "Q111", "Q117"),
-    "Immigration": ("Q121", "Q126", "Q130"),
-    "Security & core trade-offs": ("Q141", "Q142", "Q149", "Q151"),
-    "Science & technology": ("Q158", "Q160"),
-    "Religion & beliefs": ("Q164", "Q166", "Q169", "Q172"),
-    "Ethical & moral norms": ("Q178", "Q182", "Q184", "Q195"),
-    "Political interest, media & activism": ("Q200", "Q202", "Q207", "Q210", "Q214"),
-    "Elections & democratic systems": ("Q224", "Q235", "Q241", "Q252"),
+    "Social Values, Attitudes & Stereotypes": ("Q4", "Q6", "Q29", "Q34", "Q36", "Q42", "Q45"),
+    "Happiness & Well-Being": ("Q47", "Q50", "Q54", "Q56"),
+    "Social Capital, Trust & Organizational Membership": ("Q57", "Q59", "Q66", "Q69", "Q71", "Q94", "Q100"),
+    "Economic Values": ("Q106", "Q108", "Q111"),
+    "Corruption": ("Q112", "Q117"),
+    "Migration": ("Q121", "Q126", "Q130"),
+    "Security": ("Q141", "Q142", "Q149", "Q151"),
+    "Postmaterialist Index": ("Q152",),
+    "Science & Technology": ("Q158", "Q160"),
+    "Religious Values": ("Q164", "Q166", "Q169", "Q172"),
+    "Ethical Values & Norms": ("Q178", "Q182", "Q184", "Q195"),
+    "Political Interest & Political Participation": ("Q200", "Q202", "Q207", "Q210", "Q214", "Q224"),
+    "Political Culture & Political Regimes": ("Q235", "Q241", "Q252"),
 }
 WVS7_VAL50_QUESTIONS: tuple[str, ...] = tuple(
     v for vs in WVS7_VAL50_BY_CATEGORY.values() for v in vs
@@ -97,15 +104,16 @@ def load_wvs7_val50_df(
     min_wave_respondents: int = WVS7_VAL50_MIN_WAVE_RESPONDENTS,
     min_question_respondents: int = WVS7_VAL50_MIN_QUESTION_RESPONDENTS,
     parquet_path: Path = WVS7_PARQUET_PATH,
+    audit_path: Path = WVS7_AUDIT_PATH,
 ) -> pd.DataFrame:
     """Aggregate all N = 2,596 US WVS-Wave7 respondents into exact subgroup marginals for the 50 curated items.
 
+    Verifies every selected question against `question_audit.csv` (`include == True`) and its official
+    `audit_ui` category, and loads respondent rows via `data.wvs.load_wvs_df`.
     Returns a DataFrame compatible with `PopulationValidator` (`CASEID`, `attribute`, one column per attribute in
     `attributes` with only the row's own attribute non-null, `v`, `category`, `label`, `question`, `type`,
     `option_codes`, `option_texts`, `target_probs`, `n_respondents`, `qid`).
     """
-    if not parquet_path.is_file():
-        raise FileNotFoundError(f"WVS-Wave7 parquet not found: {parquet_path}")
     if min_wave_respondents < 1 or min_question_respondents < 1:
         raise ValueError(
             f"Respondent thresholds must be >= 1, got min_wave={min_wave_respondents}, "
@@ -123,7 +131,22 @@ def load_wvs7_val50_df(
         if attr not in persona_specs:
             raise KeyError(f"Attribute {attr!r} not found in persona_spec.yaml")
 
-    full_df = pd.read_parquet(parquet_path)
+    # 1. Verify every selected question is marked `include == True` in `question_audit.csv` and read official categories
+    audit_df = load_wvs_audit_df(audit_path)
+    included_audit = audit_df[audit_df["include"] == True].set_index("QuestionID")
+    unapproved = [v for v in requested_questions if v not in included_audit.index]
+    if unapproved:
+        raise ValueError(f"WVS-Wave7 questions not marked include=True in {audit_path}: {unapproved}")
+    for v_value in requested_questions:
+        if v_value in WVS7_VAL50_CATEGORY_BY_V:
+            expected_cat = str(included_audit.loc[v_value, "category"])
+            if WVS7_VAL50_CATEGORY_BY_V[v_value] != expected_cat:
+                raise ValueError(
+                    f"WVS-Wave7 {v_value}: category mismatch between WVS7_VAL50_BY_CATEGORY "
+                    f"({WVS7_VAL50_CATEGORY_BY_V[v_value]!r}) and question_audit.csv ({expected_cat!r})"
+                )
+
+    full_df = load_wvs_df(parquet_path=parquet_path)
     missing_attrs = [attr for attr in requested_attrs if attr not in full_df.columns]
     if missing_attrs:
         raise KeyError(f"WVS-Wave7 missing requested attributes: {missing_attrs}")
@@ -133,7 +156,7 @@ def load_wvs7_val50_df(
     if missing_vs:
         raise KeyError(f"WVS-Wave7 missing curated question codes: {missing_vs}")
 
-    # 1. Select well-powered levels per attribute across ALL N = 2,596 respondents (ordered by persona_spec.yaml)
+    # 2. Select well-powered levels per attribute across ALL N = 2,596 respondents (ordered by persona_spec.yaml)
     unique_resp_df = full_df.drop_duplicates("CASEID")
     kept_levels_by_attr: dict[str, tuple[str, ...]] = {}
     for attr in requested_attrs:
@@ -152,7 +175,7 @@ def load_wvs7_val50_df(
             )
         kept_levels_by_attr[attr] = kept_levels
 
-    # 2. Compute exact empirical answer distributions for every (curated question, attribute, level)
+    # 3. Compute exact empirical answer distributions for every (curated question, attribute, level)
     curated_df = full_df[full_df["v"].isin(set(requested_questions))]
     by_v = {v_key: group for v_key, group in curated_df.groupby("v", sort=False)}
 
@@ -172,6 +195,7 @@ def load_wvs7_val50_df(
         unknown_answers = set(int(c) for c in q_df["answer_code"].unique()) - set(option_codes)
         if unknown_answers:
             raise ValueError(f"WVS-Wave7 {v_value}: answer_code values {sorted(unknown_answers)} not in option_codes {option_codes}")
+        official_category = str(included_audit.loc[v_value, "category"])
 
         for attr in requested_attrs:
             attr_rows: list[dict] = []
@@ -196,7 +220,7 @@ def load_wvs7_val50_df(
                     "attribute": attr,
                     **{other_attr: (level if other_attr == attr else None) for other_attr in requested_attrs},
                     "v": v_value,
-                    "category": WVS7_VAL50_CATEGORY_BY_V[v_value] if v_value in WVS7_VAL50_CATEGORY_BY_V else "Uncategorized",
+                    "category": official_category,
                     "label": str(first_row["label"]),
                     "question": str(first_row["question"]),
                     "type": str(first_row["type"]),
@@ -204,7 +228,7 @@ def load_wvs7_val50_df(
                     "option_texts": option_texts,
                     "target_probs": target_probs,
                     "n_respondents": int(total),
-                    "qid": f"wvs7_{v_value}",
+                    "qid": f"wvs7:{v_value}",
                 }
                 attr_rows.append(row)
 
@@ -271,7 +295,7 @@ def compute_record_and_contrast_tables(
             raise ValueError(f"{record['qid']}: shape mismatch human={human_dist.shape}, model={model_dist.shape}")
         num_options = len(human_dist)
         qid_str = str(record["qid"])
-        v_code = qid_str.removeprefix("wvs7_")
+        v_code = qid_str.removeprefix("wvs7:")
         category = WVS7_VAL50_CATEGORY_BY_V[v_code] if v_code in WVS7_VAL50_CATEGORY_BY_V else "anchor"
         rec_rows.append(
             {
@@ -496,12 +520,12 @@ def build_eval_manifest(
             }
         benchmarks[name] = entry
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "train_recommended": "issp2022",
         "primary_validation_set": "wvs7_val50",
-        "untouched_splits": ["subpop_train", "subpop_eval"],
         "wvs7_val50_config": {
-            "source_parquet": str(WVS7_PARQUET_PATH.name),
+            "source_parquet": str(WVS7_PARQUET_PATH.relative_to(WVS7_PARQUET_PATH.parents[2])),
+            "audit_csv": str(WVS7_AUDIT_PATH.relative_to(WVS7_AUDIT_PATH.parents[2])),
             "all_respondents_retained": True,
             "attributes": list(WVS7_VAL50_ATTRIBUTES),
             "min_wave_respondents": WVS7_VAL50_MIN_WAVE_RESPONDENTS,

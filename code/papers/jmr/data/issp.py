@@ -45,8 +45,8 @@ def load_issp_marginals_df(year: str, v: str, attribute: str) -> pd.DataFrame:
     """Answer distribution of ISSP question `v` within each level of persona `attribute` (e.g. v1 by gender).
 
     One row per level of `attribute` (in `persona_spec.yaml` order) among respondents who answered `v` and reported
-    `attribute`. `target_probs` is the share of those respondents choosing each option. Rows have the same columns
-    as SubPOP marginal rows (`CASEID`, `attribute`, the persona column, `v`, question fields, `target_probs`, `qid`),
+    `attribute`. `target_probs` is the share of those respondents choosing each option. Rows carry the standard
+    marginal schema (`CASEID`, `attribute`, the persona column, `v`, question fields, `target_probs`, `qid`),
     plus `n_respondents`.
     """
     respondent_df = load_issp_df(year)

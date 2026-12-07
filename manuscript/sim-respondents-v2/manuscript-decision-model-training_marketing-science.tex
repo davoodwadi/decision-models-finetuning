@@ -367,34 +367,37 @@ respondents, econometric inference, marketing research
 Foundation models are increasingly used as synthetic respondents in
 marketing and behavioral research (Argyle et al. 2023, Horton et al.
 2023, Santurkar et al. 2023, Goli and Singh 2024, Toubia et al. 2025),
-where a primary goal is downstream econometric inference (e.g.,
-estimating conjoint part-worths and experimental treatment effects).
-Recent work generates synthetic choice data with off-the-shelf
-generative large language models (LLMs), yet substituting their outputs
-for human responses severely biases downstream regressions (Leng et al.
-2026, Wang et al. 2026). Optimized for single-label objective benchmarks
-(e.g., mathematics and factual questions) and safety compliance, these
-models are rewarded for concentrating probability mass on one answer. As
-a result, they exhibit mode collapse---repeating nearly the same choice
-on identical queries. In contrast, human respondents facing the same
-choice task differ in unobserved preferences, so simulating human
-choices requires matching the underlying human probability distribution
-rather than collapsing onto a single option. Moreover, autoregressive
-text generation requires costly Monte Carlo sampling to approximate
-choice probabilities (Wadi and Fredette 2025).
+where a primary goal is downstream econometric inference, such as
+estimating conjoint part-worths and experimental treatment effects (cf.
+Wang and Huang 2026). Recent work generates synthetic choice data with
+off-the-shelf generative large language models (LLMs), yet substituting
+their outputs for human responses severely biases downstream regressions
+(Leng et al. 2026, Wang et al. 2026). Optimized for single-label
+objective benchmarks (e.g., mathematics and factual questions) and
+safety compliance, these models are rewarded for concentrating
+probability mass on one answer. As a result, they exhibit mode
+collapse---repeating nearly the same choice on identical queries, which
+suits tasks with an objectively better action (cf. Jin et al. 2025). In
+contrast, human respondents facing the same choice task differ in
+unobserved preferences, so simulating human choices requires matching
+the underlying human probability distribution rather than collapsing
+onto a single option. Moreover, autoregressive text generation requires
+costly Monte Carlo sampling to approximate choice probabilities (Wadi
+and Fredette 2025).
 
 Recent work addresses these biases by updating model weights or by
-post-inference calibration. Updating model weights on human data in
-marketing has struggled to remove regression bias or generalize to new
-domains (Brand et al. 2023, Ye et al. 2025, Wang et al. 2026). Outside
-marketing, behavioral foundation models rely on hundreds of studies and
-evaluate choice prediction or response distributions rather than
-econometric treatment effects ({Binz et al.} 2025, Kolluri et al. 2025).
-Alternatively, post-inference calibration methods keep model weights
-fixed and use target-study human data to debias or reweight synthetic
-choice data (Leng et al. 2026, Wang et al. 2026). For these methods, the
-gain over using human respondents alone hinges on how closely the
-underlying model approximates human preferences (Hullman et al. 2026).
+post-inference calibration. Fine-tuned models struggle to extrapolate
+beyond their training distribution (Brand et al. 2023). Also,
+fine-tuning alone leaves regression bias unless rectified with human
+labels (Ye et al. 2025, Wang et al. 2026). Outside marketing, behavioral
+foundation models rely on hundreds of studies and evaluate choice
+prediction or response distributions rather than econometric treatment
+effects ({Binz et al.} 2025, Kolluri et al. 2025). Alternatively,
+post-inference calibration methods keep model weights fixed and use
+target-study human data to debias or reweight synthetic choice data
+(Leng et al. 2026, Wang et al. 2026). For these methods, the gain over
+using human respondents alone hinges on how closely the underlying model
+approximates human preferences (Hullman et al. 2026).
 
 In this research, we instead study decision models, which adapt a
 language model's backbone to score candidate options directly (Geuter et
@@ -459,15 +462,14 @@ and behavioral research. First, we show that choice training on only two
 studies enables compact decision models to generalize to unseen studies
 across new domains and response formats. Second, we show that
 pre-inference choice training and post-inference calibration can be
-combined to reduce the number of human participants required for pilot
-studies, allowing researchers to reach the same estimation error with
-substantially fewer human respondents. Third, independent of our
-unseen-study evaluation, we release our reproducible choice-data
-standardization pipeline alongside open-weight \texttt{CHOICE-0.8B},
-\texttt{CHOICE-4B}, and \texttt{CHOICE-9B} decision models trained on
-all eight non-validation datasets (Web Appendix E), which provide
-researchers and practitioners with ready-to-use models for exploratory
-pre-testing and post-inference calibration.
+combined to reach the same estimation error with substantially fewer
+human respondents. Third, independent of our unseen-study evaluation, we
+release our reproducible choice-data standardization pipeline alongside
+open-weight \texttt{CHOICE-0.8B}, \texttt{CHOICE-4B}, and
+\texttt{CHOICE-9B} decision models trained on all eight non-validation
+datasets (Web Appendix E), which provide researchers and practitioners
+with ready-to-use models for exploratory pre-testing and post-inference
+calibration.
 
 \section{Methodology}\label{sec-methodology}
 
@@ -700,7 +702,7 @@ the model-implied part-worths \(\boldsymbol{\beta}_{\theta}\) and
 part-worth vector \(\tilde{\boldsymbol{\beta}} \in \mathbb{R}^L\) (such
 as \(\tilde{\boldsymbol{\beta}}_{\theta}\) or the pilot-based estimators
 introduced next), we measure econometric recovery via part-worth mean
-squared error (cf.; Wang et al. 2026):
+squared error (cf. Wang et al. 2026):
 
 \begin{equation}\protect\phantomsection\label{eq-eval-mse}{
 \mathrm{MSE}_{\beta}(\tilde{\boldsymbol{\beta}}) = \frac{1}{L} \left\lVert \tilde{\boldsymbol{\beta}} - \tilde{\boldsymbol{\beta}}_{\mathrm{H}} \right\rVert_2^2.
@@ -716,22 +718,23 @@ pilot}\label{sec-method-calibration}
 
 Now suppose that, for a new study, a researcher seeks to combine the
 model-implied part-worths \(\boldsymbol{\beta}_{\theta}\) of a fixed
-decision model with a small human pilot \(S\) of \(n\) respondents (cf.;
-Angelopoulos et al. 2023, Leng et al. 2026, Wang et al. 2026). The goal
-of this post-inference calibration is to reduce the sampling noise of
-the small pilot and achieve lower estimation error than using the human
-pilot alone. Formally, partition the \(N\) full-sample respondents into
-\(J\) strata of sizes \(N_1, \dots, N_J\) (\(\sum_{j=1}^J N_j = N\)). In
-between-subject designs, strata correspond to experimental cells,
-whereas in within-subject designs, \(J = 1\). From each stratum \(j\),
-the pilot draws a subset \(S_j\) of \(n_j\) respondents without
-replacement. Combining all strata forms the pilot sample
-\(S = \bigcup_{j=1}^J S_j\) of total size \(n = \sum_{j=1}^J n_j\).
-Applying Equation~\ref{eq-pop-ols} and the zero-centering step of
-Equation~\ref{eq-std-partworth} to \(S\) yields the stacked pilot
-part-worths \(\boldsymbol{\beta}_{n} \in \mathbb{R}^L\). Because the
-full-sample outcome standard deviation \(\sigma_g\) is unknown from a
-pilot alone, calibration operates on unstandardized part-worths.
+decision model with a small human pilot \(S\) of \(n\) respondents (cf.
+Angelopoulos et al. 2023, Ye et al. 2025, Leng et al. 2026, Wang et al.
+2026). The goal of this post-inference calibration is to reduce the
+sampling noise of the small pilot and achieve lower estimation error
+than using the human pilot alone. Formally, partition the \(N\)
+full-sample respondents into \(J\) strata of sizes \(N_1, \dots, N_J\)
+(\(\sum_{j=1}^J N_j = N\)). In between-subject designs, strata
+correspond to experimental cells, whereas in within-subject designs,
+\(J = 1\). From each stratum \(j\), the pilot draws a subset \(S_j\) of
+\(n_j\) respondents without replacement. Combining all strata forms the
+pilot sample \(S = \bigcup_{j=1}^J S_j\) of total size
+\(n = \sum_{j=1}^J n_j\). Applying Equation~\ref{eq-pop-ols} and the
+zero-centering step of Equation~\ref{eq-std-partworth} to \(S\) yields
+the stacked pilot part-worths
+\(\boldsymbol{\beta}_{n} \in \mathbb{R}^L\). Because the full-sample
+outcome standard deviation \(\sigma_g\) is unknown from a pilot alone,
+calibration operates on unstandardized part-worths.
 
 Consider a weighted average of the model-implied and pilot part-worths,
 \(\boldsymbol{\beta}(\lambda) = (1 - \lambda)\,\boldsymbol{\beta}_{\theta} + \lambda\,\boldsymbol{\beta}_{n}\),
@@ -789,11 +792,11 @@ When the observed discrepancy does not exceed sampling noise
 one and concentrates weight on the human pilot.
 
 To estimate \(V_n\) from \(S\), we use a respondent-level delete-one
-jackknife (cf.; MacKinnon et al. 2023). Deleting one respondent at a
-time accounts for within-respondent clustering when a respondent
-completes multiple tasks. For each respondent \(i \in S_j\), we omit
-respondent \(i\) and reweight the remaining \(n_j - 1\) respondents in
-stratum \(j\) by \(n_j / (n_j - 1)\). Re-estimating the zero-centered
+jackknife (cf. MacKinnon et al. 2023). Deleting one respondent at a time
+accounts for within-respondent clustering when a respondent completes
+multiple tasks. For each respondent \(i \in S_j\), we omit respondent
+\(i\) and reweight the remaining \(n_j - 1\) respondents in stratum
+\(j\) by \(n_j / (n_j - 1)\). Re-estimating the zero-centered
 part-worths on this reweighted sample produces the leave-one-out
 replicate \(\boldsymbol{\beta}_{n}^{(-i)}\), while preserving stratum
 proportions in regressions that pool observations across strata.
@@ -857,9 +860,10 @@ training datasets use binary choices (\(K = 2\)). We use two conjoint
 studies as our validation datasets, for checkpoint selection
 (Section~\ref{sec-methodology}): an airline (\texttt{Flights}; Goldfarb
 et al. 2026) and an electric-vehicle (\texttt{EV\ adoption}; Forsythe et
-al. 2023) conjoint study. Finally, six held-out test datasets, which
-never enter training or checkpoint selection, evaluate generalizability
-to unseen studies.
+al. 2023) conjoint study, a technology-adoption setting widely studied
+in marketing (e.g., Wang et al. 2019, Soleymanian et al. 2019). Finally,
+six held-out test datasets, which never enter training or checkpoint
+selection, evaluate generalizability to unseen studies.
 
 The validation and test datasets extend beyond the binary training tasks
 to multi-option choices, including an outside option
@@ -1322,10 +1326,8 @@ above, we also release open-weight \texttt{CHOICE-0.8B},
 \texttt{CHOICE-4B}, and \texttt{CHOICE-9B} decision models,
 choice-trained on all eight non-validation datasets while holding out
 \texttt{Flights} and \texttt{EV\ adoption} for checkpoint selection
-(Web Appendix E). These \texttt{CHOICE} models provide researchers and
-practitioners with ready-to-use, broadly trained models for exploratory
-pre-testing and post-inference calibration on new studies without the
-need to perform choice training themselves.
+(Web Appendix E). These models let researchers and practitioners skip
+choice training when pre-testing or calibrating new studies.
 
 Several limitations of this study suggest directions for future
 research. First, because decision models produce differentiable
@@ -1452,6 +1454,11 @@ Hullman J, Broska D, Sun H, Shaw A (2026) This human study did not
 involve human subjects: Validating LLM simulations as behavioral
 evidence. \emph{arXiv preprint arXiv:2602.15785}.
 
+\bibitem[\citeproctext]{ref-jin2025effects}
+Jin K, Jiang B, Tian L (2025) Effects of LLM agent capability and
+capability gradients on the bullwhip effect in the supply chain.
+\emph{Available at SSRN 5266281}.
+
 \bibitem[\citeproctext]{ref-kantorowicz2026consumers}
 Kantorowicz-Reznichenko E, Van Heusden A, Kantorowicz J (2026)
 Consumers' rights in the shadow of the brand: A conjoint experiment on
@@ -1515,6 +1522,11 @@ Santurkar S, Durmus E, Ladhak F, Lee C, Liang P, Hashimoto T (2023)
 opinions do language models reflect?} \emph{Proceedings of the 40th
 {International Conference on Machine Learning}}, 29971--30004.
 
+\bibitem[\citeproctext]{ref-soleymanian2019sensor}
+Soleymanian M, Weinberg CB, Zhu T (2019) Sensor data and behavioral
+tracking: Does usage-based auto insurance benefit drivers?
+\emph{Marketing Science} 38(1):21--43.
+
 \bibitem[\citeproctext]{ref-toubia2025database}
 Toubia O, Gui GZ, Peng T, Merlau DJ, Li A, Chen H (2025) Database
 report: {Twin-2K-500}: A data set for building digital twins of over
@@ -1532,10 +1544,18 @@ Wadi D, Ma Y (2026) Whom do AI agents serve? Role-induced sponsorship
 bias in decision models and generative LLMs. \emph{arXiv preprint
 arXiv:2609.17989}.
 
+\bibitem[\citeproctext]{ref-wang2026scalable}
+Wang J, Huang Y (2026) Scalable just-in-time price elasticity
+estimation. \emph{Management Science}.
+
 \bibitem[\citeproctext]{ref-wang2026large}
 Wang M, Zhang DJ, Zhang H (2026) Large language models for market
 research: A data-augmentation approach. \emph{Marketing Science}
 45(4):728--751. \url{https://doi.org/10.1287/mksc.2025.0009}.
+
+\bibitem[\citeproctext]{ref-wang2019mobile}
+Wang Y, Wu C, Zhu T (2019) Mobile hailing technology and taxi driving
+behaviors. \emph{Marketing Science} 38(5):734--755.
 
 \bibitem[\citeproctext]{ref-wu2025partisan}
 Wu VY (2025) Partisan energy preferences in the united states:
