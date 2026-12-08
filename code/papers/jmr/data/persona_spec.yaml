@@ -94,7 +94,7 @@ age:
 region:
   prompt: Region
   levels:
-    # 4 US Census regions (subpop, covid, berke2023, kriner2026, wu2025, magistro2025 US, twin2k)
+    # 4 US Census regions (shed2025, covid, berke2023, kriner2026, wu2025, magistro2025 US, twin2k)
     - Northeast
     - Midwest
     - South

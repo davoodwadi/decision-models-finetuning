@@ -37,6 +37,28 @@ SEGMENT_HISTORY_COLUMNS: tuple[str, ...] = (
 )
 
 
+# Optional multi-question metrics copied from `validator_metrics` into `val_history.csv` when present
+EXTRA_VALIDATOR_METRICS: tuple[str, ...] = (
+    "R2_het_avg",
+    "slope_s_avg",
+    "corr_rho_avg",
+    "disp_ratio_avg",
+    "contrast_r",
+    "contrast_slope",
+    "contrast_mae",
+    "contrast_sign_acc",
+    "prob_diff_l2",
+)
+# Okabe-Ito colorblind-safe palette for multi-question live diagnostic plots
+LIVE_VALIDATOR_COLORS: tuple[str, ...] = (
+    "#0072B2",
+    "#D55E00",
+    "#009E73",
+    "#CC79A7",
+    "#E69F00",
+    "#56B4E9",
+)
+
 # Gaussian kernel bandwidth (in option units) for the answer-distribution KDE, as in the earlier jmr notebook
 KDE_BANDWIDTH = 0.35
 KDE_GRID_POINTS = 400
@@ -243,8 +265,8 @@ def make_val_row(
             dist_kl_values.append(float(validator_metrics["dist_kl"]))
             for metric_name in METRIC_NAMES:
                 row[f"{validator_name}/{metric_name}"] = validator_metrics[metric_name]
-            # Multi-question validators also report per-question contrast metrics (`contrast_r`, `contrast_slope`, ...)
-            for extra_name in ("contrast_r", "contrast_slope", "contrast_mae", "contrast_sign_acc", "prob_diff_l2"):
+            # Multi-question validators also report locked het metrics (`R2_het_avg`, ...) and contrast metrics
+            for extra_name in EXTRA_VALIDATOR_METRICS:
                 if extra_name in validator_metrics:
                     row[f"{validator_name}/{extra_name}"] = float(validator_metrics[extra_name])
         else:
@@ -292,12 +314,16 @@ def _step_label_style(step_labels: pd.Series, styles: pd.Series) -> list[str]:
 
 
 class LiveDisplay:
-    """In-place notebook validation table and a 3x4 figure.
+    """In-place notebook validation table and diagnostic figure.
 
-    Top left, 2x2: KDE of each segment's answer distribution, human (filled) vs the model at the latest validation
-    (dashed) and at step 0 (dotted), for the first one-question validator.
-    Right of it: between-segment contrast, mean answer position per segment, validation KL (mean and per segment),
-    validation CE. Bottom row: train CE (two panels wide), gradient norm, learning rate.
+    For multi-question validators (`self.kde_validator is None`), renders a clean 2x2 diagnostic figure:
+      - Top-left: validation KL(human || model) in bits (lower = better)
+      - Top-right: locked primary heterogeneity R2_het_avg (or contrast_r fallback; higher = better)
+      - Bottom-left: calibration slope_s_avg (or contrast_slope fallback; 1.0 = calibrated)
+      - Bottom-right: rolling training KL in bits (or training CE in nats if train_kl is absent)
+    and a compact table of the key diagnostic metrics (while `val_history.csv` keeps every column).
+
+    For single-question validators (`self.kde_validator is not None`), preserves the 3x4 KDE dashboard.
     """
 
     def __init__(
@@ -323,26 +349,66 @@ class LiveDisplay:
         self.table_handle = display(pd.DataFrame(), display_id=True)
 
         # Create the figure and close pyplot's auto-show handle so updates happen strictly in place
-        self.fig = plt.figure(figsize=(24, 13))
-        grid = self.fig.add_gridspec(3, 4)
-        self.panels = {
-            "kde": self.fig.add_subplot(grid[0:2, 0:2]),
-            "contrast": self.fig.add_subplot(grid[0, 2]),
-            "position": self.fig.add_subplot(grid[0, 3]),
-            "dist_kl": self.fig.add_subplot(grid[1, 2]),
-            "ce": self.fig.add_subplot(grid[1, 3]),
-            "train": self.fig.add_subplot(grid[2, 0:2]),
-            "grad": self.fig.add_subplot(grid[2, 2]),
-            "lr": self.fig.add_subplot(grid[2, 3]),
-        }
+        if self.kde_validator is None:
+            self.fig = plt.figure(figsize=(14, 8.5))
+            grid = self.fig.add_gridspec(2, 2)
+            self.panels = {
+                "dist_kl": self.fig.add_subplot(grid[0, 0]),
+                "het": self.fig.add_subplot(grid[0, 1]),
+                "slope": self.fig.add_subplot(grid[1, 0]),
+                "train": self.fig.add_subplot(grid[1, 1]),
+            }
+        else:
+            self.fig = plt.figure(figsize=(24, 13))
+            grid = self.fig.add_gridspec(3, 4)
+            self.panels = {
+                "kde": self.fig.add_subplot(grid[0:2, 0:2]),
+                "contrast": self.fig.add_subplot(grid[0, 2]),
+                "position": self.fig.add_subplot(grid[0, 3]),
+                "dist_kl": self.fig.add_subplot(grid[1, 2]),
+                "ce": self.fig.add_subplot(grid[1, 3]),
+                "train": self.fig.add_subplot(grid[2, 0:2]),
+                "grad": self.fig.add_subplot(grid[2, 2]),
+                "lr": self.fig.add_subplot(grid[2, 3]),
+            }
         plt.close(self.fig)
         self.plot_handle = display(self.fig, display_id=True)
 
+    def _compact_table_columns(self, all_columns: list[str], best_metric: str) -> list[str]:
+        """Select concise diagnostic columns for the live multi-question table (full columns remain in CSV)."""
+        selected: list[str] = []
+        if "epoch" in all_columns:
+            selected.append("epoch")
+        for validator_name in self.validator_names:
+            if f"{validator_name}/dist_kl" in all_columns:
+                selected.append(f"{validator_name}/dist_kl")
+            if f"{validator_name}/R2_het_avg" in all_columns:
+                for metric in ("R2_het_avg", "slope_s_avg", "disp_ratio_avg"):
+                    col = f"{validator_name}/{metric}"
+                    if col in all_columns:
+                        selected.append(col)
+            else:
+                for metric in ("contrast_r", "contrast_slope"):
+                    col = f"{validator_name}/{metric}"
+                    if col in all_columns:
+                        selected.append(col)
+        if best_metric in all_columns and best_metric not in selected:
+            selected.append(best_metric)
+        if "train_elapsed_sec" in all_columns:
+            selected.append("train_elapsed_sec")
+        return selected
+
     def update_table(self, val_rows: list[dict], best: dict) -> None:
         """Render the validation history table and highlight the current best checkpoint row and cell."""
-        val_df = pd.DataFrame(val_rows).set_index("step").round(5)
+        precision = 4 if self.kde_validator is None else 5
+        val_df = pd.DataFrame(val_rows).set_index("step").round(precision)
         # Per-segment columns are plotted, not tabulated
-        table_columns = [column for column in val_df.columns if "/segment/" not in column]
+        non_segment_columns = [column for column in val_df.columns if "/segment/" not in column]
+        table_columns = (
+            self._compact_table_columns(non_segment_columns, best["metric"])
+            if self.kde_validator is None
+            else non_segment_columns
+        )
         val_df = val_df[table_columns]
         if best["step"] not in val_df.index:
             raise KeyError(f"Best step {best['step']} is not a validation row")
@@ -358,15 +424,159 @@ class LiveDisplay:
         styled_df = (
             val_df.style.apply(_table_styles, styles=cell_styles, axis=None)
             .apply_index(_step_label_style, styles=step_label_styles)
-            .format(precision=5, na_rep="NaN")
+            .format(precision=precision, na_rep="NaN")
         )
         self.table_handle.update(styled_df)
 
     def redraw(self, step_rows: list[dict], val_rows: list[dict], best: dict) -> None:
-        """Redraw every live training panel (KDE, contrast, losses, optimizer)."""
+        """Redraw live training diagnostics (2x2 multi-question view or 3x4 single-question KDE view)."""
         for axis in self.panels.values():
             axis.clear()
         val_df = pd.DataFrame(val_rows)
+        if self.kde_validator is None:
+            self._redraw_multi_question(step_rows, val_df, best)
+        else:
+            self._redraw_single_question(step_rows, val_df, best)
+        self.fig.tight_layout()
+        self.plot_handle.update(self.fig)
+
+    def _redraw_multi_question(self, step_rows: list[dict], val_df: pd.DataFrame, best: dict) -> None:
+        """Draw the compact 2x2 diagnostic view for multi-question validation runs."""
+        kl_axis = self.panels["dist_kl"]
+        het_axis = self.panels["het"]
+        slope_axis = self.panels["slope"]
+        train_axis = self.panels["train"]
+
+        has_het = any(f"{name}/R2_het_avg" in val_df.columns for name in self.validator_names)
+        het_metric = "R2_het_avg" if has_het else "contrast_r"
+        slope_metric = "slope_s_avg" if has_het else "contrast_slope"
+
+        # 1. Validation panels: KL (bits), primary R2_het (or contrast_r), and calibration slope
+        for v_idx, validator_name in enumerate(self.validator_names):
+            color = LIVE_VALIDATOR_COLORS[v_idx % len(LIVE_VALIDATOR_COLORS)]
+
+            kl_pts = val_df[["step", f"{validator_name}/dist_kl"]].dropna()
+            if not kl_pts.empty:
+                latest_kl = float(kl_pts.iloc[-1, 1])
+                kl_axis.plot(
+                    kl_pts["step"],
+                    kl_pts[f"{validator_name}/dist_kl"],
+                    color=color,
+                    marker="o",
+                    markersize=4.5,
+                    linewidth=2.1,
+                    label=f"{validator_name} ({latest_kl:.3f})",
+                )
+
+            het_col = f"{validator_name}/{het_metric}"
+            if het_col in val_df.columns:
+                het_pts = val_df[["step", het_col]].dropna()
+                if not het_pts.empty:
+                    latest_het = float(het_pts.iloc[-1, 1])
+                    het_axis.plot(
+                        het_pts["step"],
+                        het_pts[het_col],
+                        color=color,
+                        marker="o",
+                        markersize=4.5,
+                        linewidth=2.1,
+                        label=f"{validator_name} ({latest_het:+.3f})",
+                    )
+
+            slope_col = f"{validator_name}/{slope_metric}"
+            if slope_col in val_df.columns:
+                slope_pts = val_df[["step", slope_col]].dropna()
+                if not slope_pts.empty:
+                    latest_slope = float(slope_pts.iloc[-1, 1])
+                    slope_axis.plot(
+                        slope_pts["step"],
+                        slope_pts[slope_col],
+                        color=color,
+                        marker="o",
+                        markersize=4.5,
+                        linewidth=2.1,
+                        label=f"{validator_name} ({latest_slope:.3f})",
+                    )
+
+        kl_axis.set_title("Validation KL (lower = better)")
+        kl_axis.set_ylabel("KL (bits)")
+
+        het_axis.axhline(0.0, color="#666666", linestyle="--", linewidth=1.0)
+        het_axis.set_title(
+            r"Validation $R^2_{\mathrm{het}}$ (higher = better, 0 = baseline)"
+            if has_het
+            else "Validation contrast r (higher = better)"
+        )
+        het_axis.set_ylabel(r"$R^2_{\mathrm{het,\ avg}}$" if has_het else "Pearson r")
+
+        slope_axis.axhline(1.0, color="#111111", linestyle="--", linewidth=1.0, label="calibrated (1.0)")
+        slope_axis.axhline(0.0, color="#999999", linestyle=":", linewidth=0.9)
+        slope_axis.margins(y=0.12)
+        slope_axis.set_title(
+            "Heterogeneity slope s (1.0 = calibrated)"
+            if has_het
+            else "Contrast slope (1.0 = calibrated)"
+        )
+        slope_axis.set_ylabel("Slope")
+
+        for axis in (kl_axis, het_axis, slope_axis):
+            axis.axvline(
+                best["step"],
+                color="#009E73",
+                linestyle=":",
+                linewidth=1.3,
+                label=f"best (step {best['step']})",
+            )
+            axis.legend(fontsize=8.5, frameon=True, facecolor="white", framealpha=0.85, edgecolor="none")
+
+        # 2. Training panel: zero-floor rolling train_kl (bits) when available, else rolling ce_loss (nats)
+        if step_rows:
+            step_df = pd.DataFrame(step_rows)
+            use_train_kl = "train_kl" in step_df.columns and bool(step_df["train_kl"].notna().any())
+            loss_col = "train_kl" if use_train_kl else "ce_loss"
+            for ds_idx, (dataset_name, dataset_steps) in enumerate(step_df.groupby("dataset")):
+                color = LIVE_VALIDATOR_COLORS[ds_idx % len(LIVE_VALIDATOR_COLORS)]
+                series = dataset_steps[loss_col]
+                rolling = series.rolling(self.rolling_steps, min_periods=1).mean()
+                latest_val = float(rolling.iloc[-1])
+                train_axis.plot(
+                    dataset_steps["step"],
+                    series,
+                    color=color,
+                    linewidth=0.7,
+                    alpha=0.22,
+                )
+                train_axis.plot(
+                    dataset_steps["step"],
+                    rolling,
+                    color=color,
+                    linewidth=2.2,
+                    label=f"{dataset_name} rolling-{self.rolling_steps} ({latest_val:.3f})",
+                )
+            train_axis.legend(fontsize=8.5, frameon=True, facecolor="white", framealpha=0.85, edgecolor="none")
+            if use_train_kl:
+                train_axis.set_ylim(bottom=0.0)
+                train_axis.set_title("Training KL (lower = better)")
+                train_axis.set_ylabel("KL (bits)")
+            else:
+                train_axis.set_title("Training CE (lower = better)")
+                train_axis.set_ylabel("CE (nats)")
+        else:
+            train_axis.set_title("Training loss (waiting for steps)")
+            train_axis.set_ylabel("Loss")
+
+        # 3. Shared clean styling and epoch markers on all four panels
+        last_step = step_rows[-1]["step"] if step_rows else 0
+        for axis in self.panels.values():
+            axis.set_xlabel("Step")
+            axis.grid(alpha=0.25)
+            axis.spines[["top", "right"]].set_visible(False)
+            if self.steps_per_epoch > 1:
+                for epoch_boundary in range(self.steps_per_epoch, last_step + 1, self.steps_per_epoch):
+                    axis.axvline(epoch_boundary, color="#aaaaaa", linestyle="--", linewidth=0.8)
+
+    def _redraw_single_question(self, step_rows: list[dict], val_df: pd.DataFrame, best: dict) -> None:
+        """Draw the 3x4 KDE + segment dashboard for single-question validators."""
         # One color per (validator, segment), shared by the KL, answer-position and contrast panels
         color_cycle = plt.rcParams["axes.prop_cycle"].by_key()["color"]
         segment_colors = {}
@@ -408,7 +618,7 @@ class LiveDisplay:
         grad_axis.set_title("gradient norm (before clipping)")
         lr_axis.set_title("learning rate")
 
-        # 2. Validation loss panels: KL (+ per-segment KL), CE in bits, chance-normalized CE
+        # 2. Validation loss panels: KL (+ per-segment KL) and CE in bits
         validation_axes = [self.panels[metric_name] for metric_name, _, _ in VALIDATION_PANELS]
         for axis, (metric_name, composite_name, panel_title) in zip(validation_axes, VALIDATION_PANELS, strict=True):
             for validator_name in self.validator_names:
@@ -448,57 +658,42 @@ class LiveDisplay:
                 )
             axis.set_title(panel_title)
 
-        # 3. Contrast & calibration panels: per-question contrast r/slope for multi-question validators,
-        #    or per-segment mean answer position & contrast for single-question validators
+        # 3. Per-segment mean answer position and between-segment contrast
         position_axis = self.panels["position"]
         contrast_axis = self.panels["contrast"]
-        multi_q_validators = [name for name in self.validator_names if f"{name}/contrast_r" in val_df.columns]
-        if multi_q_validators:
-            for v_idx, validator_name in enumerate(multi_q_validators):
-                color = color_cycle[v_idx % len(color_cycle)]
-                r_pts = val_df[["step", f"{validator_name}/contrast_r"]].dropna()
-                s_pts = val_df[["step", f"{validator_name}/contrast_slope"]].dropna()
-                contrast_axis.plot(r_pts["step"], r_pts[f"{validator_name}/contrast_r"], color=color, marker="o", linewidth=2.0, label=f"{validator_name} r")
-                position_axis.plot(s_pts["step"], s_pts[f"{validator_name}/contrast_slope"], color=color, marker="o", linewidth=2.0, label=f"{validator_name} slope")
-            contrast_axis.axhline(0.0, color="gray", linewidth=0.8)
-            position_axis.axhline(1.0, color="black", linestyle="--", linewidth=1.0, label="calibrated (1.0)")
-            contrast_axis.set_title("per-question contrast correlation r (higher = better)")
-            position_axis.set_title("per-question contrast slope (1.0 = calibrated)")
-        else:
-            for validator_name in self.validator_names:
-                for segment in self._segments(val_df, validator_name):
-                    color = segment_colors[(validator_name, segment)]
-                    position_points = val_df[["step", segment_column(validator_name, segment, "model_position")]].dropna()
-                    human_position = float(val_df[segment_column(validator_name, segment, "human_position")].dropna().iloc[0])
-                    position_axis.plot(
-                        position_points["step"],
-                        position_points[segment_column(validator_name, segment, "model_position")],
-                        color=color,
-                        marker="o",
-                        label=f"{segment} model",
-                    )
-                    position_axis.axhline(
-                        human_position, color=color, linestyle="--", linewidth=1.2, label=f"{segment} human ({human_position:.3f})"
-                    )
+        for validator_name in self.validator_names:
+            for segment in self._segments(val_df, validator_name):
+                color = segment_colors[(validator_name, segment)]
+                position_points = val_df[["step", segment_column(validator_name, segment, "model_position")]].dropna()
+                human_position = float(val_df[segment_column(validator_name, segment, "human_position")].dropna().iloc[0])
+                position_axis.plot(
+                    position_points["step"],
+                    position_points[segment_column(validator_name, segment, "model_position")],
+                    color=color,
+                    marker="o",
+                    label=f"{segment} model",
+                )
+                position_axis.axhline(
+                    human_position, color=color, linestyle="--", linewidth=1.2, label=f"{segment} human ({human_position:.3f})"
+                )
 
-                    # The reference level's contrast is 0 by definition, so only the other levels are drawn
-                    human_contrast = float(val_df[segment_column(validator_name, segment, "human_contrast")].dropna().iloc[0])
-                    contrast_points = val_df[["step", segment_column(validator_name, segment, "model_contrast")]].dropna()
-                    if human_contrast == 0.0 and (contrast_points.iloc[:, 1] == 0.0).all():
-                        continue
-                    contrast_axis.plot(
-                        contrast_points["step"],
-                        contrast_points[segment_column(validator_name, segment, "model_contrast")],
-                        color=color,
-                        marker="o",
-                        label=f"{segment} model",
-                    )
-                    contrast_axis.axhline(
-                        human_contrast, color=color, linestyle="--", linewidth=1.2, label=f"{segment} human ({human_contrast:+.3f})"
-                    )
-            contrast_axis.axhline(0.0, color="gray", linewidth=0.8)
-            position_axis.set_title("mean answer position by segment (0 = first option, 1 = last)")
-            contrast_axis.set_title("between-segment contrast vs reference level (position difference)")
+                human_contrast = float(val_df[segment_column(validator_name, segment, "human_contrast")].dropna().iloc[0])
+                contrast_points = val_df[["step", segment_column(validator_name, segment, "model_contrast")]].dropna()
+                if human_contrast == 0.0 and (contrast_points.iloc[:, 1] == 0.0).all():
+                    continue
+                contrast_axis.plot(
+                    contrast_points["step"],
+                    contrast_points[segment_column(validator_name, segment, "model_contrast")],
+                    color=color,
+                    marker="o",
+                    label=f"{segment} model",
+                )
+                contrast_axis.axhline(
+                    human_contrast, color=color, linestyle="--", linewidth=1.2, label=f"{segment} human ({human_contrast:+.3f})"
+                )
+        contrast_axis.axhline(0.0, color="gray", linewidth=0.8)
+        position_axis.set_title("mean answer position by segment (0 = first option, 1 = last)")
+        contrast_axis.set_title("between-segment contrast vs reference level (position difference)")
 
         # 4. Best-checkpoint marker on every validation panel, epoch boundaries and labels on all panels
         for axis in (*validation_axes, position_axis, contrast_axis):
@@ -512,29 +707,15 @@ class LiveDisplay:
             axis.legend(fontsize=7)
         last_step = step_rows[-1]["step"] if step_rows else 0
         for panel_name, axis in self.panels.items():
-            if panel_name == "kde" and self.kde_validator is not None:
+            if panel_name == "kde":
                 continue
             axis.set_xlabel("step")
             if self.steps_per_epoch > 1:
                 for epoch_boundary in range(self.steps_per_epoch, last_step + 1, self.steps_per_epoch):
                     axis.axvline(epoch_boundary, color="gray", linestyle="--", linewidth=0.8)
-        # 5. KDE of human vs model answer distributions (1-question validator) OR contrast MAE & sign acc (multi-question)
-        if self.kde_validator is not None:
-            self._draw_kde(val_df, segment_colors)
-        elif multi_q_validators:
-            kde_axis = self.panels["kde"]
-            for v_idx, validator_name in enumerate(multi_q_validators):
-                color = color_cycle[v_idx % len(color_cycle)]
-                mae_pts = val_df[["step", f"{validator_name}/contrast_mae"]].dropna()
-                l2_pts = val_df[["step", f"{validator_name}/prob_diff_l2"]].dropna()
-                kde_axis.plot(mae_pts["step"], mae_pts[f"{validator_name}/contrast_mae"], color=color, marker="o", linewidth=2.0, label=f"{validator_name} contrast_mae")
-                kde_axis.plot(l2_pts["step"], l2_pts[f"{validator_name}/prob_diff_l2"], color=color, marker="s", linestyle="--", linewidth=1.6, label=f"{validator_name} prob_diff_l2")
-            kde_axis.axvline(best["step"], color="green", linestyle=":", linewidth=1.2, label=f"best {best['metric']} (step {best['step']})")
-            kde_axis.set_title("per-question contrast error (MAE & prob_diff_l2, lower = better)")
-            kde_axis.legend(fontsize=8)
 
-        self.fig.tight_layout()
-        self.plot_handle.update(self.fig)
+        # 5. KDE of human vs model answer distributions
+        self._draw_kde(val_df, segment_colors)
 
     def _draw_kde(self, val_df: pd.DataFrame, segment_colors: Mapping[tuple[str, str], str]) -> None:
         """Human (filled), latest-validation model (dashed) and step-0 model (dotted) answer KDE for every segment."""

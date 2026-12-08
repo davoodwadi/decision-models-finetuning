@@ -87,19 +87,15 @@ class MarginalConfig:
     """Validated marginal augmentation settings recorded into `run.json` identity."""
 
     k_schedule: tuple[int | str, ...] = DEFAULT_K_SCHEDULE
-    exact_full_target: bool = False
 
     def __post_init__(self) -> None:
         normalized = validate_k_schedule(self.k_schedule)
         object.__setattr__(self, "k_schedule", normalized)
-        if not isinstance(self.exact_full_target, bool):
-            raise TypeError(f"exact_full_target must be bool, got {self.exact_full_target!r}")
 
     def as_dict(self) -> dict[str, object]:
         """Return a JSON-serializable dict for `run.json` identity tracking."""
         return {
             "k_schedule": list(self.k_schedule),
-            "exact_full_target": self.exact_full_target,
         }
 
 
@@ -554,7 +550,6 @@ def run_marginal_training(
                     lookups_by_dataset[dataset_name],
                     marginal_config.k_schedule,
                     rng,
-                    exact_full_target=marginal_config.exact_full_target,
                 )
                 marginal_stats = _marginal_step_stats(augmented_items)
 

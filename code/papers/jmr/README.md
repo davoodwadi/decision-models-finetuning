@@ -10,7 +10,7 @@ Only `kev/` (the Kev model library) and `models/` (`KevPointerModel`) are shared
 
 | Folder | Contents |
 |---|---|
-| `data/` | `base.py` (records, Kev views, fused evaluation; copied from `exp1/data/base.py`), `issp.py`, `wvs.py`, and `benchmarks.py` (survey and consumer benchmark loaders), `persona_spec.py` and `persona_spec.yaml`, and the dataset folders `issp2015/` to `issp2024/` and `WVS-Wave7/` |
+| `data/` | `base.py` (records, Kev views, fused evaluation; copied from `exp1/data/base.py`), `issp.py`, `wvs.py`, and `benchmarks.py` (survey and consumer benchmark loaders), `persona_spec.py` and `persona_spec.yaml`, and the dataset folders `issp2015/` to `issp2024/`, `WVS-Wave7/`, `SHED/`, `HINTS/`, `Twin-2K-500/`, and `Twin-2K-500-Mega-Study/` |
 | `src/` | Training and evaluation modules (table below) |
 | `train/` | Training notebooks, each with a `.md` file of the same name holding its prose |
 | `analysis/` | Evaluation and analysis notebooks |

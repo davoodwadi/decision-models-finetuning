@@ -288,15 +288,12 @@ def augment_item_with_marginal(
     lookup: MarginalLookup,
     k_schedule: Sequence[int | str],
     rng: random.Random,
-    *,
-    exact_full_target: bool = False,
 ) -> dict:
     """Augment one IID `(respondent, question)` item with a sampled `k`-trait empirical marginal.
 
-    By default (`exact_full_target=False`), always pools over all respondents matching the shown traits —
-    including `sampled_k == "full"` when multiple respondents share or cover that full persona — and reduces
-    naturally to one-hot with `marginal_n == 1` whenever the persona is unique. Set `exact_full_target=True`
-    only to force `k == "full"` items to keep the single respondent's one-hot target with `marginal_n == 1`.
+    Always pools over all respondents matching the shown traits — including `sampled_k == "full"`
+    when multiple respondents share or cover that full persona — and reduces naturally to one-hot
+    with `marginal_n == 1` whenever the persona is unique.
     """
     if item["dataset"] != lookup.dataset_name:
         raise ValueError(f"Item dataset {item['dataset']!r} != lookup dataset {lookup.dataset_name!r}")
@@ -305,15 +302,7 @@ def augment_item_with_marginal(
 
     full_persona = item["record"]["personas"]
     subpersona, sampled_k, is_full = sample_subpersona(full_persona, k_schedule, rng)
-
-    if sampled_k == "full" and exact_full_target:
-        prob_dist = validate_probability_distribution(
-            item["record"]["human_dist"],
-            context=f"{item['dataset']}/{item['caseid']}/{item['qids'][0]}",
-        )
-        matching_n = 1
-    else:
-        prob_dist, matching_n = lookup_marginal_dist(lookup, item["qids"][0], subpersona)
+    prob_dist, matching_n = lookup_marginal_dist(lookup, item["qids"][0], subpersona)
 
     return _build_augmented_item(
         item,
@@ -330,16 +319,11 @@ def augment_batch_with_marginals(
     lookup: MarginalLookup,
     k_schedule: Sequence[int | str],
     rng: random.Random,
-    *,
-    exact_full_target: bool = False,
 ) -> list[dict]:
     """Independently augment every item in an IID mini-batch with its own sampled sub-persona marginal."""
     if not sample_items:
         raise ValueError("sample_items must not be empty")
-    return [
-        augment_item_with_marginal(item, lookup, k_schedule, rng, exact_full_target=exact_full_target)
-        for item in sample_items
-    ]
+    return [augment_item_with_marginal(item, lookup, k_schedule, rng) for item in sample_items]
 
 
 def augment_group_with_marginal(
@@ -347,8 +331,6 @@ def augment_group_with_marginal(
     lookup: MarginalLookup,
     k_schedule: Sequence[int | str],
     rng: random.Random,
-    *,
-    exact_full_target: bool = False,
 ) -> list[dict]:
     """Augment all questions of one respondent group with a single shared sampled sub-persona.
 
@@ -370,21 +352,13 @@ def augment_group_with_marginal(
             )
 
     subpersona, sampled_k, is_full = sample_subpersona(first_persona, k_schedule, rng)
-    use_exact_full = sampled_k == "full" and exact_full_target
-    shared_mask = None if use_exact_full else matching_persona_mask(lookup, subpersona)
+    shared_mask = matching_persona_mask(lookup, subpersona)
 
     augmented_group: list[dict] = []
     for item in group_items:
-        if use_exact_full:
-            prob_dist = validate_probability_distribution(
-                item["record"]["human_dist"],
-                context=f"{item['dataset']}/{item['caseid']}/{item['qids'][0]}",
-            )
-            matching_n = 1
-        else:
-            prob_dist, matching_n = lookup_marginal_dist(
-                lookup, item["qids"][0], subpersona, matching_mask=shared_mask
-            )
+        prob_dist, matching_n = lookup_marginal_dist(
+            lookup, item["qids"][0], subpersona, matching_mask=shared_mask
+        )
         augmented_group.append(
             _build_augmented_item(
                 item,
@@ -409,7 +383,6 @@ def summarize_marginal_lookup(
     lookup: MarginalLookup,
     k_schedule: Sequence[int | str],
     *,
-    exact_full_target: bool = False,
     seed: int = 0,
     max_items: int = 2000,
 ) -> pd.DataFrame:
@@ -436,9 +409,7 @@ def summarize_marginal_lookup(
         entropies: list[float] = []
         eff_ks: list[int] = []
         for item in probe_items:
-            aug = augment_item_with_marginal(
-                item, lookup, (k_entry,), rng, exact_full_target=exact_full_target
-            )
+            aug = augment_item_with_marginal(item, lookup, (k_entry,), rng)
             ns.append(aug["marginal_n"])
             eff_ks.append(aug["marginal_effective_k"])
             entropies.append(_entropy_bits(aug["record"]["human_dist"]))

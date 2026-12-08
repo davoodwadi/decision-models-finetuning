@@ -39,10 +39,12 @@ from data.base import (
 )
 from data.persona_spec import DEFAULT_SPEC_PATH, load_persona_spec
 
+import src.het_metrics
 import src.studies
 from src.cache import dataframe_fingerprint, file_sha256, load_or_compute, source_fingerprint
 from src.config import METRIC_NAMES
 from src.display import HtmlProgress, NullProgress, PROGRESS_INTERVAL_SEC
+from src.het_metrics import compute_het_metrics
 from src.model_state import free_gpu, reset_trainable
 from src.studies import Study
 
@@ -109,6 +111,50 @@ MULTI_QUESTION_CONTRAST_METRICS: tuple[str, ...] = (
     "contrast_sign_acc",
     "prob_diff_l2",
 )
+HET_META_COLS: tuple[str, ...] = ("qid", "attribute", "level", "n_respondents", "sigma_q")
+HET_VALIDATION_METRICS: tuple[str, ...] = (
+    "R2_het_avg",
+    "slope_s_avg",
+    "corr_rho_avg",
+    "disp_ratio_avg",
+)
+
+
+def compute_validator_het_metrics(
+    records: Sequence[dict],
+    predictions: Sequence[np.ndarray],
+    het_meta: pd.DataFrame,
+    *,
+    attributes: Sequence[str],
+) -> dict[str, float]:
+    """Compute locked JMR population-weighted heterogeneity metrics directly on validator predictions."""
+    rows: list[dict[str, object]] = []
+    for record, pred in zip(records, predictions, strict=True):
+        row_idx = int(record["row_idx"])
+        meta_row = het_meta.iloc[row_idx]
+        if str(record["qid"]) != str(meta_row["qid"]):
+            raise AssertionError(f"Validator het row {row_idx}: qid mismatch {record['qid']!r} != {meta_row['qid']!r}")
+        if len(record["personas"]) != 1:
+            raise ValueError(f"Expected 1-attribute marginal record, got {record['personas']} for {record['qid']}")
+        attr, level = next(iter(record["personas"].items()))
+        if attr != str(meta_row["attribute"]) or level != str(meta_row["level"]):
+            raise AssertionError(
+                f"Validator het row {row_idx}: persona mismatch ({attr}={level}) vs "
+                f"({meta_row['attribute']}={meta_row['level']})"
+            )
+        rows.append(
+            {
+                "qid": str(meta_row["qid"]),
+                "attribute": attr,
+                "level": level,
+                "n_respondents": int(meta_row["n_respondents"]),
+                "sigma_q": float(meta_row["sigma_q"]),
+                "human_probs": np.asarray(record["human_dist"], dtype=np.float64),
+                "model_probs": np.asarray(pred, dtype=np.float64),
+            }
+        )
+    summary, _ = compute_het_metrics(pd.DataFrame(rows), attributes=attributes)
+    return {metric_name: float(summary[metric_name]) for metric_name in HET_VALIDATION_METRICS}
 
 
 def per_question_contrast_metrics(
@@ -301,6 +347,23 @@ class PopulationValidator:
         question_ids = {record["qid"] for record in records}
         self.single_question_option_texts = tuple(records[0]["option_texts"]) if len(question_ids) == 1 else None
         self.single_question_text = records[0]["question"] if len(question_ids) == 1 else None
+
+        # 4. Multi-question 1-trait marginal validators with (n_respondents, sigma_q) compute locked R2_het live
+        if self.single_question_option_texts is None and all(col in df.columns for col in HET_META_COLS):
+            het_meta = df.loc[:, list(HET_META_COLS)].reset_index(drop=True)
+            for record in self.bundle["records"]:
+                row_idx = int(record["row_idx"])
+                meta_row = het_meta.iloc[row_idx]
+                if len(record["personas"]) != 1:
+                    raise ValueError(f"{self.name}: het_metrics requires 1-trait records, got {record['personas']}")
+                attr, level = next(iter(record["personas"].items()))
+                if str(record["qid"]) != str(meta_row["qid"]) or attr != str(meta_row["attribute"]) or level != str(meta_row["level"]):
+                    raise AssertionError(
+                        f"{self.name}: row {row_idx} alignment mismatch between records and marginal metadata"
+                    )
+            self._het_meta: pd.DataFrame | None = het_meta
+        else:
+            self._het_meta = None
         self.prep_sec = time.perf_counter() - prep_start_time
 
     def describe(self) -> dict:
@@ -374,9 +437,20 @@ class PopulationValidator:
             if self.single_question_option_texts is None
             else {}
         )
+        het_metrics = (
+            compute_validator_het_metrics(
+                self.bundle["records"],
+                predictions,
+                self._het_meta,
+                attributes=self.persona_cols,
+            )
+            if self._het_meta is not None
+            else {}
+        )
         metrics = {
             **{metric_name: float(record_df[metric_name].mean()) for metric_name in METRIC_NAMES},
             **extra_metrics,
+            **het_metrics,
             "eval_prep_sec": float(inference_stats["prep_sec"]),
             "eval_gpu_sec": float(inference_stats["gpu_sec"]),
             "eval_wall_sec": eval_wall_sec,
@@ -422,7 +496,7 @@ def validate_all_cached(
     )
 
     for validator_name, validator in validators.items():
-        code_modules = [src.studies, THIS_MODULE, *ENCODING_MODULES, *FORWARD_MODULES]
+        code_modules = [src.studies, src.het_metrics, THIS_MODULE, *ENCODING_MODULES, *FORWARD_MODULES]
         cache_key = {
             "kind": "jmr_step0_validation",
             "validator": validator_name,

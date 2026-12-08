@@ -23,9 +23,7 @@ import pandas as pd
 from data.persona_spec import DEFAULT_SPEC_PATH, load_persona_spec
 from src.het_metrics import PROB_SUM_TOLERANCE, option_score_vector
 
-PAPER_DIR = Path(__file__).resolve().parents[1]
-REPO_ROOT = PAPER_DIR.parents[2]
-SHARED_DATA_DIR = REPO_ROOT / "code" / "data"
+DATA_DIR = Path(__file__).resolve().parent
 
 REQUIRED_RAW_COLS = (
     "CASEID",
@@ -73,21 +71,21 @@ BENCHMARK_SPECS: dict[str, BenchmarkSpec] = {
     "shed2025": BenchmarkSpec(
         name="shed2025",
         display_name="SHED 2025",
-        parquet_path=SHARED_DATA_DIR / "SHED" / "shed2025_long.parquet",
+        parquet_path=DATA_DIR / "SHED" / "shed2025_long.parquet",
         attributes=("gender", "age", "education", "family_income", "race", "region"),
         core_attributes=("gender", "age", "education", "family_income"),
     ),
     "hints7": BenchmarkSpec(
         name="hints7",
         display_name="HINTS 7",
-        parquet_path=SHARED_DATA_DIR / "HINTS" / "hints7_long.parquet",
+        parquet_path=DATA_DIR / "HINTS" / "hints7_long.parquet",
         attributes=("gender", "age", "education", "family_income", "political_ideology"),
         core_attributes=("gender", "age", "education", "family_income"),
     ),
     "twin2k_pricing": BenchmarkSpec(
         name="twin2k_pricing",
         display_name="Twin-2K-500 Pricing",
-        parquet_path=SHARED_DATA_DIR / "Twin-2K-500" / "twin2k_US_long.parquet",
+        parquet_path=DATA_DIR / "Twin-2K-500" / "twin2k_US_long.parquet",
         attributes=("gender", "age", "education", "family_income", "political_party", "religion", "race"),
         core_attributes=("gender", "age", "education", "family_income"),
         question_filter=_twin2k_pricing_filter,
@@ -95,7 +93,7 @@ BENCHMARK_SPECS: dict[str, BenchmarkSpec] = {
     "twin2k_survey": BenchmarkSpec(
         name="twin2k_survey",
         display_name="Twin-2K-500 Survey",
-        parquet_path=SHARED_DATA_DIR / "Twin-2K-500" / "twin2k_US_long.parquet",
+        parquet_path=DATA_DIR / "Twin-2K-500" / "twin2k_US_long.parquet",
         attributes=("gender", "age", "education", "family_income", "political_party", "religion", "race"),
         core_attributes=("gender", "age", "education", "family_income"),
         question_filter=_twin2k_survey_filter,
@@ -103,7 +101,7 @@ BENCHMARK_SPECS: dict[str, BenchmarkSpec] = {
     "wvs7_val50": BenchmarkSpec(
         name="wvs7_val50",
         display_name="WVS7 val50",
-        parquet_path=PAPER_DIR / "data" / "WVS-Wave7" / "wvs7_US_long.parquet",
+        parquet_path=DATA_DIR / "WVS-Wave7" / "wvs7_US_long.parquet",
         attributes=("gender", "age", "education", "race", "political_party", "religion"),
         core_attributes=("gender", "age", "education"),
         question_filter=_wvs7_val50_filter,

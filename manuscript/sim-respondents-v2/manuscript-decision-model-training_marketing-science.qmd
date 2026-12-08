@@ -111,7 +111,7 @@ Across three model scales (KEV-0.8B, 4B, and 9B), choice training on only two bi
 Even the smallest choice-trained model (0.8B) achieves nearly sevenfold lower average error than the largest off-the-shelf model (9B).
 For researchers, combining a small human pilot (36 or 50 respondents) with a choice-trained model via empirical Bayes matches the performance of 66 to 601 human respondents (vs. 41 to 264 respondents when using an off-the-shelf model).
 Choice training on archival studies thus complements post-inference calibration to reduce recruitment costs and accelerate behavioral research.
-To support adoption, we also release our choice-data standardization pipeline and open-weight `CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B` decision models.
+To support adoption, we also release our choice-data standardization pipeline and open-weight CHOICE-0.8B, CHOICE-4B, and CHOICE-9B decision models.
 
 **Keywords.** decision models, large language models, synthetic respondents, econometric inference, marketing research
 
