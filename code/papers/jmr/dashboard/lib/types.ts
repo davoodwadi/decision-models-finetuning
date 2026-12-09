@@ -171,3 +171,76 @@ export interface RunsSeriesResponse {
   smoothWindow: number;
   series: Record<string, RunSeriesPayload>;
 }
+
+// ---------------------------------------------------------------------------
+// Per-persona (per-attribute) evaluation payloads
+// ---------------------------------------------------------------------------
+
+/** Per-attribute metrics written by `het_eval` (diag_summary.json `by_attr`). */
+export type PersonaMetricKey = "R2_het" | "slope_s" | "corr_rho" | "disp_ratio";
+
+export interface PersonaAttrMetrics {
+  R2_het: number | null;
+  slope_s: number | null;
+  corr_rho: number | null;
+  disp_ratio: number | null;
+  nQuestions: number | null;
+}
+
+/** One evaluated checkpoint (best / last / step-0 reference): benchmark -> attribute -> metrics. */
+export interface HetEvalAttrCheckpoint {
+  modelKey: string;
+  label: string;
+  step: number | null;
+  benchmarks: Record<string, Record<string, PersonaAttrMetrics>>;
+}
+
+/** Live per-attribute aggregate of the `/segment/<attr>=<level>/...` validation columns. */
+export interface LivePersonaAttr {
+  nLevels: number;
+  /** Unweighted mean of per-level dist_kl (nats). */
+  distKl: number | null;
+  /** Pearson r between human and model level contrasts (null when fewer than 3 levels). */
+  contrastR: number | null;
+  /** Reference-invariant segment-mean R² proxy: 1 - Σ(Δm-Δh)² / ΣΔh² on level-centered positions. */
+  contrastR2: number | null;
+}
+
+export interface LivePersonaStep {
+  step: number;
+  validators: Record<string, Record<string, LivePersonaAttr>>;
+}
+
+/** Human split-half value of each live metric that has one (dist_kl has none). */
+export interface HumanLiveSplitHalf {
+  contrastR2: number;
+  contrastR: number | null;
+}
+
+export interface RunPersonaPayload {
+  id: string;
+  status: RunStatus;
+  regime: string;
+  hetEval: {
+    best: HetEvalAttrCheckpoint | null;
+    last: HetEvalAttrCheckpoint | null;
+    step0: HetEvalAttrCheckpoint | null;
+  } | null;
+  /** benchmark -> attribute -> human split-half R2_het ceiling. */
+  humanSplitHalf: Record<string, Record<string, number>>;
+  /**
+   * validator -> attribute -> human split-half ceiling of the live segment metrics, from
+   * `het_eval/human_segment_split_half.json` (empty when that file has not been computed).
+   */
+  humanLiveSplitHalf: Record<string, Record<string, HumanLiveSplitHalf>>;
+  live: {
+    source: "val_history" | "segments" | "none";
+    steps: LivePersonaStep[];
+  };
+  error: string | null;
+}
+
+export interface RunsPersonaResponse {
+  generatedAt: string;
+  series: Record<string, RunPersonaPayload>;
+}

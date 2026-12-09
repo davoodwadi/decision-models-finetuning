@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Check, Search, Sparkles, X } from "lucide-react";
 
 import { fmtLossPill, fmtNum, fmtSigned, fmtStep } from "@/lib/format";
+import { groupRunsByNewest } from "@/lib/grouping";
 import { analyzeGroupHyperparams, fullHyperparamText, HYPERPARAM_FIELDS } from "@/lib/hyperparams";
 import { colorForSlot, MAX_COMPARE_RUNS } from "@/lib/palette";
 import type { LossKind, RunCatalogEntry } from "@/lib/types";
@@ -18,17 +19,10 @@ interface RunSidebarProps {
   onApplyPreset: (preset: "active_ablation" | "k_ablation_r2" | "k1234_ce_r2" | "clear") => void;
 }
 
-const GROUP_ORDER = [
-  "het-r2-ablation",
-  "k-ablation",
-  "05-diag-hints7-to-shed2025",
-  "04-explore-contrast-weight-wvs7-issp2022",
-  "03-explore-marginal-contrast-loss-issp2022",
-  "train-issp",
-];
-
+// Folders are listed newest-first by their most recently updated run (see groupRunsByNewest)
 const GROUP_LABELS: Record<string, string> = {
-  "het-r2-ablation": "het_r2 Loss Ablation (Active)",
+  "data-scaling": "Data Scaling (HINTS 7 + ISSP)",
+  "het-r2-ablation": "het_r2 Loss Ablation",
   "k-ablation": "k-Schedule Ablation (HINTS 7)",
   "05-diag-hints7-to-shed2025": "05 Diag HINTS 7 → SHED 2025",
   "04-explore-contrast-weight-wvs7-issp2022": "04 Contrast Weight (ISSP → WVS7)",
@@ -60,23 +54,8 @@ export function RunSidebar({
       return hay.includes(q);
     });
 
-    const map = new Map<string, RunCatalogEntry[]>();
-    for (const r of filtered) {
-      const arr = map.get(r.group) ?? [];
-      arr.push(r);
-      map.set(r.group, arr);
-    }
-
-    const entries = Array.from(map.entries());
-    entries.sort((a, b) => {
-      const ia = GROUP_ORDER.indexOf(a[0]);
-      const ib = GROUP_ORDER.indexOf(b[0]);
-      if (ia !== -1 && ib !== -1) return ia - ib;
-      if (ia !== -1) return -1;
-      if (ib !== -1) return 1;
-      return a[0].localeCompare(b[0]);
-    });
-    return entries;
+    // Group recency comes from every run, so folder order does not jump around while filtering
+    return groupRunsByNewest(filtered, runs);
   }, [runs, query, lossFilter]);
 
   // Which hyperparameters tell a group's runs apart, from every run of the group (not only the filtered ones),

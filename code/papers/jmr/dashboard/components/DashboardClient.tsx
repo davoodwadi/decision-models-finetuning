@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import { ComparisonTables } from "@/components/ComparisonTables";
+import { PerPersonaCharts } from "@/components/PerPersonaCharts";
 import { RunSidebar } from "@/components/RunSidebar";
 import { TrainingCharts } from "@/components/TrainingCharts";
 import { ValidationCharts } from "@/components/ValidationCharts";
@@ -30,184 +31,104 @@ import {
   pickPointForMode,
 } from "@/lib/format";
 import { MAX_COMPARE_RUNS } from "@/lib/palette";
+import {
+  decodeLegacyPrefs,
+  defaultSelection,
+  encodePrefsCookie,
+  LEGACY_PREFS_STORAGE_KEY,
+  PREFS_COOKIE,
+  PREFS_COOKIE_MAX_AGE_SEC,
+  type DashboardPrefs,
+} from "@/lib/prefs";
 import type {
   ComparisonMode,
   RunCatalogEntry,
   RunsCatalogResponse,
+  RunPersonaPayload,
   RunSeriesPayload,
+  RunsPersonaResponse,
   RunsSeriesResponse,
 } from "@/lib/types";
 
+/** In-page jump targets for the sticky section bar (ids are set by each section component). */
+const SECTION_LINKS = [
+  { id: "section-comparison", label: "Comparison" },
+  { id: "section-validation", label: "Validation" },
+  { id: "section-training", label: "Training" },
+  { id: "section-personas", label: "Per-persona" },
+] as const;
+
+function personasUrl(ids: string[]): string {
+  return `/api/runs/personas?ids=${encodeURIComponent(ids.join(","))}`;
+}
+
 interface DashboardClientProps {
   initialCatalog: RunsCatalogResponse;
+  /** Saved (cookie) or default preferences, resolved on the server so the first render already uses them. */
+  initialPrefs: DashboardPrefs;
+  hasSavedPrefs: boolean;
 }
 
-function defaultSelection(runs: RunCatalogEntry[]): {
-  ids: string[];
-  baselineId: string | null;
-} {
-  const ids: string[] = [];
-  const add = (r: RunCatalogEntry | undefined) => {
-    if (r && !ids.includes(r.id) && ids.length < MAX_COMPARE_RUNS) {
-      ids.push(r.id);
-    }
-  };
-
-  // Prioritize all runs in het-r2-ablation (live first), then 04-k1234 r2 and ce anchors
-  for (const r of runs.filter((x) => x.group === "het-r2-ablation")) {
-    add(r);
-  }
-  const histR2 = runs.find(
-    (x) => x.notebook === "04-k1234-ce-vs-r2" && x.regime === "r2",
-  );
-  const histCe = runs.find(
-    (x) => x.notebook === "04-k1234-ce-vs-r2" && x.regime === "ce",
-  );
-  add(histR2);
-  add(histCe);
-
-  if (ids.length === 0) {
-    for (const r of runs.slice(0, 4)) add(r);
-  }
-
-  return {
-    ids,
-    baselineId: histR2?.id ?? ids[0] ?? null,
-  };
-}
-
-const STORAGE_KEY = "jmr-dashboard:prefs:v1";
-
-interface SavedPrefs {
-  selectedIds: string[];
-  colorSlots: Record<string, number>;
-  baselineId: string | null;
-  mode: ComparisonMode;
-  smoothWindow: number;
-  includeStep0: boolean;
-  showCeiling: boolean;
-  dark: boolean;
-}
-
-export function DashboardClient({ initialCatalog }: DashboardClientProps) {
-  const initSel = useMemo(() => defaultSelection(initialCatalog.runs), [initialCatalog.runs]);
-
+export function DashboardClient({ initialCatalog, initialPrefs, hasSavedPrefs }: DashboardClientProps) {
   const [catalog, setCatalog] = useState<RunsCatalogResponse>(initialCatalog);
-  const [selectedIds, setSelectedIds] = useState<string[]>(initSel.ids);
-  const [colorSlots, setColorSlots] = useState<Record<string, number>>(() => {
-    const map: Record<string, number> = {};
-    initSel.ids.forEach((id, idx) => {
-      map[id] = idx;
-    });
-    return map;
-  });
-  const nextSlotRef = useRef(initSel.ids.length);
-
-  const [baselineId, setBaselineId] = useState<string | null>(initSel.baselineId);
-  const hasInitialLive = initialCatalog.runs.some(
-    (r) => r.status === "running" && initSel.ids.includes(r.id),
-  );
-  const [mode, setMode] = useState<ComparisonMode>(hasInitialLive ? "matched" : "best_r2");
+  const [selectedIds, setSelectedIds] = useState<string[]>(initialPrefs.selectedIds);
+  const [colorSlots, setColorSlots] = useState<Record<string, number>>(initialPrefs.colorSlots);
+  const nextSlotRef = useRef(initialPrefs.selectedIds.length);
+  const [baselineId, setBaselineId] = useState<string | null>(initialPrefs.baselineId);
+  const [mode, setMode] = useState<ComparisonMode>(initialPrefs.mode);
   const [manualMatchedStep, setManualMatchedStep] = useState<number | null>(null);
-  const [smoothWindow, setSmoothWindow] = useState<number>(100);
-  const [includeStep0, setIncludeStep0] = useState<boolean>(false);
-  const [showCeiling, setShowCeiling] = useState<boolean>(false);
+  const [smoothWindow, setSmoothWindow] = useState<number>(initialPrefs.smoothWindow);
+  const [includeStep0, setIncludeStep0] = useState<boolean>(initialPrefs.includeStep0);
+  const [showCeiling, setShowCeiling] = useState<boolean>(initialPrefs.showCeiling);
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
   const [autoPoll, setAutoPoll] = useState<boolean>(true);
-  const [dark, setDark] = useState<boolean>(false);
-  const [prefsLoaded, setPrefsLoaded] = useState<boolean>(false);
+  const [dark, setDark] = useState<boolean>(initialPrefs.dark);
   const [seriesMap, setSeriesMap] = useState<Record<string, RunSeriesPayload>>({});
+  const [personaMap, setPersonaMap] = useState<Record<string, RunPersonaPayload>>({});
   const [loadingSeries, setLoadingSeries] = useState<boolean>(false);
   const [pulling, setPulling] = useState<boolean>(false);
   const [pullNotice, setPullNotice] = useState<{ ok: boolean; message: string } | null>(null);
   const pullTimerRef = useRef<number | null>(null);
 
-  // Restore saved run selection & view settings on client mount (keeps SSR hydration clean)
+  // One-time migration: a selection saved by the old localStorage-based version is moved into the prefs cookie
   useEffect(() => {
+    if (hasSavedPrefs) return;
+    let legacyRaw: string | null = null;
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const saved = JSON.parse(raw) as Partial<SavedPrefs>;
-        const knownIds = new Set(initialCatalog.runs.map((r) => r.id));
-
-        if (Array.isArray(saved.selectedIds)) {
-          const validIds = saved.selectedIds
-            .filter((id): id is string => typeof id === "string" && knownIds.has(id))
-            .slice(0, MAX_COMPARE_RUNS);
-          setSelectedIds(validIds);
-
-          const restoredSlots: Record<string, number> = {};
-          const savedSlots =
-            saved.colorSlots && typeof saved.colorSlots === "object" ? saved.colorSlots : {};
-          const used = new Set<number>();
-          for (const id of validIds) {
-            const s = savedSlots[id];
-            if (typeof s === "number" && Number.isInteger(s) && s >= 0 && !used.has(s)) {
-              restoredSlots[id] = s;
-              used.add(s);
-            }
-          }
-          let nextFree = 0;
-          for (const id of validIds) {
-            if (restoredSlots[id] === undefined) {
-              while (used.has(nextFree)) nextFree += 1;
-              restoredSlots[id] = nextFree;
-              used.add(nextFree);
-            }
-          }
-          setColorSlots(restoredSlots);
-          nextSlotRef.current = validIds.length;
-        }
-
-        if (saved.baselineId === null) {
-          setBaselineId(null);
-        } else if (typeof saved.baselineId === "string" && knownIds.has(saved.baselineId)) {
-          setBaselineId(saved.baselineId);
-        }
-
-        if (
-          saved.mode === "matched" ||
-          saved.mode === "best_r2" ||
-          saved.mode === "best_kl" ||
-          saved.mode === "latest"
-        ) {
-          setMode(saved.mode);
-        }
-        if (typeof saved.smoothWindow === "number" && [1, 50, 100, 200].includes(saved.smoothWindow)) {
-          setSmoothWindow(saved.smoothWindow);
-        }
-        if (typeof saved.includeStep0 === "boolean") setIncludeStep0(saved.includeStep0);
-        if (typeof saved.showCeiling === "boolean") setShowCeiling(saved.showCeiling);
-        if (typeof saved.dark === "boolean") setDark(saved.dark);
-      }
+      legacyRaw = window.localStorage.getItem(LEGACY_PREFS_STORAGE_KEY);
+      window.localStorage.removeItem(LEGACY_PREFS_STORAGE_KEY);
     } catch {
-      // Ignore malformed storage entry and keep defaults
-    } finally {
-      setPrefsLoaded(true);
+      // localStorage unavailable (privacy mode): nothing to migrate
     }
-    // Run once on mount against server-supplied initialCatalog
+    const legacy = decodeLegacyPrefs(legacyRaw, initialCatalog.runs);
+    if (legacy === null) return;
+    setSelectedIds(legacy.selectedIds);
+    setColorSlots(legacy.colorSlots);
+    nextSlotRef.current = legacy.selectedIds.length;
+    setBaselineId(legacy.baselineId);
+    setMode(legacy.mode);
+    setSmoothWindow(legacy.smoothWindow);
+    setIncludeStep0(legacy.includeStep0);
+    setShowCeiling(legacy.showCeiling);
+    setDark(legacy.dark);
+    // Runs once on mount against the server-supplied catalog
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Persist user selections & view settings across refreshes
+  // Persist selections & view settings in a cookie the server reads on the next reload
   useEffect(() => {
-    if (!prefsLoaded) return;
-    try {
-      const payload: SavedPrefs = {
-        selectedIds,
-        colorSlots,
-        baselineId,
-        mode,
-        smoothWindow,
-        includeStep0,
-        showCeiling,
-        dark,
-      };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // Ignore storage quota / privacy-mode errors
-    }
-  }, [prefsLoaded, selectedIds, colorSlots, baselineId, mode, smoothWindow, includeStep0, showCeiling, dark]);
+    const value = encodePrefsCookie({
+      selectedIds,
+      colorSlots,
+      baselineId,
+      mode,
+      smoothWindow,
+      includeStep0,
+      showCeiling,
+      dark,
+    });
+    document.cookie = `${PREFS_COOKIE}=${value}; Path=/; Max-Age=${PREFS_COOKIE_MAX_AGE_SEC}; SameSite=Lax`;
+  }, [selectedIds, colorSlots, baselineId, mode, smoothWindow, includeStep0, showCeiling, dark]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -266,13 +187,16 @@ export function DashboardClient({ initialCatalog }: DashboardClientProps) {
     async (silent = false) => {
       if (!silent) setLoadingSeries(true);
       try {
-        const [catRes, serRes] = await Promise.all([
+        const [catRes, serRes, perRes] = await Promise.all([
           fetch("/api/runs", { cache: "no-store" }),
           fetchIds.length > 0
             ? fetch(
                 `/api/runs/series?ids=${encodeURIComponent(fetchIds.join(","))}&smooth=${smoothWindow}`,
                 { cache: "no-store" },
               )
+            : Promise.resolve(null),
+          fetchIds.length > 0
+            ? fetch(personasUrl(fetchIds), { cache: "no-store" })
             : Promise.resolve(null),
         ]);
 
@@ -284,6 +208,10 @@ export function DashboardClient({ initialCatalog }: DashboardClientProps) {
           const serJson = (await serRes.json()) as RunsSeriesResponse;
           setSeriesMap(serJson.series);
         }
+        if (perRes && perRes.ok) {
+          const perJson = (await perRes.json()) as RunsPersonaResponse;
+          setPersonaMap(perJson.series);
+        }
       } finally {
         if (!silent) setLoadingSeries(false);
       }
@@ -291,12 +219,12 @@ export function DashboardClient({ initialCatalog }: DashboardClientProps) {
     [fetchIds, smoothWindow],
   );
 
-  // Initial + dependency-driven series fetch (waits for localStorage restore first)
+  // Initial + dependency-driven series fetch
   useEffect(() => {
-    if (!prefsLoaded) return;
     let cancelled = false;
     if (fetchIds.length === 0) {
       setSeriesMap({});
+      setPersonaMap({});
       return;
     }
     setLoadingSeries(true);
@@ -316,7 +244,21 @@ export function DashboardClient({ initialCatalog }: DashboardClientProps) {
     return () => {
       cancelled = true;
     };
-  }, [prefsLoaded, fetchIds, smoothWindow]);
+  }, [fetchIds, smoothWindow]);
+
+  // Per-persona payloads depend only on the run set (not the smoothing window)
+  useEffect(() => {
+    if (fetchIds.length === 0) return;
+    let cancelled = false;
+    fetch(personasUrl(fetchIds), { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: RunsPersonaResponse | null) => {
+        if (!cancelled && json) setPersonaMap(json.series);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchIds]);
 
   // 10-second live polling while any run is actively running
   const anyRunning = catalog.runs.some((r) => r.status === "running");
@@ -687,6 +629,30 @@ export function DashboardClient({ initialCatalog }: DashboardClientProps) {
             </div>
           ) : (
             <>
+              {/* Floating section-jump pill (stays visible regardless of header height) */}
+              <nav
+                aria-label="Dashboard sections"
+                className="fixed bottom-4 right-5 z-30"
+              >
+                <div className="flex items-center gap-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 p-0.5 shadow-[0_2px_8px_rgba(0,0,0,0.12)] backdrop-blur-sm">
+                  {SECTION_LINKS.map((link) => (
+                    <a
+                      key={link.id}
+                      href={`#${link.id}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        document
+                          .getElementById(link.id)
+                          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }}
+                      className="rounded-full px-2.5 py-1 text-[11px] font-medium text-[var(--ink-secondary)] transition hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
+                    >
+                      {link.label}
+                    </a>
+                  ))}
+                </div>
+              </nav>
+
               {/* Hero KPI Strip for Focus Run vs. Pinned Baseline */}
               {focusRun && (
                 <div className="grid grid-cols-[repeat(auto-fit,minmax(185px,1fr))] gap-3">
@@ -829,6 +795,18 @@ export function DashboardClient({ initialCatalog }: DashboardClientProps) {
                 colorSlots={colorSlots}
                 smoothWindow={smoothWindow}
                 onSmoothChange={setSmoothWindow}
+                dark={dark}
+              />
+
+              {/* Per-attribute (persona) het_eval heatmaps + live segment breakdown */}
+              <PerPersonaCharts
+                selectedRuns={selectedRuns}
+                seriesMap={seriesMap}
+                personaMap={personaMap}
+                colorSlots={colorSlots}
+                baselineRun={baselineRun}
+                mode={mode}
+                matchedStep={effectiveMatchedStep}
                 dark={dark}
               />
             </>

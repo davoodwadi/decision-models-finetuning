@@ -32,3 +32,8 @@ body {
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* Keep jumped-to sections clear of the sticky header and section bar. */
+section[id^="section-"] {
+  scroll-margin-top: 120px;
+}

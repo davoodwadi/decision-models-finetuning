@@ -1,11 +1,14 @@
-"""Reusable HINTS 7 (80/20 stem-grouped) -> SHED 2025 diagnostic pipeline for compact training notebooks."""
+"""Reusable HINTS 7 (80/20 stem-grouped) [+ ISSP waves] -> SHED 2025 diagnostic pipeline for compact training notebooks."""
 
 from __future__ import annotations
 
 from src.pipelines.hints_diag.data_prep import (
     build_stem_grouped_80_20_split,
+    build_train_epoch_samples,
+    load_train_dataset_df,
     prepare_hints_diag_data,
     preview_training_batch,
+    train_epoch_steps,
 )
 from src.pipelines.hints_diag.evaluation import (
     eval_and_cache_het,
@@ -16,6 +19,9 @@ from src.pipelines.hints_diag.evaluation import (
 )
 from src.pipelines.hints_diag.runner import (
     REGIME_ENV_VAR,
+    STREAM_B_SEED_OFFSET,
+    default_stream_a_df,
+    default_stream_b_df,
     init_models_and_tune,
     regime_selected,
     run_diag_regime,
@@ -32,13 +38,17 @@ from src.pipelines.hints_diag.spec import (
     HET_EVAL_BENCHMARKS,
     HINTS_TRAIN_PERSONAS,
     INCLUDE_COUNTRY,
+    ISSP_OPTIONAL_TRAIN_PERSONAS,
     ISSP_REFERENCE_SPECS,
+    ISSP_TRAIN_DATASETS,
+    ISSP_TRAIN_PERSONAS,
     KEV_BASE_CHECKPOINT,
     LIVE_VALIDATORS,
     LORA_ALPHA,
     LORA_RANK,
     SHIPPED_LORA_ALPHA,
     SHIPPED_LORA_RANK,
+    SUPPORTED_TRAIN_DATASETS,
     TRAIN_DATASET,
     VAL_CROSS_SURVEY,
     VAL_IN_SURVEY,
@@ -64,7 +74,10 @@ __all__ = [
     "HET_EVAL_BENCHMARKS",
     "HINTS_TRAIN_PERSONAS",
     "INCLUDE_COUNTRY",
+    "ISSP_OPTIONAL_TRAIN_PERSONAS",
     "ISSP_REFERENCE_SPECS",
+    "ISSP_TRAIN_DATASETS",
+    "ISSP_TRAIN_PERSONAS",
     "KEV_BASE_CHECKPOINT",
     "LIVE_VALIDATORS",
     "LORA_ALPHA",
@@ -74,14 +87,20 @@ __all__ = [
     "RegimeSpec",
     "SHIPPED_LORA_ALPHA",
     "SHIPPED_LORA_RANK",
+    "STREAM_B_SEED_OFFSET",
+    "SUPPORTED_TRAIN_DATASETS",
     "TRAIN_DATASET",
     "VAL_CROSS_SURVEY",
     "VAL_IN_SURVEY",
     "WEIGHTS_DTYPE",
     "build_stem_grouped_80_20_split",
+    "build_train_epoch_samples",
+    "default_stream_a_df",
+    "default_stream_b_df",
     "eval_and_cache_het",
     "evaluate_diag_results",
     "init_models_and_tune",
+    "load_train_dataset_df",
     "plot_diag_results",
     "predict_het_benchmark_df",
     "prepare_hints_diag_data",
@@ -91,5 +110,6 @@ __all__ = [
     "run_diag_regime",
     "run_diag_regimes",
     "selected_regimes",
+    "train_epoch_steps",
     "verify_diag_checkpoints",
 ]

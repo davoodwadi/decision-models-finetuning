@@ -511,7 +511,7 @@ function loadSiblingHetEval(
   const diagPath = path.join(hetDir, "diag_summary.json");
   if (fs.existsSync(diagPath)) {
     try {
-      const diag = JSON.parse(fs.readFileSync(diagPath, "utf-8")) as {
+      const diag = parsePythonJson(fs.readFileSync(diagPath, "utf-8")) as {
         models?: Record<
           string,
           {
@@ -921,6 +921,59 @@ export function smoothAndDownsampleSteps(
   };
 }
 
+/**
+ * Map a catalog run id (`<rootLabel>/<relPath>`) to its absolute directory.
+ * Returns null for malformed ids, unknown roots, or paths escaping the run root (path traversal).
+ */
+export function resolveRunDirFromId(id: string, rootMap: Map<string, string>): string | null {
+  const slash = id.indexOf("/");
+  if (slash <= 0) return null;
+  const rootDir = rootMap.get(id.slice(0, slash));
+  if (!rootDir) return null;
+  const resolvedDir = path.resolve(rootDir, id.slice(slash + 1));
+  const relativeBack = path.relative(rootDir, resolvedDir);
+  if (relativeBack.startsWith("..") || path.isAbsolute(relativeBack)) return null;
+  return resolvedDir;
+}
+
+/**
+ * Parse JSON written by Python's `json.dump`, which emits bare `NaN` / `Infinity` / `-Infinity`
+ * tokens that strict JSON.parse rejects. Those tokens (outside string literals) become `null`.
+ */
+export function parsePythonJson(raw: string): unknown {
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (inString) {
+      out += ch;
+      if (ch === "\\") {
+        out += raw[i + 1];
+        i += 1;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+    } else if (raw.startsWith("NaN", i)) {
+      out += "null";
+      i += 2;
+    } else if (raw.startsWith("-Infinity", i)) {
+      out += "null";
+      i += 8;
+    } else if (raw.startsWith("Infinity", i)) {
+      out += "null";
+      i += 7;
+    } else {
+      out += ch;
+    }
+  }
+  return JSON.parse(out);
+}
+
 export function loadRunsSeries(
   runIds: string[],
   smoothWindow = 100,
@@ -931,19 +984,8 @@ export function loadRunsSeries(
   const series: Record<string, RunSeriesPayload> = {};
 
   for (const id of runIds) {
-    const slash = id.indexOf("/");
-    if (slash <= 0) continue;
-    const source = id.slice(0, slash);
-    const relPosix = id.slice(slash + 1);
-    const rootDir = rootMap.get(source);
-    if (!rootDir) continue;
-
-    // Prevent path traversal outside configured run roots
-    const resolvedDir = path.resolve(rootDir, relPosix);
-    const relativeBack = path.relative(rootDir, resolvedDir);
-    if (relativeBack.startsWith("..") || path.isAbsolute(relativeBack)) {
-      continue;
-    }
+    const resolvedDir = resolveRunDirFromId(id, rootMap);
+    if (resolvedDir === null) continue;
 
     const runJsonPath = path.join(resolvedDir, "run.json");
     if (!fs.existsSync(runJsonPath)) continue;

@@ -187,6 +187,17 @@ def write_text_atomic(path: Path, text: str) -> None:
     fsync_directory(path.parent)
 
 
+def write_parquet_atomic(path: Path, frame: pd.DataFrame) -> None:
+    """Write `frame` to `path` as Parquet crash-safely (temp file, fsync, rename over `path`, fsync the folder)."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    frame.to_parquet(tmp, index=False)
+    with tmp.open("rb") as handle:
+        os.fsync(handle.fileno())
+    tmp.replace(path)
+    fsync_directory(path.parent)
+
+
 def read_run_json(run_dir: Path) -> dict:
     return json.loads((Path(run_dir) / "run.json").read_text())
 

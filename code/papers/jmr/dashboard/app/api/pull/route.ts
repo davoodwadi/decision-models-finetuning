@@ -12,15 +12,20 @@ const execFileAsync = promisify(execFile);
 
 let pullInFlight = false;
 
+// pull-narval.sh runs one rsync per (subpath, runs|notebooks) pair, so sum the file lists of every rsync block
 function countTransferredFiles(stdout: string): number {
   const lines = stdout.split(/\r?\n/).map((line) => line.trim());
-  const startIdx = lines.findIndex((line) => line === "receiving incremental file list");
-  if (startIdx === -1) return 0;
   let count = 0;
-  for (let i = startIdx + 1; i < lines.length; i += 1) {
-    const line = lines[i];
+  let inFileList = false;
+  for (const line of lines) {
+    if (line === "receiving incremental file list") {
+      inFileList = true;
+      continue;
+    }
+    if (!inFileList) continue;
     if (!line || line.startsWith("sent ") || line.startsWith("total size ")) {
-      break;
+      inFileList = false;
+      continue;
     }
     if (!line.endsWith("/")) {
       count += 1;
@@ -49,7 +54,8 @@ export async function POST() {
   const startedAt = Date.now();
   try {
     const { stdout, stderr } = await execFileAsync(scriptPath, [], {
-      timeout: 90_000,
+      // Default pull covers het-r2-ablation + data-scaling (4 rsync calls)
+      timeout: 180_000,
       maxBuffer: 4 * 1024 * 1024,
       env: {
         ...process.env,

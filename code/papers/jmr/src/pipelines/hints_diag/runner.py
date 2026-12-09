@@ -16,19 +16,15 @@ from src.core.model_state import (
     snapshot_trainable,
 )
 from src.core.progress import HtmlProgress
-from src.datasets.batching import (
-    build_question_grouped_epoch_samples,
-    question_grouped_steps_per_epoch,
-)
+from src.datasets.schedule import build_balanced_stream_a_df, build_question_grouped_stream_a_df
 from src.evaluation.validation import validate_all_cached
 from src.losses.contrast import ContrastLossConfig, make_contrast_step_fn
-from src.losses.het_r2 import HetR2LossConfig, make_het_r2_step_fn
+from src.losses.het_r2 import HetR2LossConfig, build_uniform_stream_b_df, compile_stream_b, make_het_r2_step_fn
 from src.pipelines.hints_diag.evaluation import eval_and_cache_het
 from src.pipelines.hints_diag.spec import (
     HEAD_TEMPERATURE,
     KEV_BASE_CHECKPOINT,
     LIVE_VALIDATORS,
-    TRAIN_DATASET,
     VAL_CROSS_SURVEY,
     VAL_IN_SURVEY,
     WEIGHTS_DTYPE,
@@ -116,8 +112,9 @@ def init_models_and_tune(exp: DiagExperiment, data: DiagData) -> ModelContext:
         if not memory_tune.summary_df.empty:
             display(memory_tune.summary_df)
 
+    micro_chunks = {dataset_name: tuned_config.micro_chunk_for(dataset_name) for dataset_name in exp.train_datasets}
     print(
-        f"Active memory settings: micro_chunk={tuned_config.micro_chunk_for(TRAIN_DATASET)}, "
+        f"Active memory settings: micro_chunk={micro_chunks}, "
         f"gradient_checkpointing={tuned_config.gradient_checkpointing}"
     )
     return ModelContext(
@@ -129,51 +126,113 @@ def init_models_and_tune(exp: DiagExperiment, data: DiagData) -> ModelContext:
     )
 
 
+# Offset between the Stream A and default Stream B builder seeds, so the two draws use unrelated random streams
+STREAM_B_SEED_OFFSET = 1_000_003
+
+
+def default_stream_a_df(exp: DiagExperiment, data: DiagData) -> pd.DataFrame:
+    """The Stream A schedule an experiment trains on when the notebook passes none.
+
+    `exp.rows_per_question=None` gives the same-question full pass; an int gives mixed-question balanced epochs.
+    Both are seeded with `exp.seed` and draw each row's `k` from `exp.k_schedule`.
+    """
+    if exp.rows_per_question is None:
+        return build_question_grouped_stream_a_df(
+            data.train_items_by_dataset, data.base_train_config, k_schedule=data.marginal_config.k_schedule, seed=exp.seed
+        )
+    return build_balanced_stream_a_df(
+        data.train_items_by_dataset,
+        data.base_train_config,
+        rows_per_question=exp.rows_per_question,
+        k_schedule=data.marginal_config.k_schedule,
+        seed=exp.seed,
+    )
+
+
+def default_stream_b_df(exp: DiagExperiment, data: DiagData, loss_config: HetR2LossConfig, stream_a_df: pd.DataFrame) -> pd.DataFrame:
+    """Uniform Stream B: `loss_config.attrs_per_step` blocks per step drawn from all of that step's dataset blocks."""
+    return build_uniform_stream_b_df(
+        stream_a_df,
+        data.het_r2_tables,
+        blocks_per_step=loss_config.attrs_per_step,
+        seed=exp.seed + STREAM_B_SEED_OFFSET,
+    )
+
+
 def run_diag_regime(
     exp: DiagExperiment,
     data: DiagData,
     ctx: ModelContext,
     regime_name: str,
+    *,
+    stream_a_df: pd.DataFrame | None = None,
+    stream_b_df: pd.DataFrame | None = None,
 ) -> object:
-    """Train (or reload if already finished) one named `RegimeSpec` from `exp.regimes`."""
+    """Train (or reload if already finished) one named `RegimeSpec` from `exp.regimes` on explicit schedules.
+
+    `stream_a_df` / `stream_b_df` are the exact Stream A rows and Stream B blocks to train on (see
+    `src.datasets.schedule`). When the notebook omits them, `default_stream_a_df` and (for `het_r2` regimes that use
+    Stream B) `default_stream_b_df` build them, so every regime runs through the same DataFrame path.
+    """
     regimes_by_name = {r.name: r for r in exp.regimes}
     if regime_name not in regimes_by_name:
         raise KeyError(f"Unknown regime {regime_name!r}; expected one of {list(regimes_by_name)}")
     regime = regimes_by_name[regime_name]
 
-    rolling_steps = max(1, data.epoch_steps // 20)
     regime_dir = data.paths["run_root"] / regime.name
     regime_config = dataclasses.replace(
         ctx.tuned_config,
         regime_name=f"{exp.notebook_name}_{exp.run_tag}_{regime.name}",
     )
+
+    stream_a_source = "notebook" if stream_a_df is not None else (
+        "question_grouped" if exp.rows_per_question is None else "mixed_question_balanced"
+    )
+    if stream_a_df is None:
+        stream_a_df = default_stream_a_df(exp, data)
+
+    stream_b_source: str | None = None
     if isinstance(regime.loss_config, ContrastLossConfig):
+        if stream_b_df is not None:
+            raise ValueError(f"Regime {regime.name!r} uses the contrast loss, which has no Stream B; got stream_b_df")
+        questions_per_step = stream_a_df.groupby("step")["question"].nunique()
+        if int(questions_per_step.max()) != 1:
+            raise ValueError(
+                f"Regime {regime.name!r}: the contrast loss needs one question per step, but stream_a_df step "
+                f"{int(questions_per_step.idxmax())} has {int(questions_per_step.max())} questions"
+            )
         step_fn = make_contrast_step_fn(regime.loss_config)
         loss_meta = regime.loss_config.as_dict()
     elif isinstance(regime.loss_config, HetR2LossConfig):
-        if data.het_r2_table is None:
-            raise RuntimeError("HetR2Table was not built for het_r2 regime")
-        step_fn = make_het_r2_step_fn(
-            regime.loss_config,
-            data.het_r2_table,
-            q_batches_by_qid=data.train_q_batches,
-        )
+        uses_stream_b = regime.loss_config.w_r2 > 0.0 or regime.loss_config.w_marginal_ce > 0.0
+        if uses_stream_b:
+            stream_b_source = "notebook" if stream_b_df is not None else "uniform_dataset_blocks"
+            if stream_b_df is None:
+                stream_b_df = default_stream_b_df(exp, data, regime.loss_config, stream_a_df)
+            stream_b_blocks = compile_stream_b(stream_b_df, data.het_r2_tables, stream_a_df)
+        elif stream_b_df is not None:
+            raise ValueError(f"Regime {regime.name!r} has w_r2 == 0 and w_marginal_ce == 0, so it takes no stream_b_df")
+        else:
+            stream_b_blocks = None
+        step_fn = make_het_r2_step_fn(regime.loss_config, data.het_r2_tables, stream_b_blocks_by_step=stream_b_blocks)
         loss_meta = {
             "kind": "het_r2",
             **regime.loss_config.as_dict(),
             "min_level_n": exp.het_r2_min_level_n,
-            "q_batch_weighted": True,
         }
     else:
         raise TypeError(f"Unsupported loss_config type: {type(regime.loss_config).__name__}")
 
+    # The schedules themselves are hashed into run.json identity by the trainer; this records where they came from
     regime_metadata = {
         **data.base_run_metadata,
         "training_regime": regime_config.regime_name,
         "split_sha256": data.split_sha256,
-        "batching": "question_grouped",
+        "schedule_source": {"stream_a": stream_a_source, "stream_b": stream_b_source},
         "loss": loss_meta,
     }
+    if stream_a_source == "mixed_question_balanced":
+        regime_metadata["rows_per_question"] = exp.rows_per_question
     display(Markdown(f"### Regime `{regime.name}`: {regime.label} (`k_schedule={exp.k_schedule}`)"))
     run_result = run_marginal_training(
         model=ctx.kev_model,
@@ -186,12 +245,11 @@ def run_diag_regime(
         marginal_config=data.marginal_config,
         run_dir=regime_dir,
         run_metadata=regime_metadata,
+        stream_a_df=stream_a_df,
+        stream_b_df=stream_b_df,
         from_scratch=exp.from_scratch,
         live_display=True,
-        rolling_steps=rolling_steps,
         step_fn=step_fn,
-        batch_builder=build_question_grouped_epoch_samples,
-        steps_per_epoch_fn=question_grouped_steps_per_epoch,
         skip_stream_a_augmentation=(
             isinstance(regime.loss_config, HetR2LossConfig) and regime.loss_config.w_ce == 0.0
         ),

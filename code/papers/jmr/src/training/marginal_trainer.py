@@ -1,4 +1,9 @@
-"""Composable one-pass marginal trainer (`run_marginal_training`, `soft_ce_one_pass_step`)."""
+"""Schedule-driven marginal trainer (`run_marginal_training`) and the default soft-CE step (`soft_ce_one_pass_step`).
+
+A run trains on exactly the rows of its Stream A DataFrame (and the `R2_het` blocks of its Stream B DataFrame, bound
+into `step_fn`); see `src.datasets.schedule`. Both frames are hashed into `run.json` identity and stored as Parquet
+in the run folder.
+"""
 
 from __future__ import annotations
 
@@ -26,19 +31,22 @@ from src.core.model_state import (
     sync_device,
 )
 from src.core.progress import HtmlProgress, NullProgress, PROGRESS_INTERVAL_SEC
-from src.datasets.batching import build_epoch_samples, split_into_chunks, steps_per_epoch
-from src.datasets.marginals import (
-    DEFAULT_K_SCHEDULE,
-    SIMPLEX_TOL,
-    MarginalLookup,
-    augment_batch_with_marginals,
-    validate_k_schedule,
+from src.datasets.batching import split_into_chunks
+from src.datasets.marginals import DEFAULT_K_SCHEDULE, SIMPLEX_TOL, MarginalLookup, validate_k_schedule
+from src.datasets.schedule import (
+    STREAM_A_COLUMNS,
+    STREAM_B_COLUMNS,
+    CompiledStreamA,
+    ScheduleIndex,
+    canonical_stream_b_frame,
+    collate_stream_a_step,
+    schedule_sha256,
+    validate_and_compile_stream_a,
 )
 from src.evaluation.validation import PopulationValidator, validate_all
 from src.training.display import LiveDisplay, make_val_row
 from src.training.trainer import (
     RunResult,
-    build_resume_state,
     composite_value,
     json_ready,
     load_run,
@@ -50,12 +58,11 @@ from src.training.trainer import (
     validators_due,
 )
 
-StepFn = Callable[
-    [object, list[dict], int, str, random.Random, HtmlProgress | NullProgress | None],
-    tuple[float, dict[str, float]],
-]
-BatchBuilder = Callable[[random.Random, dict[str, list[dict]], TrainConfig], list[tuple[str, list[dict]]]]
-StepsPerEpochFn = Callable[[dict[str, list[dict]], TrainConfig], int]
+# `step_fn(model, sample_items, micro_chunk, device, rng, chunk_bar, *, step)`; `step` is the 1-based schedule step
+StepFn = Callable[..., tuple[float, dict[str, float]]]
+
+STREAM_A_PARQUET = "stream_a_schedule.parquet"
+STREAM_B_PARQUET = "stream_b_schedule.parquet"
 
 # Core columns owned by `run_marginal_training`; custom `step_fn` metrics must not overwrite them.
 RESERVED_STEP_COLUMNS: frozenset[str] = frozenset(
@@ -172,8 +179,11 @@ def soft_ce_one_pass_step(
     device: str,
     rng: random.Random,
     chunk_bar: HtmlProgress | NullProgress | None = None,
+    *,
+    step: int,
 ) -> tuple[float, dict[str, float]]:
     """Exact one-pass micro-chunked cross-entropy gradient accumulation over soft probability targets."""
+    del step  # Plain soft CE has no per-step schedule beyond the Stream A batch
     total_tasks = len(sample_num_options(sample_items))
     if total_tasks == 0:
         raise ValueError("sample_items has zero tasks")
@@ -274,6 +284,59 @@ def _marginal_step_stats(augmented_items: list[dict]) -> dict[str, float]:
     }
 
 
+def _build_resume_state(
+    *,
+    step: int,
+    model,
+    optimizer,
+    scheduler,
+    rng: random.Random,
+    rows_seen: int,
+    train_elapsed_sec: float,
+    step_rows: list[dict],
+    val_rows: list[dict],
+    best: dict,
+    best_validation: dict,
+    best_row: dict,
+    last_validation: dict,
+) -> dict:
+    """Package the resumable state written to `last.pt`; the schedule itself is fixed by `run.json` identity."""
+    return {
+        "step": step,
+        "trainable": snapshot_trainable(model),
+        "optimizer": optimizer.state_dict(),
+        "scheduler": scheduler.state_dict(),
+        "rng": runs.rng_states(rng),
+        "rows_seen": rows_seen,
+        "train_elapsed_sec": train_elapsed_sec,
+        "step_rows": step_rows,
+        "val_rows": val_rows,
+        "best": best,
+        "best_validation": best_validation,
+        "best_row": best_row,
+        "last_validation": last_validation,
+    }
+
+
+def _validate_schedule_against_config(
+    compiled_a: CompiledStreamA,
+    config: TrainConfig,
+    marginal_config: MarginalConfig,
+) -> None:
+    """Require the Stream A schedule to agree with the run config recorded in `run.json`."""
+    unknown_datasets = sorted(compiled_a.datasets - set(config.train_datasets))
+    if unknown_datasets:
+        raise ValueError(f"stream_a_df uses datasets {unknown_datasets} outside config.train_datasets {list(config.train_datasets)}")
+    if compiled_a.num_epochs != config.epochs:
+        raise ValueError(f"stream_a_df spans {compiled_a.num_epochs} epoch(s), but config.epochs={config.epochs}")
+    unknown_ks = sorted(map(str, compiled_a.k_values - set(marginal_config.k_schedule)))
+    if unknown_ks:
+        raise ValueError(
+            f"stream_a_df uses k values {unknown_ks} outside marginal_config.k_schedule {list(marginal_config.k_schedule)}; "
+            "widen k_schedule so run.json records every k that is trained"
+        )
+
+
 def run_marginal_training(
     model,
     init_snapshot: dict[str, torch.Tensor],
@@ -286,15 +349,23 @@ def run_marginal_training(
     run_dir: Path,
     run_metadata: dict,
     *,
+    stream_a_df: pd.DataFrame,
+    stream_b_df: pd.DataFrame | None,
     from_scratch: bool,
     live_display: bool,
     rolling_steps: int | None = None,
     step_fn: StepFn = soft_ce_one_pass_step,
-    batch_builder: BatchBuilder = build_epoch_samples,
-    steps_per_epoch_fn: StepsPerEpochFn = steps_per_epoch,
     skip_stream_a_augmentation: bool = False,
 ) -> RunResult:
-    """Run (or resume, or reload if finished) one marginal training run with full atomic checkpointing."""
+    """Run (or resume, or reload if finished) one marginal training run over an explicit schedule.
+
+    `stream_a_df` lists every training row in order (see `src.datasets.schedule`); step `t` trains on exactly its
+    rows. `stream_b_df` is the Stream B schedule already compiled into `step_fn` (e.g. by `make_het_r2_step_fn`);
+    here it is only validated against Stream A, hashed into `run.json` identity, and stored. Both frames are written
+    to `stream_a_schedule.parquet` / `stream_b_schedule.parquet` when the run folder is created. With
+    `skip_stream_a_augmentation=True` (Stream B only), Stream A still fixes each step's dataset and question set, but
+    items reach `step_fn` without targets or respondent records.
+    """
     if not isinstance(skip_stream_a_augmentation, bool):
         raise TypeError(f"skip_stream_a_augmentation must be bool, got {skip_stream_a_augmentation!r}")
     run_dir = Path(run_dir)
@@ -347,12 +418,20 @@ def run_marginal_training(
     runs.check_best_rule(selected_metric, selected_mode, step0_row, validator_names)
     best_validator = None if is_composite_best else selected_metric.split("/", 1)[0]
 
-    epoch_steps = int(steps_per_epoch_fn(dict(items_by_dataset), config))
-    if epoch_steps < 1:
-        raise ValueError(f"steps_per_epoch_fn returned {epoch_steps}, expected >= 1")
-    total_steps = epoch_steps * config.epochs
-    postfix_every = max(1, epoch_steps // 30)
-    effective_rolling_steps = max(1, epoch_steps // 20) if rolling_steps is None else rolling_steps
+    # Compile the explicit schedules once; the training loop below touches no DataFrame
+    compiled_a = validate_and_compile_stream_a(stream_a_df, ScheduleIndex.from_items(items_by_dataset))
+    _validate_schedule_against_config(compiled_a, config, marginal_config)
+    if stream_b_df is None:
+        stream_b_frame = None
+        stream_b_sha256 = None
+    else:
+        stream_b_frame = canonical_stream_b_frame(stream_b_df, tuple(step.dataset for step in compiled_a.steps))
+        stream_b_sha256 = schedule_sha256(stream_b_frame, STREAM_B_COLUMNS)
+
+    total_steps = compiled_a.total_steps
+    first_epoch_steps = compiled_a.steps_in_epoch(1)
+    postfix_every = max(1, first_epoch_steps // 30)
+    effective_rolling_steps = max(1, first_epoch_steps // 20) if rolling_steps is None else rolling_steps
     device = model_device_str(model)
 
     effective_run_metadata = {
@@ -361,9 +440,17 @@ def run_marginal_training(
         "skip_stream_a_augmentation": skip_stream_a_augmentation,
     }
     config_dict = config.as_dict()
-    identity = runs.run_identity(
-        config_dict, effective_run_metadata, items_by_dataset, validators, init_snapshot, selected_metric, selected_mode
-    )
+    identity = {
+        **runs.run_identity(
+            config_dict, effective_run_metadata, items_by_dataset, validators, init_snapshot, selected_metric, selected_mode
+        ),
+        "schedule": {
+            "stream_a_sha256": compiled_a.sha256,
+            "stream_b_sha256": stream_b_sha256,
+            "total_steps": total_steps,
+            "total_rows": compiled_a.total_rows,
+        },
+    }
 
     if from_scratch and run_dir.exists():
         runs.delete_run_folder(run_dir)
@@ -392,9 +479,6 @@ def run_marginal_training(
         scheduler.load_state_dict(saved_state["scheduler"])
         runs.restore_rng_states(rng, saved_state["rng"])
         step = int(saved_state["step"])
-        start_epoch = int(saved_state["epoch"])
-        start_sample = int(saved_state["sample_index"])
-        saved_epoch_plan = saved_state["epoch_plan"]
         rows_seen = int(saved_state["rows_seen"])
         train_elapsed_sec = float(saved_state["train_elapsed_sec"])
         step_rows: list[dict] = list(saved_state["step_rows"])
@@ -410,9 +494,6 @@ def run_marginal_training(
         if device == "cuda":
             torch.cuda.manual_seed_all(config.seed)
         step = 0
-        start_epoch = 1
-        start_sample = 0
-        saved_epoch_plan = None
         rows_seen = 0
         train_elapsed_sec = 0.0
         step_rows = []
@@ -428,20 +509,21 @@ def run_marginal_training(
         last_validation = dict(step0_validation)
 
         runs.create_run_folder(run_dir, identity)
+        # Permanent audit trail: the exact schedules this run trains on
+        runs.write_parquet_atomic(run_dir / STREAM_A_PARQUET, compiled_a.canonical_frame.loc[:, list(STREAM_A_COLUMNS)])
+        if stream_b_frame is not None:
+            runs.write_parquet_atomic(run_dir / STREAM_B_PARQUET, stream_b_frame)
         runs.write_tables(run_dir, step_rows, val_rows)
         runs.write_validation_tables(run_dir, 0, step0_validation)
         runs.save_pending_best(run_dir, model, best)
         runs.save_last(
             run_dir,
-            build_resume_state(
+            _build_resume_state(
                 step=0,
                 model=model,
                 optimizer=optimizer,
                 scheduler=scheduler,
                 rng=rng,
-                epoch=1,
-                sample_index=0,
-                epoch_plan=None,
                 rows_seen=0,
                 train_elapsed_sec=0.0,
                 step_rows=step_rows,
@@ -457,7 +539,7 @@ def run_marginal_training(
     display_ui = (
         LiveDisplay(
             validator_names,
-            steps_per_epoch=epoch_steps,
+            steps_per_epoch=first_epoch_steps,
             rolling_steps=effective_rolling_steps,
             option_texts_by_validator={
                 name: validator.single_question_option_texts for name, validator in validators.items()
@@ -499,213 +581,187 @@ def run_marginal_training(
         val_bar = NullProgress()
 
     try:
-        for epoch in range(start_epoch, config.epochs + 1):
-            if epoch == start_epoch and saved_epoch_plan is not None:
-                epoch_samples = runs.epoch_plan_from_positions(saved_epoch_plan, items_by_dataset)
-                epoch_plan = saved_epoch_plan
-                first_sample_idx = start_sample
-            else:
-                epoch_samples = batch_builder(rng, dict(items_by_dataset), config)
-                epoch_plan = runs.epoch_plan_positions(epoch_samples, items_by_dataset)
-                first_sample_idx = 0
+        # `step` is the number of completed steps (0 on a fresh run, the saved step on resume)
+        for scheduled in compiled_a.steps[step:]:
+            step = scheduled.step
+            epoch = scheduled.epoch
+            dataset_name = scheduled.dataset
+            step_start_time = time.perf_counter()
+            current_lr = float(optimizer.param_groups[0]["lr"])
+            optimizer.zero_grad(set_to_none=True)
 
-            if len(epoch_samples) != epoch_steps:
-                raise ValueError(
-                    f"Epoch {epoch}: batch_builder produced {len(epoch_samples)} batches, "
-                    f"but steps_per_epoch_fn predicted {epoch_steps}"
-                )
-
-            for sample_idx in range(first_sample_idx, len(epoch_samples)):
-                dataset_name, base_sample_items = epoch_samples[sample_idx]
-                step += 1
-                step_start_time = time.perf_counter()
-                current_lr = float(optimizer.param_groups[0]["lr"])
-                optimizer.zero_grad(set_to_none=True)
-
-                if skip_stream_a_augmentation:
-                    # Strip targets and respondent records so any step_fn attempting Stream A CE fails fast with KeyError
-                    step_items = [
-                        {
-                            "dataset": item["dataset"],
-                            "qids": item["qids"],
-                            "num_options": item["num_options"],
-                        }
-                        for item in base_sample_items
-                    ]
-                    marginal_stats = {
-                        "mean_k": float("nan"),
-                        "frac_full": float("nan"),
-                        "mean_marginal_n": float("nan"),
-                        "frac_soft": float("nan"),
-                    }
-                else:
-                    step_items = augment_batch_with_marginals(
-                        base_sample_items,
-                        lookups_by_dataset[dataset_name],
-                        marginal_config.k_schedule,
-                        rng,
-                    )
-                    marginal_stats = _marginal_step_stats(step_items)
-
-                step_ce_loss, step_info = step_fn(
-                    model, step_items, config.micro_chunk_for(dataset_name), device, rng, chunk_bar
-                )
-                step_ce_loss = float(step_ce_loss)
-                if not math.isfinite(step_ce_loss):
-                    raise ValueError(f"Step {step}: non-finite step_ce_loss={step_ce_loss}")
-                fwd_ms, bwd_ms, extra_metrics = _extract_step_info(step_info, step)
-
-                grad_norm = float(torch.nn.utils.clip_grad_norm_(trainable_params, config.grad_clip))
-                if not math.isfinite(grad_norm):
-                    raise ValueError(f"Step {step}: non-finite gradient norm {grad_norm}")
-                optimizer.step()
-                if step < total_steps:
-                    scheduler.step()
-                optimizer.zero_grad(set_to_none=True)
-                sync_device(device)
-                step_elapsed_sec = time.perf_counter() - step_start_time
-                train_elapsed_sec += step_elapsed_sec
-                if skip_stream_a_augmentation:
-                    if "n_r2_cells" not in extra_metrics:
-                        raise KeyError(
-                            f"Step {step}: skip_stream_a_augmentation=True requires step_fn to report 'n_r2_cells'"
-                        )
-                    n_r2_cells = float(extra_metrics["n_r2_cells"])
-                    if not math.isfinite(n_r2_cells) or int(round(n_r2_cells)) < 1:
-                        raise ValueError(f"Step {step}: invalid n_r2_cells={n_r2_cells!r}")
-                    step_sample_count = int(round(n_r2_cells))
-                else:
-                    step_sample_count = len(step_items)
-                rows_seen += step_sample_count
-
-                step_rows.append(
+            if skip_stream_a_augmentation:
+                # Strip targets and respondent records so any step_fn attempting Stream A CE fails fast with KeyError
+                step_items = [
                     {
-                        "step": step,
-                        "epoch": epoch,
-                        "dataset": dataset_name,
-                        "sample_items": step_sample_count,
-                        "rows_seen": rows_seen,
-                        "ce_loss": step_ce_loss,
-                        "grad_norm": grad_norm,
-                        "was_clipped": float(grad_norm > config.grad_clip),
-                        "lr": current_lr,
-                        "fwd_ms": fwd_ms,
-                        "bwd_ms": bwd_ms,
-                        "step_ms": step_elapsed_sec * 1000.0,
-                        **marginal_stats,
-                        **extra_metrics,
+                        "dataset": item["dataset"],
+                        "qids": item["qids"],
+                        "num_options": item["num_options"],
                     }
+                    for item in scheduled.items
+                ]
+                marginal_stats = {
+                    "mean_k": float("nan"),
+                    "frac_full": float("nan"),
+                    "mean_marginal_n": float("nan"),
+                    "frac_soft": float("nan"),
+                }
+            else:
+                step_items = collate_stream_a_step(
+                    scheduled.items, scheduled.ks, lookups_by_dataset[dataset_name], rng
                 )
-                step_bar.update(1)
-                if step % postfix_every == 0 or step == total_steps:
-                    recent_steps = step_rows[-effective_rolling_steps:]
-                    postfix_fields = {
-                        "ds": dataset_name,
-                        "ce": f"{float(np.mean([row['ce_loss'] for row in recent_steps])):.4f}",
-                    }
-                    if skip_stream_a_augmentation:
-                        postfix_fields["r2_cells"] = f"{float(np.mean([row['sample_items'] for row in recent_steps])):.1f}"
-                    else:
-                        postfix_fields["mean_n"] = f"{float(np.mean([row['mean_marginal_n'] for row in recent_steps])):.1f}"
-                    postfix_fields["step_ms"] = f"{float(np.mean([row['step_ms'] for row in recent_steps])):.1f}"
-                    step_bar.set_postfix(**postfix_fields)
+                marginal_stats = _marginal_step_stats(step_items)
 
-                due_validator_names = validators_due(step, total_steps, validator_names, config)
-                if due_validator_names:
-                    due_validators = {name: validators[name] for name in due_validator_names}
-                    last_validation = validate_all(model, due_validators, val_bar)
-                    val_bar.set_description("validation (idle)")
+            step_ce_loss, step_info = step_fn(
+                model, step_items, config.micro_chunk_for(dataset_name), device, rng, chunk_bar, step=step
+            )
+            step_ce_loss = float(step_ce_loss)
+            if not math.isfinite(step_ce_loss):
+                raise ValueError(f"Step {step}: non-finite step_ce_loss={step_ce_loss}")
+            fwd_ms, bwd_ms, extra_metrics = _extract_step_info(step_info, step)
 
-                    prev_val_step = int(val_rows[-1]["step"])
-                    interval_ces = [row["ce_loss"] for row in step_rows if row["step"] > prev_val_step]
-                    interval_train_ce = float(np.mean(interval_ces)) if interval_ces else float("nan")
+            grad_norm = float(torch.nn.utils.clip_grad_norm_(trainable_params, config.grad_clip))
+            if not math.isfinite(grad_norm):
+                raise ValueError(f"Step {step}: non-finite gradient norm {grad_norm}")
+            optimizer.step()
+            if step < total_steps:
+                scheduler.step()
+            optimizer.zero_grad(set_to_none=True)
+            sync_device(device)
+            step_elapsed_sec = time.perf_counter() - step_start_time
+            train_elapsed_sec += step_elapsed_sec
+            if skip_stream_a_augmentation:
+                if "n_r2_cells" not in extra_metrics:
+                    raise KeyError(
+                        f"Step {step}: skip_stream_a_augmentation=True requires step_fn to report 'n_r2_cells'"
+                    )
+                n_r2_cells = float(extra_metrics["n_r2_cells"])
+                if not math.isfinite(n_r2_cells) or int(round(n_r2_cells)) < 1:
+                    raise ValueError(f"Step {step}: invalid n_r2_cells={n_r2_cells!r}")
+                step_sample_count = int(round(n_r2_cells))
+            else:
+                step_sample_count = len(step_items)
+            rows_seen += step_sample_count
 
-                    val_row = make_val_row(
+            step_rows.append(
+                {
+                    "step": step,
+                    "epoch": epoch,
+                    "dataset": dataset_name,
+                    "sample_items": step_sample_count,
+                    "rows_seen": rows_seen,
+                    "ce_loss": step_ce_loss,
+                    "grad_norm": grad_norm,
+                    "was_clipped": float(grad_norm > config.grad_clip),
+                    "lr": current_lr,
+                    "fwd_ms": fwd_ms,
+                    "bwd_ms": bwd_ms,
+                    "step_ms": step_elapsed_sec * 1000.0,
+                    **marginal_stats,
+                    **extra_metrics,
+                }
+            )
+            step_bar.update(1)
+            if step % postfix_every == 0 or step == total_steps:
+                recent_steps = step_rows[-effective_rolling_steps:]
+                postfix_fields = {
+                    "ds": dataset_name,
+                    "ce": f"{float(np.mean([row['ce_loss'] for row in recent_steps])):.4f}",
+                }
+                if skip_stream_a_augmentation:
+                    postfix_fields["r2_cells"] = f"{float(np.mean([row['sample_items'] for row in recent_steps])):.1f}"
+                else:
+                    postfix_fields["mean_n"] = f"{float(np.mean([row['mean_marginal_n'] for row in recent_steps])):.1f}"
+                postfix_fields["step_ms"] = f"{float(np.mean([row['step_ms'] for row in recent_steps])):.1f}"
+                step_bar.set_postfix(**postfix_fields)
+
+            due_validator_names = validators_due(step, total_steps, validator_names, config)
+            if due_validator_names:
+                due_validators = {name: validators[name] for name in due_validator_names}
+                last_validation = validate_all(model, due_validators, val_bar)
+                val_bar.set_description("validation (idle)")
+
+                prev_val_step = int(val_rows[-1]["step"])
+                interval_ces = [row["ce_loss"] for row in step_rows if row["step"] > prev_val_step]
+                interval_train_ce = float(np.mean(interval_ces)) if interval_ces else float("nan")
+
+                val_row = make_val_row(
+                    step=step,
+                    epoch=epoch,
+                    rows_seen=rows_seen,
+                    train_ce=interval_train_ce,
+                    validator_names=validator_names,
+                    validation=last_validation,
+                    lr=current_lr,
+                    train_elapsed_sec=train_elapsed_sec,
+                    null_ce_by_validator=null_ce_by_validator,
+                )
+                val_rows.append(val_row)
+
+                new_best_staged = False
+                best_eligible = (
+                    set(due_validator_names) == set(validator_names)
+                    if is_composite_best
+                    else best_validator in due_validator_names
+                )
+                if best_eligible:
+                    selection_value = float(val_row[selected_metric])
+                    if not math.isfinite(selection_value):
+                        raise ValueError(
+                            f"Step {step}: non-finite selection metric {selected_metric}={selection_value}"
+                        )
+                    if runs.is_better(selection_value, best["value"], selected_mode):
+                        best = {
+                            "metric": selected_metric,
+                            "mode": selected_mode,
+                            "step": step,
+                            "value": selection_value,
+                        }
+                        best_validation = dict(last_validation)
+                        best_row = dict(val_row)
+                        runs.save_pending_best(run_dir, model, best)
+                        new_best_staged = True
+
+                runs.write_tables(run_dir, step_rows, val_rows)
+                runs.write_validation_tables(run_dir, step, last_validation)
+
+                runs.save_last(
+                    run_dir,
+                    _build_resume_state(
                         step=step,
-                        epoch=epoch,
+                        model=model,
+                        optimizer=optimizer,
+                        scheduler=scheduler,
+                        rng=rng,
                         rows_seen=rows_seen,
-                        train_ce=interval_train_ce,
-                        validator_names=validator_names,
-                        validation=last_validation,
-                        lr=current_lr,
                         train_elapsed_sec=train_elapsed_sec,
-                        null_ce_by_validator=null_ce_by_validator,
+                        step_rows=step_rows,
+                        val_rows=val_rows,
+                        best=best,
+                        best_validation=best_validation,
+                        best_row=best_row,
+                        last_validation=last_validation,
+                    ),
+                )
+                if new_best_staged:
+                    runs.promote_pending_best(run_dir)
+                if display_ui is not None:
+                    display_ui.update_table(val_rows, best)
+                    display_ui.redraw(step_rows, val_rows, best)
+                else:
+                    metric_bits = " ".join(
+                        f"{name}[ce={val_row[f'{name}/ce']:.5f}, "
+                        f"ce/null={val_row[f'{name}/ce_over_null']:.5f}, "
+                        f"dist_kl={val_row[f'{name}/dist_kl']:.5f}]"
+                        for name in due_validator_names
                     )
-                    val_rows.append(val_row)
-
-                    new_best_staged = False
-                    best_eligible = (
-                        set(due_validator_names) == set(validator_names)
-                        if is_composite_best
-                        else best_validator in due_validator_names
+                    print(
+                        f"[step {step:4d}/{total_steps} | ep {epoch}/{config.epochs}] "
+                        f"train_ce={interval_train_ce:.5f} lr={current_lr:.2e} {metric_bits} | "
+                        f"best {best['metric']}={best['value']:.5f} @{best['step']} | "
+                        f"elapsed={train_elapsed_sec:.0f}s",
+                        flush=True,
                     )
-                    if best_eligible:
-                        selection_value = float(val_row[selected_metric])
-                        if not math.isfinite(selection_value):
-                            raise ValueError(
-                                f"Step {step}: non-finite selection metric {selected_metric}={selection_value}"
-                            )
-                        if runs.is_better(selection_value, best["value"], selected_mode):
-                            best = {
-                                "metric": selected_metric,
-                                "mode": selected_mode,
-                                "step": step,
-                                "value": selection_value,
-                            }
-                            best_validation = dict(last_validation)
-                            best_row = dict(val_row)
-                            runs.save_pending_best(run_dir, model, best)
-                            new_best_staged = True
-
-                    runs.write_tables(run_dir, step_rows, val_rows)
-                    runs.write_validation_tables(run_dir, step, last_validation)
-
-                    next_sample_idx = sample_idx + 1
-                    finished_epoch = next_sample_idx == len(epoch_samples)
-                    next_epoch = epoch + 1 if finished_epoch else epoch
-                    next_plan = None if finished_epoch else epoch_plan
-                    next_idx = 0 if finished_epoch else next_sample_idx
-
-                    runs.save_last(
-                        run_dir,
-                        build_resume_state(
-                            step=step,
-                            model=model,
-                            optimizer=optimizer,
-                            scheduler=scheduler,
-                            rng=rng,
-                            epoch=next_epoch,
-                            sample_index=next_idx,
-                            epoch_plan=next_plan,
-                            rows_seen=rows_seen,
-                            train_elapsed_sec=train_elapsed_sec,
-                            step_rows=step_rows,
-                            val_rows=val_rows,
-                            best=best,
-                            best_validation=best_validation,
-                            best_row=best_row,
-                            last_validation=last_validation,
-                        ),
-                    )
-                    if new_best_staged:
-                        runs.promote_pending_best(run_dir)
-                    if display_ui is not None:
-                        display_ui.update_table(val_rows, best)
-                        display_ui.redraw(step_rows, val_rows, best)
-                    else:
-                        metric_bits = " ".join(
-                            f"{name}[ce={val_row[f'{name}/ce']:.5f}, "
-                            f"ce/null={val_row[f'{name}/ce_over_null']:.5f}, "
-                            f"dist_kl={val_row[f'{name}/dist_kl']:.5f}]"
-                            for name in due_validator_names
-                        )
-                        print(
-                            f"[step {step:4d}/{total_steps} | ep {epoch}/{config.epochs}] "
-                            f"train_ce={interval_train_ce:.5f} lr={current_lr:.2e} {metric_bits} | "
-                            f"best {best['metric']}={best['value']:.5f} @{best['step']} | "
-                            f"elapsed={train_elapsed_sec:.0f}s",
-                            flush=True,
-                        )
 
         missing_for_best = [name for name in validator_names if name not in best_validation]
         if missing_for_best:
@@ -738,6 +794,8 @@ def run_marginal_training(
             "regime_name": config.regime_name,
             "total_steps": total_steps,
             "epochs": config.epochs,
+            "stream_a_sha256": compiled_a.sha256,
+            "stream_b_sha256": stream_b_sha256,
             "rows_seen": rows_seen,
             "train_elapsed_sec": round(train_elapsed_sec, 3),
             "mean_step_ms": round(float(step_df["step_ms"].mean()), 2),

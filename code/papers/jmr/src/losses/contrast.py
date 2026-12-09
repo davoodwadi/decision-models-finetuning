@@ -288,11 +288,8 @@ def contrast_loss_step(
 
 def make_contrast_step_fn(
     loss_config: ContrastLossConfig,
-) -> Callable[
-    [object, list[dict], int, str, random.Random, HtmlProgress | NullProgress | None],
-    tuple[float, dict[str, float]],
-]:
-    """Bind `loss_config` into a drop-in `step_fn` matching `src.training.marginal_trainer.run_marginal_training`."""
+) -> Callable[..., tuple[float, dict[str, float]]]:
+    """Bind `loss_config` into a `step_fn(model, items, micro_chunk, device, rng, chunk_bar, *, step)` for the trainer."""
     if not isinstance(loss_config, ContrastLossConfig):
         raise TypeError(f"Expected ContrastLossConfig, got {type(loss_config).__name__}")
 
@@ -303,7 +300,10 @@ def make_contrast_step_fn(
         device: str,
         rng: random.Random,
         chunk_bar: HtmlProgress | NullProgress | None = None,
+        *,
+        step: int,
     ) -> tuple[float, dict[str, float]]:
+        del step  # The contrast loss has no per-step schedule beyond the Stream A batch
         return contrast_loss_step(
             model,
             sample_items,

@@ -315,3 +315,139 @@ def compute_human_split_half(
         "n_questions": int(len(prepared_questions)),
     }
     return summary, by_attr
+
+
+def compute_human_segment_split_half(
+    raw_df: pd.DataFrame,
+    *,
+    attributes: Sequence[str],
+    level_order: dict[str, Sequence[str]],
+    n_splits: int = 20,
+    seed: int = 42,
+) -> pd.DataFrame:
+    """Human split-half ceiling for the live validation segment metrics (dashboard "Live per-attribute").
+
+    The live validator logs, per `attribute=level` segment, the human answer position averaged over the
+    validator's questions (`segment_table`). The dashboard compares model and human segment positions with:
+
+    - Segment R² proxy: `1 - Σ(Δm - Δh)² / ΣΔh²` on level-centered (unweighted level mean) positions
+    - Contrast r: Pearson r of the same centered positions (defined for >= 3 levels)
+
+    This function answers "what would a second, independent half of the human sample score?". Within each
+    `(qid, attribute, level)` cell with `n >= 2`, respondents are split randomly 50/50 into Half A and Half B;
+    each half's segment position is the mean over questions of its cell mean answer position (option scores
+    `[0, 1/(K-1), ..., 1]`, matching `answer_position`). Half B plays the model and Half A the human. Values
+    are combined over `n_splits` random partitions: the R² is pooled (`1 - ΣSSE / ΣSS_A` over splits), because a
+    per-split ratio explodes when an attribute's human level differences are close to zero, and r is the mean
+    over splits. Like `compute_human_split_half`, each half has half the respondents, so this is a conservative
+    ceiling.
+
+    Parameters
+    ----------
+    raw_df:
+        Respondent-level rows with `qid`, `option_codes`, `answer_code`, and every column in `attributes`.
+    attributes:
+        Demographic columns to evaluate.
+    level_order:
+        attribute -> levels in `persona_spec.yaml` order (the live segment order).
+    n_splits:
+        Number of random half splits to average.
+    seed:
+        RNG seed for deterministic splits.
+
+    Returns
+    -------
+    DataFrame indexed by attribute with `segment_r2_split_half` (pooled), `segment_r2_split_half_median`
+    (median of per-split values), `contrast_r_split_half`, `contrast_r_split_half_sd` (NaN for < 3 levels),
+    `n_levels`, `n_questions`.
+    """
+    required_raw = ("qid", "option_codes", "answer_code", *attributes)
+    missing = [col for col in required_raw if col not in raw_df.columns]
+    if missing:
+        raise KeyError(f"raw_df is missing required columns: {missing}")
+    if n_splits < 2:
+        raise ValueError(f"n_splits must be >= 2 for a standard deviation, got {n_splits}")
+    attr_list = [str(a) for a in attributes]
+    unknown_attrs = [a for a in attr_list if a not in level_order]
+    if unknown_attrs:
+        raise KeyError(f"level_order is missing attributes: {unknown_attrs}")
+
+    # 1. Per question: scalar answer scores in [0, 1], grouped by (attribute, level) cells with n >= 2
+    #    cells_by_attr[attr][level] = list of per-question score arrays
+    cells_by_attr: dict[str, dict[str, list[np.ndarray]]] = {attr: {} for attr in attr_list}
+    n_questions_by_attr: dict[str, set[str]] = {attr: set() for attr in attr_list}
+    for qid, q_df in raw_df.groupby("qid", sort=False):
+        codes = [int(c) for c in q_df["option_codes"].iloc[0]]
+        scores = option_score_vector(len(codes))
+        code_to_score = {code: float(scores[idx]) for idx, code in enumerate(codes)}
+        y_series = q_df["answer_code"].astype(int).map(code_to_score)
+        if y_series.isna().any():
+            raise ValueError(f"{qid}: answer_code values do not match option_codes {codes}")
+        y_all = y_series.to_numpy(dtype=np.float64)
+        for attr in attr_list:
+            col = q_df[attr]
+            valid_mask = col.notna().to_numpy()
+            levels = col.to_numpy()[valid_mask].astype(str)
+            y_valid = y_all[valid_mask]
+            for level in pd.unique(levels):
+                level_scores = y_valid[levels == level]
+                # A cell needs >= 2 respondents to split into two non-empty halves
+                if len(level_scores) >= 2:
+                    cells_by_attr[attr].setdefault(str(level), []).append(level_scores)
+                    n_questions_by_attr[attr].add(str(qid))
+
+    rng = np.random.default_rng(seed)
+    rows = []
+    for attr in attr_list:
+        # 2. Live segment order: persona_spec.yaml level order, restricted to realized levels
+        unknown_levels = sorted(set(cells_by_attr[attr]) - set(level_order[attr]))
+        if unknown_levels:
+            raise ValueError(f"{attr}: levels {unknown_levels} are not in persona_spec.yaml")
+        ordered_levels = [lvl for lvl in level_order[attr] if lvl in cells_by_attr[attr]]
+        if len(ordered_levels) < 2:
+            raise ValueError(f"{attr}: expected >= 2 splittable levels, got {ordered_levels}")
+
+        # 3. Repeated random half splits: segment positions per half, then the two live metrics
+        sse_values: list[float] = []
+        ss_a_values: list[float] = []
+        r_values: list[float] = []
+        for _ in range(n_splits):
+            position_a = np.empty(len(ordered_levels), dtype=np.float64)
+            position_b = np.empty(len(ordered_levels), dtype=np.float64)
+            for level_idx, level in enumerate(ordered_levels):
+                half_a_means = []
+                half_b_means = []
+                for level_scores in cells_by_attr[attr][level]:
+                    perm = rng.permutation(len(level_scores))
+                    half = len(level_scores) // 2
+                    half_a_means.append(float(level_scores[perm[:half]].mean()))
+                    half_b_means.append(float(level_scores[perm[half:]].mean()))
+                position_a[level_idx] = float(np.mean(half_a_means))
+                position_b[level_idx] = float(np.mean(half_b_means))
+            centered_a = position_a - position_a.mean()
+            centered_b = position_b - position_b.mean()
+            ss_a = float(np.sum(centered_a**2))
+            if ss_a <= 0.0:
+                raise ValueError(f"{attr}: Half A has zero between-level variance")
+            sse_values.append(float(np.sum((centered_b - centered_a) ** 2)))
+            ss_a_values.append(ss_a)
+            if len(ordered_levels) >= 3:
+                ss_b = float(np.sum(centered_b**2))
+                if ss_b <= 0.0:
+                    raise ValueError(f"{attr}: Half B has zero between-level variance")
+                r_values.append(float(np.dot(centered_a, centered_b)) / float(np.sqrt(ss_a * ss_b)))
+
+        rows.append(
+            {
+                "attribute": attr,
+                "segment_r2_split_half": 1.0 - float(np.sum(sse_values)) / float(np.sum(ss_a_values)),
+                "segment_r2_split_half_median": float(
+                    np.median(1.0 - np.asarray(sse_values) / np.asarray(ss_a_values))
+                ),
+                "contrast_r_split_half": float(np.mean(r_values)) if r_values else float("nan"),
+                "contrast_r_split_half_sd": float(np.std(r_values, ddof=1)) if r_values else float("nan"),
+                "n_levels": len(ordered_levels),
+                "n_questions": len(n_questions_by_attr[attr]),
+            }
+        )
+    return pd.DataFrame(rows).set_index("attribute")

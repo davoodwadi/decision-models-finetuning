@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import itertools
 import math
 import random
 
@@ -13,44 +14,42 @@ import torch.nn.functional as F
 
 from data.base import build_long_records
 from src.evaluation.het_metrics import compute_het_metrics, option_score_vector
+from src.losses.common import encode_batch_views_soft
 from src.losses.het_r2.config import HetR2LossConfig
-from src.losses.het_r2.step import (
-    _validate_q_batches,
-    compute_block_het_r2_loss,
-    het_r2_loss_step,
-    make_het_r2_step_fn,
-)
-from src.losses.het_r2.table import build_het_r2_table
+from src.losses.het_r2.step import compute_block_het_r2_loss, het_r2_loss_step, make_het_r2_step_fn
+from src.losses.het_r2.table import HetR2Table, build_het_r2_table
 
 
 def verify_het_r2_loss_exact(
     *,
-    num_questions: int = 4,
+    num_options_by_question: tuple[int, ...] = (4, 3, 5, 4),
     num_levels_per_attr: tuple[int, ...] = (2, 5, 6),
-    num_options: int = 4,
     w_r2: float = 1.5,
     w_marg_ce: float = 0.5,
     micro_chunk: int = 3,
     tol: float = 1e-11,
     seed: int = 0,
 ) -> dict[str, float]:
-    """Verify on CPU: epoch-mean `L_r2 == 1 - R2_het_avg`, population-weighted `L_marg_ce`, and 1/2-pass parity."""
-    gen = torch.Generator(device="cpu").manual_seed(seed)
-    scores_np = option_score_vector(num_options)
-    scores_t = torch.tensor(scores_np, dtype=torch.float64)
-    attr_names = [f"attr_{i}" for i in range(len(num_levels_per_attr))]
+    """Verify on CPU: full-table `L_r2 == 1 - R2_het_avg`, population-weighted `L_marg_ce`, and 1/2-pass parity.
 
-    # 1. Generate synthetic multi-question, multi-attribute dataset with unequal B_q and partial coverage
+    Questions have different option counts, so each block must use its own option scores. With every block in
+    one step (`s = M`) the uniform block weight `M / (s * A)` is `1 / A`, so the step loss equals the full objective.
+    """
+    gen = torch.Generator(device="cpu").manual_seed(seed)
+    num_questions = len(num_options_by_question)
+    attr_names = [f"attr_{i}" for i in range(len(num_levels_per_attr))]
+    max_options = max(num_options_by_question)
+
+    # 1. Generate a synthetic multi-question, multi-attribute, mixed-K dataset with partial attribute coverage
     hidden_dim = 6
     x_by_block: dict[tuple[int, str], torch.Tensor] = {}
     meta_by_block: dict[tuple[int, str], tuple[np.ndarray, np.ndarray, np.ndarray, float]] = {}
     attrs_by_q: dict[int, list[str]] = {q_idx: [] for q_idx in range(num_questions)}
     attr_dens = {a: 0.0 for a in attr_names}
     attr_q_counts = {a: 0 for a in attr_names}
-    q_batches = {q_idx: 1 + (2 * q_idx) % 5 for q_idx in range(num_questions)}
-    total_epoch_batches = sum(q_batches.values())
 
-    for q_idx in range(num_questions):
+    for q_idx, num_options in enumerate(num_options_by_question):
+        scores_np = option_score_vector(num_options)
         sigma_q = float(0.2 + 0.1 * (q_idx % 3))
         for attr_idx, (attr, g_size) in enumerate(zip(attr_names, num_levels_per_attr, strict=True)):
             # Drop one attribute on q_idx=0 (when >= 2 questions and >= 2 attrs) to verify partial coverage |Q_d| < Q
@@ -72,9 +71,22 @@ def verify_het_r2_loss_exact(
     num_total_attrs = float(len(attr_names))
     rms_shift = math.sqrt(sum(attr_dens[a] / float(attr_q_counts[a]) for a in attr_names) / num_total_attrs)
 
-    # 2. Naive full-epoch autograd reference across all T = sum_q B_q steps
-    weight_ref = torch.randn((hidden_dim, num_options), generator=gen, dtype=torch.float64, requires_grad=True)
-    bias_ref = torch.randn((num_options,), generator=gen, dtype=torch.float64, requires_grad=True)
+    def block_tensors(q_idx: int, attr: str) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, float]:
+        counts, weights, targets, sigma_q = meta_by_block[(q_idx, attr)]
+        scores_np = option_score_vector(num_options_by_question[q_idx])
+        mu_h = targets @ scores_np
+        d_t = torch.tensor((mu_h - float(np.dot(weights, mu_h))) / sigma_q, dtype=torch.float64)
+        return (
+            torch.tensor(scores_np, dtype=torch.float64),
+            torch.tensor(weights, dtype=torch.float64),
+            torch.tensor(targets, dtype=torch.float64),
+            d_t,
+            sigma_q,
+        )
+
+    # 2. Naive full-table autograd reference: every block once with weight 1 / (A * D_d) (resp. 1 / (A * Q_d))
+    weight_ref = torch.randn((hidden_dim, max_options), generator=gen, dtype=torch.float64, requires_grad=True)
+    bias_ref = torch.randn((max_options,), generator=gen, dtype=torch.float64, requires_grad=True)
 
     pred_rows: list[dict[str, object]] = []
     ref_r2_sum = torch.zeros((), dtype=torch.float64)
@@ -82,33 +94,25 @@ def verify_het_r2_loss_exact(
     expected_full_table_ce = 0.0
 
     for q_idx in range(num_questions):
-        b_q = q_batches[q_idx]
-        step_attr_factor = float(total_epoch_batches) / (float(b_q) * num_total_attrs)
+        k = num_options_by_question[q_idx]
         for attr in attrs_by_q[q_idx]:
-            counts, weights, targets, sigma_q = meta_by_block[(q_idx, attr)]
-            logits = x_by_block[(q_idx, attr)] @ weight_ref + bias_ref
+            counts, _, targets, _ = meta_by_block[(q_idx, attr)]
+            scores_t, w_t, t_t, d_t, sigma_q = block_tensors(q_idx, attr)
+            logits = x_by_block[(q_idx, attr)] @ weight_ref[:, :k] + bias_ref[:k]
             probs = F.softmax(logits, dim=-1)
             log_probs = F.log_softmax(logits, dim=-1)
 
-            w_t = torch.tensor(weights, dtype=torch.float64)
-            t_t = torch.tensor(targets, dtype=torch.float64)
-            mu_h = targets @ scores_np
-            d_t = torch.tensor((mu_h - float(np.dot(weights, mu_h))) / sigma_q, dtype=torch.float64)
-
-            scale = step_attr_factor / attr_dens[attr]
-            ce_scale = step_attr_factor / float(attr_q_counts[attr])
             b_loss, _ = compute_block_het_r2_loss(
                 logits,
                 option_scores=scores_t,
                 weights=w_t,
                 human_deltas=d_t,
                 sigma_q=sigma_q,
-                block_scale=scale,
+                block_scale=1.0 / (num_total_attrs * attr_dens[attr]),
             )
             b_pop_ce = -(w_t.unsqueeze(-1) * t_t * log_probs).sum()
-            step_weight = float(b_q) / float(total_epoch_batches)
-            ref_r2_sum = ref_r2_sum + b_loss * step_weight
-            ref_ce_sum = ref_ce_sum + (ce_scale * b_pop_ce) * step_weight
+            ref_r2_sum = ref_r2_sum + b_loss
+            ref_ce_sum = ref_ce_sum + b_pop_ce / (num_total_attrs * float(attr_q_counts[attr]))
             expected_full_table_ce += float(b_pop_ce.detach().item()) / (num_total_attrs * float(attr_q_counts[attr]))
 
             p_np = probs.detach().numpy()
@@ -130,13 +134,11 @@ def verify_het_r2_loss_exact(
     loss_parity_diff = abs(float(ref_r2_sum.item()) - expected_one_minus_r2)
     if loss_parity_diff > tol:
         raise AssertionError(
-            f"epoch_mean(L_r2)={float(ref_r2_sum.item()):.12f} != 1 - R2_het_avg={expected_one_minus_r2:.12f}"
+            f"full-table L_r2={float(ref_r2_sum.item()):.12f} != 1 - R2_het_avg={expected_one_minus_r2:.12f}"
         )
     ce_parity_diff = abs(float(ref_ce_sum.item()) - expected_full_table_ce)
     if ce_parity_diff > tol:
-        raise AssertionError(
-            f"epoch_mean(L_marg_ce)={float(ref_ce_sum.item()):.12f} != expected={expected_full_table_ce:.12f}"
-        )
+        raise AssertionError(f"full-table L_marg_ce={float(ref_ce_sum.item()):.12f} != expected={expected_full_table_ce:.12f}")
 
     ref_total = (w_r2 * rms_shift) * ref_r2_sum + w_marg_ce * ref_ce_sum
     ref_total.backward()
@@ -146,22 +148,17 @@ def verify_het_r2_loss_exact(
     bias_mc = bias_ref.detach().clone().requires_grad_(True)
 
     for q_idx in range(num_questions):
-        b_q = q_batches[q_idx]
-        step_attr_factor = float(total_epoch_batches) / (float(b_q) * num_total_attrs)
-        step_weight = float(b_q) / float(total_epoch_batches)
+        k = num_options_by_question[q_idx]
         for attr in attrs_by_q[q_idx]:
-            counts, weights, targets, sigma_q = meta_by_block[(q_idx, attr)]
+            counts = meta_by_block[(q_idx, attr)][0]
             x = x_by_block[(q_idx, attr)]
-            w_t = torch.tensor(weights, dtype=torch.float64)
-            t_t = torch.tensor(targets, dtype=torch.float64)
-            mu_h = targets @ scores_np
-            d_t = torch.tensor((mu_h - float(np.dot(weights, mu_h))) / sigma_q, dtype=torch.float64)
-            scale = (step_attr_factor / attr_dens[attr]) * step_weight
-            ce_scale = (step_attr_factor / float(attr_q_counts[attr])) * step_weight
+            scores_t, w_t, t_t, d_t, sigma_q = block_tensors(q_idx, attr)
+            scale = 1.0 / (num_total_attrs * attr_dens[attr])
+            ce_scale = 1.0 / (num_total_attrs * float(attr_q_counts[attr]))
 
             g_size = len(counts)
             if g_size <= micro_chunk:
-                logits = x @ weight_mc + bias_mc
+                logits = x @ weight_mc[:, :k] + bias_mc[:k]
                 log_probs = F.log_softmax(logits, dim=-1)
                 b_loss, _ = compute_block_het_r2_loss(
                     logits,
@@ -177,7 +174,7 @@ def verify_het_r2_loss_exact(
                 obj.backward()
             else:
                 with torch.no_grad():
-                    full_logits = x @ weight_mc + bias_mc
+                    full_logits = x @ weight_mc[:, :k] + bias_mc[:k]
                     _, d_probs = compute_block_het_r2_loss(
                         full_logits,
                         option_scores=scores_t,
@@ -189,7 +186,7 @@ def verify_het_r2_loss_exact(
                     g_probs = (w_r2 * rms_shift) * d_probs
                 for start in range(0, g_size, micro_chunk):
                     end = min(start + micro_chunk, g_size)
-                    sub_logits = x[start:end] @ weight_mc + bias_mc
+                    sub_logits = x[start:end] @ weight_mc[:, :k] + bias_mc[:k]
                     sub_log_probs = F.log_softmax(sub_logits, dim=-1)
                     sub_probs = sub_log_probs.exp()
                     sub_obj = (sub_probs * g_probs[start:end]).sum() + (w_marg_ce * ce_scale) * (
@@ -210,11 +207,17 @@ def verify_het_r2_loss_exact(
         "max_weight_grad_diff": max_w_diff,
         "max_bias_grad_diff": max_b_diff,
         "end_to_end_max_grad_diff": e2e["max_grad_diff"],
+        "end_to_end_r2_parity_diff": e2e["r2_parity_diff"],
+        "subset_expectation_max_diff": e2e["subset_expectation_max_diff"],
     }
 
 
 class _ToyLinearKevModel:
-    """Deterministic CPU linear mock matching `encode_batch_views_soft` / `forward_encoded_chunk_logits`."""
+    """Deterministic CPU linear mock matching `encode_batch_views_soft` / `forward_encoded_chunk_logits(_ragged)`.
+
+    A question with `K <= num_options` options uses the first `K` columns of `weight` / entries of `bias`, so one
+    model serves batches that mix questions with different option counts.
+    """
 
     def __init__(self, hidden_dim: int, num_options: int, *, seed: int = 0) -> None:
         self._gen = torch.Generator(device="cpu").manual_seed(seed)
@@ -237,41 +240,39 @@ class _ToyLinearKevModel:
             self._features[key] = torch.randn((self.hidden_dim,), generator=self._gen, dtype=torch.float64)
         return self._features[key]
 
-    def prepare(self, view: dict) -> tuple[torch.Tensor, list[dict[str, torch.Tensor]]]:
+    def prepare(self, view: dict) -> tuple[tuple[torch.Tensor, int], list[dict[str, torch.Tensor]]]:
         qids = list(view["questions"].keys())
         if len(qids) != 1:
             raise ValueError(f"Expected single-question view, got {qids!r}")
         qid = qids[0]
         q_spec = view["questions"][qid]
         n_opts = len(q_spec["criteria"])
+        if n_opts > self.num_options:
+            raise ValueError(f"{qid} has {n_opts} options but the toy model supports at most {self.num_options}")
         target = torch.tensor([float(q_spec["target"][str(i)]) for i in range(n_opts)], dtype=torch.float64)
-        return self._feature_for(qid, str(view["state"])), [{"target": target}]
+        return (self._feature_for(qid, str(view["state"])), n_opts), [{"target": target}]
 
-    def forward(self, encoded_chunk: Sequence[torch.Tensor], *, shared_prefix: bool = False) -> list[list[torch.Tensor]]:
+    def forward(
+        self, encoded_chunk: Sequence[tuple[torch.Tensor, int]], *, shared_prefix: bool = False
+    ) -> list[list[torch.Tensor]]:
         del shared_prefix
-        return [[feat @ self.weight + self.bias] for feat in encoded_chunk]
+        return [[feat @ self.weight[:, :n_opts] + self.bias[:n_opts]] for feat, n_opts in encoded_chunk]
 
 
-def verify_het_r2_step_end_to_end(*, tol: float = 1e-11, seed: int = 0) -> dict[str, float]:
-    """End-to-end CPU check of `build_het_r2_table`, `_validate_q_batches`, `make_het_r2_step_fn`, and `het_r2_loss_step`."""
-    py_rng = random.Random(seed)
-    np_rng = np.random.default_rng(seed)
-
-    default_cfg = HetR2LossConfig()
-    if default_cfg.min_attr_den_ratio != 1.0 or not default_cfg.normalize_r2_by_rms_shift:
-        raise AssertionError(f"Unexpected HetR2LossConfig defaults: {default_cfg}")
-
-    attributes = ("gender", "region", "age")
+def _toy_survey_df() -> pd.DataFrame:
+    """Four toy questions (three 4-option, one 3-option) x 48 respondents with gender / region / age personas."""
+    np_rng = np.random.default_rng(0)
     genders = ("Male", "Female")
     regions = ("Northeast", "Midwest", "South", "West")
     ages = ("18-24", "25-34", "35-44", "45-54", "55-64", "65+")
-    option_codes = [1, 2, 3, 4]
-    option_texts = ["Strongly disagree", "Disagree", "Agree", "Strongly agree"]
-    num_options = len(option_codes)
-
     rows: list[dict[str, object]] = []
-    qids = ("toy:q0", "toy:q1", "toy:q2")
-    for q_idx, qid in enumerate(qids):
+    for q_idx, (qid, num_options) in enumerate((("toy:q0", 4), ("toy:q1", 4), ("toy:q2", 4), ("toy:q3", 3))):
+        option_codes = list(range(1, num_options + 1))
+        option_texts = (
+            ["Strongly disagree", "Disagree", "Agree", "Strongly agree"]
+            if num_options == 4
+            else ["Low", "Medium", "High"]
+        )
         for r_idx in range(48):
             g_val = None if q_idx == 0 else genders[r_idx % len(genders)]
             reg_val = regions[(r_idx + q_idx) % len(regions)]
@@ -297,7 +298,105 @@ def verify_het_r2_step_end_to_end(*, tol: float = 1e-11, seed: int = 0) -> dict[
                     "age": age_val,
                 }
             )
-    raw_df = pd.DataFrame(rows)
+    return pd.DataFrame(rows)
+
+
+def _toy_items(raw_df: pd.DataFrame, attributes: Sequence[str], qid: str, n_rows: int) -> list[dict]:
+    """Real `build_long_records` single-question training items for the first `n_rows` respondents of `qid`."""
+    sub_df = raw_df[raw_df["qid"] == qid].head(n_rows).copy()
+    num_options = len(sub_df["option_codes"].iloc[0])
+    target = np.linspace(1.0, float(num_options), num_options)
+    sub_df["target_probs"] = [target / target.sum() for _ in range(len(sub_df))]
+    recs = build_long_records(
+        sub_df,
+        persona_cols=list(attributes),
+        include_country=False,
+        year="toy",
+        human_dist_col="target_probs",
+    )
+    return [
+        {
+            "dataset": "toy",
+            "caseid": str(rec["CASEID"]),
+            "qids": [qid],
+            "num_options": [num_options],
+            "record": rec,
+            "y_flat": torch.tensor(np.asarray(rec["human_dist"], dtype=np.float64), dtype=torch.float64),
+        }
+        for rec in recs
+    ]
+
+
+def _naive_full_table_reference(
+    model: _ToyLinearKevModel,
+    batch: list[dict],
+    table: HetR2Table,
+    cfg: HetR2LossConfig,
+    *,
+    with_stream_a: bool,
+) -> tuple[torch.Tensor, float, float]:
+    """Plain autograd objective of a full-table step (`s = M`): returns `(total, r2_loss, marginal_ce_loss)`."""
+    eff_dens = table.effective_denominators(den_mode=cfg.den_mode, min_attr_den_ratio=cfg.min_attr_den_ratio)
+    rms = table.rms_human_shift() if cfg.normalize_r2_by_rms_shift else 1.0
+    num_attrs = float(len(table.attributes))
+    total = torch.zeros((), dtype=torch.float64)
+    if with_stream_a:
+        encoded = encode_batch_views_soft(model, batch, random.Random(0))
+        ce = torch.zeros((), dtype=torch.float64)
+        for item_logits, item in zip(model.forward(encoded), batch, strict=True):
+            ce = ce - (item["y_flat"] * F.log_softmax(item_logits[0], dim=-1)).sum()
+        total = total + cfg.w_ce * ce / float(len(batch))
+    r2_sum = torch.zeros((), dtype=torch.float64)
+    ce_sum = torch.zeros((), dtype=torch.float64)
+    for blocks in table.blocks_by_qid.values():
+        for block in blocks:
+            encoded = encode_batch_views_soft(model, list(block.items), random.Random(0))
+            logits = torch.stack([row[0] for row in model.forward(encoded)], dim=0)
+            b_loss, _ = compute_block_het_r2_loss(
+                logits,
+                option_scores=torch.tensor(option_score_vector(block.num_options), dtype=torch.float64),
+                weights=block.weights_t,
+                human_deltas=block.human_deltas_t,
+                sigma_q=block.sigma_q,
+                block_scale=1.0 / (num_attrs * eff_dens[block.attribute]),
+            )
+            r2_sum = r2_sum + b_loss
+            pop_ce = -(block.weights_t.unsqueeze(-1) * block.target_probs_t * F.log_softmax(logits, dim=-1)).sum()
+            ce_sum = ce_sum + pop_ce / (num_attrs * float(table.attr_question_counts[block.attribute]))
+    total = total + (cfg.w_r2 * rms) * r2_sum + cfg.w_marginal_ce * ce_sum
+    return total, float(r2_sum.item()), float(ce_sum.item())
+
+
+class _FixedSubsetRng(random.Random):
+    """`random.Random` whose `sample` returns a fixed index subset of the population (for exhaustive expectations)."""
+
+    def __init__(self, indices: tuple[int, ...], base_seed: int) -> None:
+        super().__init__(base_seed)
+        self._indices = indices
+
+    def sample(self, population, k, *, counts=None):
+        del counts
+        if k != len(self._indices):
+            raise AssertionError(f"Expected k={len(self._indices)}, got {k}")
+        return [population[i] for i in self._indices]
+
+
+def verify_het_r2_step_end_to_end(*, tol: float = 1e-11, seed: int = 0) -> dict[str, float]:
+    """End-to-end CPU check of `build_het_r2_table`, `make_het_r2_step_fn`, and `het_r2_loss_step` on mixed batches.
+
+    Batches mix questions with 4 and 3 options. Checks: exact parity with a naive full-table autograd reference
+    (Stream A + B), full-table `r2_loss == 1 - R2_het_avg` via `compute_het_metrics`, micro-chunk invariance,
+    Stream A gradient telemetry, fail-fast batch validation, RMS-shift scaling, `den_mode`s, and exact
+    unbiasedness of uniform `s`-of-`M` block sampling by enumerating every subset.
+    """
+    py_rng = random.Random(seed)
+
+    default_cfg = HetR2LossConfig()
+    if default_cfg.min_attr_den_ratio != 1.0 or not default_cfg.normalize_r2_by_rms_shift:
+        raise AssertionError(f"Unexpected HetR2LossConfig defaults: {default_cfg}")
+
+    attributes = ("gender", "region", "age")
+    raw_df = _toy_survey_df()
 
     # 1. Fail-fast table construction checks (metadata, option_descriptions, nominal type, include_country)
     bad_df = raw_df.copy()
@@ -375,150 +474,135 @@ def verify_het_r2_step_end_to_end(*, tol: float = 1e-11, seed: int = 0) -> dict[
         raise AssertionError("build_het_r2_table failed to reject country_col listed inside attributes")
 
     table = build_het_r2_table(raw_df, dataset_name="toy", attributes=attributes, include_country=False, min_level_n=1)
+    all_blocks = [block for blocks in table.blocks_by_qid.values() for block in blocks]
+    if {block.num_options for block in all_blocks} != {3, 4}:
+        raise AssertionError("Toy table must mix 3- and 4-option blocks")
 
-    # 2. Fail-fast `_validate_q_batches`: rejects None and asymmetric key sets
-    q_batches = {"toy:q0": 1, "toy:q1": 3, "toy:q2": 2}
-    try:
-        _validate_q_batches(table, None)  # type: ignore[arg-type]
-    except TypeError:
-        pass
-    else:
-        raise AssertionError("_validate_q_batches failed to reject None")
+    # Mixed-question, mixed-K Stream A batch (3 respondents from each of the 4 questions, interleaved)
+    per_q_items = [_toy_items(raw_df, attributes, qid, 3) for qid in ("toy:q0", "toy:q1", "toy:q2", "toy:q3")]
+    mixed_batch = [item for group in zip(*per_q_items, strict=True) for item in group]
+    stub_batch = [{"dataset": item["dataset"], "qids": item["qids"], "num_options": item["num_options"]} for item in mixed_batch]
 
-    for bad_q_batches in (
-        {"toy:q0": 1, "toy:q1": 3},
-        {"toy:q0": 1, "toy:q1": 3, "toy:q2": 2, "toy:extra": 1},
-    ):
-        try:
-            _validate_q_batches(table, bad_q_batches)
-        except KeyError:
-            pass
-        else:
-            raise AssertionError(f"_validate_q_batches failed to reject mismatched keys: {sorted(bad_q_batches)}")
-
-    # Build Stream A same-question batches using real `build_long_records` items
-    sample_batches: dict[str, list[dict]] = {}
-    for qid in qids:
-        sub_df = raw_df[raw_df["qid"] == qid].head(4).copy()
-        probs_list = [np.asarray([0.1, 0.2, 0.3, 0.4], dtype=np.float64) for _ in range(len(sub_df))]
-        sub_df["target_probs"] = probs_list
-        recs = build_long_records(
-            sub_df,
-            persona_cols=list(attributes),
-            include_country=False,
-            year="toy",
-            human_dist_col="target_probs",
-        )
-        sample_batches[qid] = [
-            {
-                "dataset": "toy",
-                "caseid": str(rec["CASEID"]),
-                "qids": [qid],
-                "num_options": [num_options],
-                "record": rec,
-                "y_flat": torch.tensor(np.asarray(rec["human_dist"], dtype=np.float64), dtype=torch.float64),
-            }
-            for rec in recs
-        ]
-
-    model = _ToyLinearKevModel(hidden_dim=5, num_options=num_options, seed=seed + 17)
+    model = _ToyLinearKevModel(hidden_dim=5, num_options=4, seed=seed + 17)
     max_grad_diff = 0.0
-    target_qid = "toy:q1"
-    stub_batch = [
-        {"dataset": item["dataset"], "qids": item["qids"], "num_options": item["num_options"]}
-        for item in sample_batches[target_qid]
-    ]
+    r2_parity_diff = 0.0
 
-    # 3. End-to-end exact gradient parity for Stream A+B, Stream B only (stripped stubs), and w_r2==0 1-pass oversized
+    # 2. Full-table steps (attrs_per_step=None) match a naive autograd reference, and are micro-chunk invariant
     for w_ce, w_r2, w_marg_ce in ((1.0, 1.5, 0.5), (0.0, 1.2, 0.3), (0.0, 0.0, 1.0)):
         cfg = HetR2LossConfig(w_ce=w_ce, w_r2=w_r2, w_marginal_ce=w_marg_ce, den_mode="exact", attrs_per_step=None)
-        step_fn = make_het_r2_step_fn(cfg, table, q_batches_by_qid=q_batches)
-        step_batch = stub_batch if w_ce == 0.0 else sample_batches[target_qid]
+        step_fn = make_het_r2_step_fn(cfg, {"toy": table})
+        step_batch = stub_batch if w_ce == 0.0 else mixed_batch
 
         model.zero_grad()
-        _, info = step_fn(model, step_batch, 3, "cpu", random.Random(seed))
+        _, info = step_fn(model, step_batch, 3, "cpu", random.Random(seed), step=1)
         w_grad_step = model.weight.grad.detach().clone()
         b_grad_step = model.bias.grad.detach().clone()
 
+        model.zero_grad()
+        ref_total, ref_r2, ref_ce = _naive_full_table_reference(model, mixed_batch, table, cfg, with_stream_a=w_ce > 0.0)
+        ref_total.backward()
+        ref_diff = max(
+            float((w_grad_step - model.weight.grad).abs().max().item()),
+            float((b_grad_step - model.bias.grad).abs().max().item()),
+        )
+        max_grad_diff = max(max_grad_diff, ref_diff)
+        if ref_diff > tol:
+            raise AssertionError(f"Full-table step grad != naive reference (w_ce={w_ce}, w_r2={w_r2}): {ref_diff:.3e}")
+        if abs(info["r2_loss"] - ref_r2) > tol or abs(info["marginal_ce_loss"] - ref_ce) > tol:
+            raise AssertionError(
+                f"Full-table losses != reference: r2 {info['r2_loss']} vs {ref_r2}, ce {info['marginal_ce_loss']} vs {ref_ce}"
+            )
+
         expected_unscaled = 1.0 - info["step_r2_num"] / info["step_r2_den"]
         if abs(info["step_r2_unscaled"] - expected_unscaled) > tol:
-            raise AssertionError(
-                f"step_r2_unscaled mismatch: {info['step_r2_unscaled']} != {expected_unscaled}"
-            )
-        expected_cells = sum(len(b.items) for b in table.blocks_by_qid[target_qid])
-        if int(round(info["n_r2_cells"])) != expected_cells:
-            raise AssertionError(f"n_r2_cells={info['n_r2_cells']} != {expected_cells}")
+            raise AssertionError(f"step_r2_unscaled mismatch: {info['step_r2_unscaled']} != {expected_unscaled}")
+        expected_cells = sum(len(b.items) for b in all_blocks)
+        if int(round(info["n_r2_cells"])) != expected_cells or int(round(info["n_r2_blocks"])) != len(all_blocks):
+            raise AssertionError(f"n_r2_cells/blocks={info['n_r2_cells']}/{info['n_r2_blocks']} != {expected_cells}/{len(all_blocks)}")
         if w_ce == 0.0:
             if not math.isnan(info["grad_norm_stream_a"]):
                 raise AssertionError(f"Expected NaN grad_norm_stream_a when w_ce=0, got {info['grad_norm_stream_a']}")
         else:
-            cfg_ce_only = HetR2LossConfig(w_ce=w_ce, w_r2=0.0, w_marginal_ce=0.0)
             model.zero_grad()
             het_r2_loss_step(
                 model,
-                sample_batches[target_qid],
+                mixed_batch,
                 3,
                 "cpu",
                 random.Random(seed),
-                loss_config=cfg_ce_only,
+                loss_config=HetR2LossConfig(w_ce=w_ce, w_r2=0.0, w_marginal_ce=0.0),
                 het_r2_table=table,
-                q_batches_by_qid=q_batches,
             )
-            expected_a_norm = float(
-                (model.weight.grad.pow(2).sum() + model.bias.grad.pow(2).sum()).sqrt().item()
-            )
+            expected_a_norm = float((model.weight.grad.pow(2).sum() + model.bias.grad.pow(2).sum()).sqrt().item())
             if abs(info["grad_norm_stream_a"] - expected_a_norm) > tol:
-                raise AssertionError(
-                    f"grad_norm_stream_a mismatch: {info['grad_norm_stream_a']} != {expected_a_norm}"
-                )
+                raise AssertionError(f"grad_norm_stream_a mismatch: {info['grad_norm_stream_a']} != {expected_a_norm}")
 
         model.zero_grad()
-        _, ref_info = step_fn(model, step_batch, 64, "cpu", random.Random(seed))
+        _, wide_info = step_fn(model, step_batch, 64, "cpu", random.Random(seed), step=1)
         w_diff = float((w_grad_step - model.weight.grad).abs().max().item())
         b_diff = float((b_grad_step - model.bias.grad).abs().max().item())
         max_grad_diff = max(max_grad_diff, w_diff, b_diff)
         if w_diff > tol or b_diff > tol:
-            raise AssertionError(
-                f"End-to-end step grad mismatch (w_ce={w_ce}, w_r2={w_r2}): w_diff={w_diff:.3e}, b_diff={b_diff:.3e}"
-            )
-        if abs(info["r2_loss"] - ref_info["r2_loss"]) > tol:
-            raise AssertionError(f"r2_loss mismatch across micro_chunk sizes: {info['r2_loss']} vs {ref_info['r2_loss']}")
-        if abs(info["marginal_ce_loss"] - ref_info["marginal_ce_loss"]) > tol:
-            raise AssertionError(
-                f"marginal_ce_loss mismatch across micro_chunk sizes: {info['marginal_ce_loss']} vs {ref_info['marginal_ce_loss']}"
-            )
+            raise AssertionError(f"Micro-chunk grad mismatch (w_ce={w_ce}, w_r2={w_r2}): w={w_diff:.3e}, b={b_diff:.3e}")
+        for key in ("r2_loss", "marginal_ce_loss", "train_kl"):
+            if abs(info[key] - wide_info[key]) > tol:
+                raise AssertionError(f"{key} mismatch across micro_chunk sizes: {info[key]} vs {wide_info[key]}")
 
-    # Verify stripped stubs fail fast with KeyError when w_ce > 0
+    # 2b. Full-table r2_loss equals 1 - R2_het_avg computed independently by `compute_het_metrics`
+    cfg_full = HetR2LossConfig(w_ce=0.0, w_r2=1.0, den_mode="exact", attrs_per_step=None)
+    model.zero_grad()
+    _, full_info = make_het_r2_step_fn(cfg_full, {"toy": table})(model, stub_batch, 3, "cpu", random.Random(seed), step=1)
+    pred_rows: list[dict[str, object]] = []
+    with torch.no_grad():
+        for block in all_blocks:
+            encoded = encode_batch_views_soft(model, list(block.items), random.Random(0))
+            probs = F.softmax(torch.stack([row[0] for row in model.forward(encoded)], dim=0), dim=-1).numpy()
+            for lvl_idx, level in enumerate(block.levels):
+                pred_rows.append(
+                    {
+                        "qid": block.qid,
+                        "attribute": block.attribute,
+                        "level": level,
+                        "n_respondents": int(block.n_respondents[lvl_idx]),
+                        "sigma_q": block.sigma_q,
+                        "human_probs": block.target_probs[lvl_idx],
+                        "model_probs": probs[lvl_idx],
+                    }
+                )
+    het_summary, _ = compute_het_metrics(pd.DataFrame(pred_rows), attributes=list(attributes))
+    r2_parity_diff = abs(full_info["r2_loss"] - (1.0 - float(het_summary["R2_het_avg"])))
+    if r2_parity_diff > tol:
+        raise AssertionError(f"Full-table r2_loss {full_info['r2_loss']} != 1 - R2_het_avg {1.0 - het_summary['R2_het_avg']}")
+
+    # 3. Fail-fast batch validation: stubs without records when w_ce > 0, mixed datasets, unknown qids / datasets
     cfg_ce = HetR2LossConfig(w_ce=1.0, w_r2=1.0)
     try:
-        het_r2_loss_step(
-            model,
-            stub_batch,
-            3,
-            "cpu",
-            random.Random(seed),
-            loss_config=cfg_ce,
-            het_r2_table=table,
-            q_batches_by_qid=q_batches,
-        )
+        het_r2_loss_step(model, stub_batch, 3, "cpu", random.Random(seed), loss_config=cfg_ce, het_r2_table=table)
     except KeyError:
         pass
     else:
         raise AssertionError("het_r2_loss_step failed to reject stripped stub batch when w_ce > 0")
+    for bad_batch, expected_exc in (
+        ([*stub_batch[:2], {**stub_batch[2], "dataset": "other"}], ValueError),
+        ([*stub_batch[:2], {**stub_batch[2], "qids": ["toy:missing"]}], KeyError),
+        ([{**item, "dataset": "other"} for item in stub_batch], KeyError),
+    ):
+        try:
+            make_het_r2_step_fn(cfg_full, {"toy": table})(model, bad_batch, 3, "cpu", random.Random(seed), step=1)
+        except expected_exc:
+            pass
+        else:
+            raise AssertionError(f"step_fn failed to reject invalid batch with {expected_exc.__name__}")
 
-    # 3b. Verify normalize_r2_by_rms_shift scales backward gradients by rms_human_shift while preserving raw r2_loss
+    # 3b. normalize_r2_by_rms_shift scales backward gradients by rms_human_shift while preserving raw r2_loss
     rms_shift = table.rms_human_shift()
     cfg_norm = HetR2LossConfig(w_ce=0.0, w_r2=1.0, den_mode="exact", normalize_r2_by_rms_shift=True)
     cfg_raw = HetR2LossConfig(w_ce=0.0, w_r2=1.0, den_mode="exact", normalize_r2_by_rms_shift=False)
     model.zero_grad()
-    _, info_norm = het_r2_loss_step(
-        model, stub_batch, 3, "cpu", random.Random(seed), loss_config=cfg_norm, het_r2_table=table, q_batches_by_qid=q_batches
-    )
+    _, info_norm = het_r2_loss_step(model, stub_batch, 3, "cpu", random.Random(seed), loss_config=cfg_norm, het_r2_table=table)
     w_grad_norm = model.weight.grad.detach().clone()
     model.zero_grad()
-    _, info_raw = het_r2_loss_step(
-        model, stub_batch, 3, "cpu", random.Random(seed), loss_config=cfg_raw, het_r2_table=table, q_batches_by_qid=q_batches
-    )
+    _, info_raw = het_r2_loss_step(model, stub_batch, 3, "cpu", random.Random(seed), loss_config=cfg_raw, het_r2_table=table)
     w_grad_raw = model.weight.grad.detach().clone()
     if abs(info_norm["r2_loss"] - info_raw["r2_loss"]) > tol:
         raise AssertionError(f"r2_loss must stay in raw 1-R2 units: {info_norm['r2_loss']} vs {info_raw['r2_loss']}")
@@ -531,7 +615,7 @@ def verify_het_r2_step_end_to_end(*, tol: float = 1e-11, seed: int = 0) -> dict[
     if rms_grad_diff > tol:
         raise AssertionError(f"RMS shift gradient scaling mismatch: diff={rms_grad_diff:.3e}")
 
-    # 4. Verify den_mode=("exact", "floored", "pooled") effective denominators and step scaling
+    # 4. den_mode=("exact", "floored", "pooled") effective denominators and step scaling
     raw_dens = table.effective_denominators(den_mode="exact")
     floored_dens = table.effective_denominators(den_mode="floored", min_attr_den_ratio=0.95)
     pooled_dens = table.effective_denominators(den_mode="pooled")
@@ -545,92 +629,57 @@ def verify_het_r2_step_end_to_end(*, tol: float = 1e-11, seed: int = 0) -> dict[
     for mode in ("floored", "pooled"):
         cfg_mode = HetR2LossConfig(w_ce=0.0, w_r2=1.0, den_mode=mode, min_attr_den_ratio=0.95)
         model.zero_grad()
-        _, mode_info = het_r2_loss_step(
-            model,
-            stub_batch,
-            3,
-            "cpu",
-            py_rng,
-            loss_config=cfg_mode,
-            het_r2_table=table,
-            q_batches_by_qid=q_batches,
-        )
+        _, mode_info = het_r2_loss_step(model, stub_batch, 3, "cpu", py_rng, loss_config=cfg_mode, het_r2_table=table)
         if not math.isfinite(mode_info["r2_loss"]) or mode_info["r2_loss"] < 0.0:
             raise AssertionError(f"Invalid r2_loss for den_mode={mode}: {mode_info['r2_loss']}")
 
-    # 5. Verify attrs_per_step < len(all_blocks) is exactly unbiased in expectation over single-attribute subsets
-    all_q1_blocks = table.blocks_by_qid[target_qid]
-    cfg_full = HetR2LossConfig(w_ce=0.0, w_r2=1.0, w_marginal_ce=0.4, den_mode="exact", attrs_per_step=None)
+    # 5. Uniform s-of-M block sampling is exactly unbiased: the mean over every s-subset equals the full-table step
+    cfg_all = HetR2LossConfig(w_ce=0.0, w_r2=1.0, w_marginal_ce=0.4, den_mode="exact", attrs_per_step=None)
     model.zero_grad()
-    _, full_info = het_r2_loss_step(
-        model,
-        stub_batch,
-        3,
-        "cpu",
-        random.Random(seed),
-        loss_config=cfg_full,
-        het_r2_table=table,
-        q_batches_by_qid=q_batches,
-    )
-    full_w_grad = model.weight.grad.detach().clone()
-
-    class _FixedIndexRng(random.Random):
-        def __init__(self, idx: int, base_seed: int) -> None:
-            super().__init__(base_seed)
-            self._idx = idx
-
-        def sample(self, population, k, *, counts=None):
-            del counts
-            if k != 1:
-                raise AssertionError(f"Expected k=1, got {k}")
-            return [population[self._idx]]
-
-    cfg_sub = HetR2LossConfig(w_ce=0.0, w_r2=1.0, w_marginal_ce=0.4, den_mode="exact", attrs_per_step=1)
+    _, all_info = het_r2_loss_step(model, stub_batch, 3, "cpu", random.Random(seed), loss_config=cfg_all, het_r2_table=table)
+    all_w_grad = model.weight.grad.detach().clone()
+    subset_size = 2
+    cfg_sub = HetR2LossConfig(w_ce=0.0, w_r2=1.0, w_marginal_ce=0.4, den_mode="exact", attrs_per_step=subset_size)
+    subsets = list(itertools.combinations(range(len(all_blocks)), subset_size))
     sub_loss_sum = 0.0
     sub_ce_sum = 0.0
-    sub_w_grad_sum = torch.zeros_like(full_w_grad)
-    num_a_q = len(all_q1_blocks)
-    for idx in range(num_a_q):
+    sub_w_grad_sum = torch.zeros_like(all_w_grad)
+    for indices in subsets:
         model.zero_grad()
-        _, one_info = het_r2_loss_step(
-            model,
-            stub_batch,
-            3,
-            "cpu",
-            _FixedIndexRng(idx, seed),
-            loss_config=cfg_sub,
-            het_r2_table=table,
-            q_batches_by_qid=q_batches,
+        _, sub_info = het_r2_loss_step(
+            model, stub_batch, 3, "cpu", _FixedSubsetRng(indices, seed), loss_config=cfg_sub, het_r2_table=table
         )
-        if int(round(one_info["n_r2_blocks"])) != 1:
-            raise AssertionError(f"Expected n_r2_blocks=1 for attrs_per_step=1, got {one_info['n_r2_blocks']}")
-        sub_loss_sum += float(one_info["r2_loss"])
-        sub_ce_sum += float(one_info["marginal_ce_loss"])
+        if int(round(sub_info["n_r2_blocks"])) != subset_size:
+            raise AssertionError(f"Expected n_r2_blocks={subset_size}, got {sub_info['n_r2_blocks']}")
+        sub_loss_sum += float(sub_info["r2_loss"])
+        sub_ce_sum += float(sub_info["marginal_ce_loss"])
         sub_w_grad_sum += model.weight.grad.detach()
-    mc_loss_diff = abs((sub_loss_sum / float(num_a_q)) - float(full_info["r2_loss"]))
-    mc_ce_diff = abs((sub_ce_sum / float(num_a_q)) - float(full_info["marginal_ce_loss"]))
-    mc_grad_diff = float(((sub_w_grad_sum / float(num_a_q)) - full_w_grad).abs().max().item())
-    max_grad_diff = max(max_grad_diff, mc_grad_diff)
-    if mc_loss_diff > tol or mc_ce_diff > tol or mc_grad_diff > tol:
-        raise AssertionError(
-            f"attrs_per_step expectation mismatch: loss_diff={mc_loss_diff:.3e}, "
-            f"ce_diff={mc_ce_diff:.3e}, grad_diff={mc_grad_diff:.3e}"
-        )
+    n_subsets = float(len(subsets))
+    subset_expectation_max_diff = max(
+        abs(sub_loss_sum / n_subsets - float(all_info["r2_loss"])),
+        abs(sub_ce_sum / n_subsets - float(all_info["marginal_ce_loss"])),
+        float((sub_w_grad_sum / n_subsets - all_w_grad).abs().max().item()),
+    )
+    if subset_expectation_max_diff > tol:
+        raise AssertionError(f"Uniform block sampling expectation mismatch: {subset_expectation_max_diff:.3e}")
 
-    # Also verify real `random.Random.sample` path executes cleanly with profile_chunks=True
+    # Also run the real `random.Random.sample` path with profile_chunks=True on a mixed Stream A + B batch
     model.zero_grad()
     _, prof_info = het_r2_loss_step(
         model,
-        stub_batch,
+        mixed_batch,
         3,
         "cpu",
         random.Random(seed),
-        loss_config=cfg_sub,
+        loss_config=HetR2LossConfig(w_ce=1.0, w_r2=20.0, attrs_per_step=4),
         het_r2_table=table,
-        q_batches_by_qid=q_batches,
         profile_chunks=True,
     )
     if not (math.isfinite(prof_info["fwd_ms"]) and math.isfinite(prof_info["bwd_ms"])):
         raise AssertionError(f"Non-finite timings with profile_chunks=True: {prof_info}")
 
-    return {"max_grad_diff": max_grad_diff}
+    return {
+        "max_grad_diff": max_grad_diff,
+        "r2_parity_diff": r2_parity_diff,
+        "subset_expectation_max_diff": subset_expectation_max_diff,
+    }

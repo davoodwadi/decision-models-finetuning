@@ -1,4 +1,4 @@
-"""Shared soft-target validation, view encoding, chunk forward, and gradient telemetry primitives."""
+"""Shared soft-target validation, view encoding, (ragged) chunk forward, soft CE/KL, and gradient telemetry primitives."""
 
 from __future__ import annotations
 
@@ -59,6 +59,42 @@ def validate_same_question_batch(
     return shared_qid, num_options
 
 
+def validate_single_dataset_batch(sample_items: Sequence[dict]) -> tuple[str, list[int]]:
+    """Validate a non-empty batch of single-question items from one dataset; questions and option counts may mix.
+
+    Returns `(dataset_name, per-item option counts)`.
+    """
+    if len(sample_items) == 0:
+        raise ValueError("sample_items must not be empty")
+    dataset_name = str(sample_items[0]["dataset"])
+    option_counts: list[int] = []
+    for idx, item in enumerate(sample_items):
+        if str(item["dataset"]) != dataset_name:
+            raise ValueError(
+                f"Mixed-dataset batch at index {idx}: got dataset {item['dataset']!r}, expected {dataset_name!r}"
+            )
+        if len(item["qids"]) != 1 or len(item["num_options"]) != 1:
+            raise ValueError(f"Expected single-question items, got qids={item['qids']!r} at index {idx}")
+        num_options = int(item["num_options"][0])
+        if num_options < 2:
+            raise ValueError(f"Item at index {idx} has num_options={num_options}, expected >= 2")
+        option_counts.append(num_options)
+    return dataset_name, option_counts
+
+
+def validate_ragged_simplex_targets(target_rows: Sequence[torch.Tensor], *, atol: float = TARGET_TOLERANCE) -> None:
+    """Validate 1D per-item probability simplices of possibly different lengths, batched by length."""
+    if len(target_rows) == 0:
+        raise ValueError("target_rows must not be empty")
+    rows_by_len: dict[int, list[torch.Tensor]] = {}
+    for idx, row in enumerate(target_rows):
+        if row.ndim != 1:
+            raise ValueError(f"Expected 1D target row at index {idx}, got shape {tuple(row.shape)}")
+        rows_by_len.setdefault(int(row.shape[0]), []).append(row)
+    for rows in rows_by_len.values():
+        validate_simplex_targets(torch.stack(rows, dim=0), atol=atol)
+
+
 def encode_batch_views_soft(model, sample_items: Sequence[dict], rng: random.Random) -> list:
     """Render and tokenize each item once with `rng`-shuffled persona order and validate soft targets."""
     encoded_batch = []
@@ -82,13 +118,19 @@ def encode_batch_views_soft(model, sample_items: Sequence[dict], rng: random.Ran
     return encoded_batch
 
 
-def forward_encoded_chunk_logits(
+def forward_encoded_chunk_logits_ragged(
     model,
     encoded_chunk: Sequence,
-    expected_options: int,
+    expected_options: Sequence[int],
     device: str,
-) -> torch.Tensor:
-    """Run `model.forward` on pre-encoded single-question items and return `(len(chunk), K)` float64 logits."""
+) -> list[torch.Tensor]:
+    """Run `model.forward` on pre-encoded single-question items with per-item option counts.
+
+    Returns one 1D float64 logit vector of length `expected_options[i]` per item, so a chunk may mix questions
+    and option counts.
+    """
+    if len(expected_options) != len(encoded_chunk):
+        raise ValueError(f"expected_options has {len(expected_options)} entries for {len(encoded_chunk)} items")
     if device == "cuda":
         with torch.autocast("cuda", dtype=torch.bfloat16):
             logits_per_item = model.forward(list(encoded_chunk), shared_prefix=False)
@@ -101,13 +143,62 @@ def forward_encoded_chunk_logits(
         raise ValueError(f"model.forward returned {len(logits_per_item)} items, expected {len(encoded_chunk)}")
 
     rows: list[torch.Tensor] = []
-    for item_logits in logits_per_item:
-        if len(item_logits) != 1 or int(item_logits[0].shape[0]) != expected_options:
+    for item_logits, num_options in zip(logits_per_item, expected_options, strict=True):
+        if len(item_logits) != 1 or int(item_logits[0].shape[0]) != int(num_options):
             raise ValueError(
-                f"Expected 1 question with {expected_options} options, got {[int(t.shape[0]) for t in item_logits]}"
+                f"Expected 1 question with {num_options} options, got {[int(t.shape[0]) for t in item_logits]}"
             )
         rows.append(item_logits[0].to(dtype=torch.float64))
+    return rows
+
+
+def forward_encoded_chunk_logits(
+    model,
+    encoded_chunk: Sequence,
+    expected_options: int,
+    device: str,
+) -> torch.Tensor:
+    """Run `model.forward` on pre-encoded single-question items sharing one option count; return `(len, K)` logits."""
+    rows = forward_encoded_chunk_logits_ragged(model, encoded_chunk, [expected_options] * len(encoded_chunk), device)
     return torch.stack(rows, dim=0)
+
+
+def log_softmax_ragged(logit_rows: Sequence[torch.Tensor]) -> list[torch.Tensor]:
+    """Per-row log-softmax for 1D logit vectors of possibly different lengths; equal-length rows are batched."""
+    if len(logit_rows) == 0:
+        raise ValueError("logit_rows must not be empty")
+    indices_by_len: dict[int, list[int]] = {}
+    for idx, row in enumerate(logit_rows):
+        if row.ndim != 1 or int(row.shape[0]) < 2:
+            raise ValueError(f"Expected 1D logits with >= 2 options at index {idx}, got shape {tuple(row.shape)}")
+        indices_by_len.setdefault(int(row.shape[0]), []).append(idx)
+    out: list[torch.Tensor | None] = [None] * len(logit_rows)
+    for indices in indices_by_len.values():
+        stacked = F.log_softmax(torch.stack([logit_rows[i] for i in indices], dim=0), dim=-1)
+        for pos, idx in enumerate(indices):
+            out[idx] = stacked[pos]
+    if any(row is None for row in out):
+        raise AssertionError("log_softmax_ragged left a row unfilled")
+    return [row for row in out if row is not None]
+
+
+def soft_ce_sum_ragged(log_prob_rows: Sequence[torch.Tensor], target_rows: Sequence[torch.Tensor]) -> torch.Tensor:
+    """Sum over rows of `-sum_k target_k * log_prob_k` for ragged rows (0-D tensor, differentiable)."""
+    if len(log_prob_rows) != len(target_rows) or len(log_prob_rows) == 0:
+        raise ValueError(f"Need equal non-zero row counts, got {len(log_prob_rows)} log-probs, {len(target_rows)} targets")
+    return -(torch.cat(list(target_rows)) * torch.cat(list(log_prob_rows))).sum()
+
+
+def compute_ce_nats_and_kl_bits_ragged(
+    logit_rows: Sequence[torch.Tensor], target_rows: Sequence[torch.Tensor]
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Mean CE (nats) and KL(target || model) in bits over ragged rows, as detached 0-D float64 tensors."""
+    n_rows = float(len(logit_rows))
+    ce_nats = soft_ce_sum_ragged(log_softmax_ragged(logit_rows), target_rows) / n_rows
+    flat_targets = torch.cat(list(target_rows))
+    entropy_nats = -torch.xlogy(flat_targets, flat_targets).sum() / n_rows
+    kl_bits = torch.clamp((ce_nats - entropy_nats) / math.log(2.0), min=0.0)
+    return ce_nats.detach(), kl_bits.detach()
 
 
 def compute_ce_nats_and_kl_bits_tensors(

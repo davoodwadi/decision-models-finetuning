@@ -35,7 +35,7 @@ const VALIDATOR_TITLES: Record<string, string> = {
   issp2022_v1_gender: "ISSP 2022 Val",
 };
 
-function chartTheme(dark: boolean) {
+export function chartTheme(dark: boolean) {
   return {
     ink: dark ? "#e4e4e7" : "#18181b",
     muted: dark ? "#a1a1aa" : "#52525b",

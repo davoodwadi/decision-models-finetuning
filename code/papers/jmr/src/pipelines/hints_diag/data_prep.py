@@ -1,7 +1,8 @@
-"""Split construction, lookup/table building, and batch preview for the HINTS 7 diagnostic pipeline."""
+"""Split construction, per-dataset lookup/table building, and batch preview for the HINTS 7 (+ ISSP) diagnostic pipeline."""
 
 from __future__ import annotations
 
+from collections import Counter
 import dataclasses
 import json
 from pathlib import Path
@@ -21,6 +22,7 @@ from data.base import (
     make_view,
     validate_persona_columns,
 )
+from data.issp import load_issp_df
 from data.benchmarks import (
     REQUIRED_RAW_COLS,
     build_benchmark_marginals_df,
@@ -32,8 +34,10 @@ from src.core import runs
 from src.core.cache import dataframe_fingerprint, file_sha256
 from src.core.config import TrainConfig
 from src.datasets.batching import (
+    build_mixed_question_balanced_epoch_samples,
     build_question_grouped_epoch_samples,
-    question_batch_counts,
+    group_dataset_items_by_qid,
+    mixed_question_balanced_steps_per_epoch,
     question_grouped_steps_per_epoch,
 )
 from src.datasets.items import build_items, items_summary
@@ -54,6 +58,9 @@ from src.pipelines.hints_diag.spec import (
     HET_EVAL_BENCHMARKS,
     HINTS_TRAIN_PERSONAS,
     INCLUDE_COUNTRY,
+    ISSP_OPTIONAL_TRAIN_PERSONAS,
+    ISSP_TRAIN_DATASETS,
+    ISSP_TRAIN_PERSONAS,
     KEV_BASE_CHECKPOINT,
     LIVE_VALIDATORS,
     LORA_ALPHA,
@@ -140,8 +147,92 @@ def build_stem_grouped_80_20_split(df: pd.DataFrame, *, seed: int) -> tuple[list
     return train_vs, val_vs, split_info
 
 
+def _eligible_score_or_binary_vs(df: pd.DataFrame, *, source: str) -> tuple[set[str], pd.Series]:
+    """Return `(eligible v set, option count per v)` for ordinal (`type == "score"`) or binary questions.
+
+    Fails fast on NaN `answer_code` and on a variable `v` with inconsistent `question` text or `type`.
+    """
+    if df["answer_code"].isna().any():
+        raise ValueError(f"{source} contains {int(df['answer_code'].isna().sum())} NaN answer_code rows")
+    q_first = df.groupby("v", sort=False).agg(
+        q_type=("type", "first"),
+        option_codes=("option_codes", "first"),
+        n_q_texts=("question", "nunique"),
+        n_q_types=("type", "nunique"),
+    )
+    if (q_first["n_q_texts"] > 1).any() or (q_first["n_q_types"] > 1).any():
+        raise ValueError(f"{source} has inconsistent question texts or types within a variable v")
+    q_num_options = q_first["option_codes"].map(len)
+    eligible_vs = set(q_first.index[(q_first["q_type"] == "score") | (q_num_options == 2)].astype(str).tolist())
+    return eligible_vs, q_num_options
+
+
+def load_train_dataset_df(
+    dataset_name: str,
+    *,
+    hints_all_raw: pd.DataFrame,
+    hints_train_vs: list[str],
+) -> tuple[pd.DataFrame, tuple[str, ...]]:
+    """Load one training survey as `(long respondent df with qid + one_hot, training persona columns)`.
+
+    `hints7_train80` is the training 80% of the stem-grouped HINTS 7 split (`HINTS_TRAIN_PERSONAS`). `issp<year>`
+    is that ISSP wave restricted to ordinal or binary questions, with the wave's subset of `ISSP_TRAIN_PERSONAS`
+    plus `political_ideology` where the wave carries it.
+    """
+    if dataset_name == TRAIN_DATASET:
+        df = hints_all_raw[hints_all_raw["v"].isin(hints_train_vs)].copy().reset_index(drop=True)
+        df["qid"] = f"{TRAIN_DATASET}:" + df["v"].astype(str)
+        add_one_hot(df)
+        return df, HINTS_TRAIN_PERSONAS
+
+    if dataset_name not in ISSP_TRAIN_DATASETS:
+        raise KeyError(f"Unsupported training dataset {dataset_name!r}; expected {TRAIN_DATASET!r} or {ISSP_TRAIN_DATASETS}")
+    issp_df = load_issp_df(dataset_name.removeprefix("issp"))
+    eligible_vs, _ = _eligible_score_or_binary_vs(issp_df, source=dataset_name)
+    wave_persona_cols = issp_df.columns[1 : issp_df.columns.get_loc("v")]
+    personas = tuple(
+        col for col in (*ISSP_TRAIN_PERSONAS, *ISSP_OPTIONAL_TRAIN_PERSONAS) if col in wave_persona_cols
+    )
+    keep_cols = ["CASEID", *personas, *issp_df.columns[issp_df.columns.get_loc("v") :]]
+    df = issp_df.loc[issp_df["v"].astype(str).isin(eligible_vs), keep_cols].reset_index(drop=True)
+    expected_qids = f"{dataset_name}:" + df["v"].astype(str)
+    if not df["qid"].equals(expected_qids):
+        raise ValueError(f"{dataset_name}: qid column does not match '{dataset_name}:<v>'")
+    return df, personas
+
+
+def train_epoch_steps(
+    train_items_by_dataset: dict[str, list[dict]],
+    config: TrainConfig,
+    *,
+    rows_per_question: int | None,
+) -> int:
+    """Optimizer steps per epoch over `config.train_datasets` for the configured sampler.
+
+    `rows_per_question=None` is the full-pass question-grouped sampler (same-question batches, every row once);
+    an int `n` is the mixed-question balanced sampler (`n` rows per question, pooled and shuffled within a dataset).
+    """
+    if rows_per_question is None:
+        return question_grouped_steps_per_epoch(train_items_by_dataset, config)
+    return mixed_question_balanced_steps_per_epoch(train_items_by_dataset, config, rows_per_question=rows_per_question)
+
+
+def build_train_epoch_samples(
+    exp: DiagExperiment,
+    rng: random.Random,
+    train_items_by_dataset: dict[str, list[dict]],
+    config: TrainConfig,
+) -> list[tuple[str, list[dict]]]:
+    """Build one epoch with the sampler selected by `exp.rows_per_question` (same builders the trainer uses)."""
+    if exp.rows_per_question is None:
+        return build_question_grouped_epoch_samples(rng, train_items_by_dataset, config)
+    return build_mixed_question_balanced_epoch_samples(
+        rng, train_items_by_dataset, config, rows_per_question=exp.rows_per_question
+    )
+
+
 def prepare_hints_diag_data(exp: DiagExperiment, *, paper_dir: Path | None = None) -> DiagData:
-    """Prepare the full-N HINTS 7 80/20 split, lookups, R2_het table, validators, and split-half ceilings."""
+    """Prepare the HINTS 7 80/20 split, per-training-dataset lookups / R2_het tables / B_q, validators, and ceilings."""
     resolved_paper = resolve_paper_dir() if paper_dir is None else Path(paper_dir).resolve()
     assert DATA_DIR == resolved_paper / "data", f"Expected DATA_DIR under {resolved_paper / 'data'}, got {DATA_DIR}"
     assert DEFAULT_SPEC_PATH.resolve() == resolved_paper / "data" / "persona_spec.yaml"
@@ -166,16 +257,37 @@ def prepare_hints_diag_data(exp: DiagExperiment, *, paper_dir: Path | None = Non
         EVAL_CROSS_DOMAIN: wvs_spec.core_attributes,
     }
 
+    # 1. Load full HINTS 7 respondent microdata and build the stem-grouped 80/20 split (hints7_val20 is always a
+    #    live validator, so the split is built whether or not `hints7_train80` is a training dataset)
+    hints_cols = list(dict.fromkeys((*REQUIRED_RAW_COLS, *HINTS_TRAIN_PERSONAS)))
+    hints_all_raw = pd.read_parquet(hints_spec.parquet_path, columns=hints_cols)
+    validate_persona_columns(hints_all_raw, HINTS_TRAIN_PERSONAS)
+    hints_eligible_vs, hints_num_options = _eligible_score_or_binary_vs(hints_all_raw, source="HINTS 7")
+    hints_all_raw = hints_all_raw[hints_all_raw["v"].isin(hints_eligible_vs)].copy()
+    hints_all_raw["num_options"] = hints_all_raw["v"].map(hints_num_options).astype(int)
+
+    train_vs, val_vs, split_info = build_stem_grouped_80_20_split(hints_all_raw, seed=exp.split_seed)
+    runs.write_text_atomic(paths["split_manifest"], json.dumps(split_info, indent=2) + "\n")
+    split_sha256 = file_sha256(paths["split_manifest"])
+
+    # 2. Load every training survey as its own dataset
+    train_dfs: dict[str, pd.DataFrame] = {}
+    persona_cols: dict[str, tuple[str, ...]] = {}
+    for dataset_name in exp.train_datasets:
+        train_dfs[dataset_name], persona_cols[dataset_name] = load_train_dataset_df(
+            dataset_name, hints_all_raw=hints_all_raw, hints_train_vs=train_vs
+        )
+
     base_train_config = TrainConfig(
         regime_name=f"{exp.notebook_name}_{exp.run_tag}",
-        train_datasets=(TRAIN_DATASET,),
-        sample_size_by_dataset={TRAIN_DATASET: exp.sample_size},
+        train_datasets=exp.train_datasets,
+        sample_size_by_dataset={dataset_name: exp.sample_size for dataset_name in exp.train_datasets},
         val_datasets=LIVE_VALIDATORS,
         eval_every_by_validator={VAL_IN_SURVEY: exp.eval_every_steps, VAL_CROSS_SURVEY: exp.eval_every_steps},
         best_metric=exp.best_metric,
         best_mode=exp.best_mode,
         persona_cols={
-            TRAIN_DATASET: HINTS_TRAIN_PERSONAS,
+            **persona_cols,
             VAL_IN_SURVEY: eval_attrs_by_bench[VAL_IN_SURVEY],
             VAL_CROSS_SURVEY: eval_attrs_by_bench[VAL_CROSS_SURVEY],
         },
@@ -205,7 +317,8 @@ def prepare_hints_diag_data(exp: DiagExperiment, *, paper_dir: Path | None = Non
     base_run_metadata = {
         "notebook": exp.notebook_name,
         "model": model_key,
-        "train_personas": list(HINTS_TRAIN_PERSONAS),
+        "train_datasets": list(exp.train_datasets),
+        "train_personas": {dataset_name: list(cols) for dataset_name, cols in persona_cols.items()},
         "respondent_subsampling": None,
         "split_seed": exp.split_seed,
         "include_country": INCLUDE_COUNTRY,
@@ -215,7 +328,12 @@ def prepare_hints_diag_data(exp: DiagExperiment, *, paper_dir: Path | None = Non
 
     print(f"RUN_ROOT    : {paths['run_root']}")
     print(f"K_SCHEDULE  : {marginal_config.k_schedule}")
-    print(f"Hyperparams : lr={exp.lr:g}, epochs={exp.epochs} (full unsampled), eval_every={exp.eval_every_steps}")
+    sampling_desc = (
+        "full pass, same-question batches"
+        if exp.rows_per_question is None
+        else f"mixed-question balanced, {exp.rows_per_question} rows/question"
+    )
+    print(f"Hyperparams : lr={exp.lr:g}, epochs={exp.epochs} ({sampling_desc}), eval_every={exp.eval_every_steps}")
     display(
         pd.DataFrame(
             [
@@ -225,91 +343,76 @@ def prepare_hints_diag_data(exp: DiagExperiment, *, paper_dir: Path | None = Non
         ).set_index("regime")
     )
 
-    # 1. Load full HINTS 7 respondent microdata and build stem-grouped 80/20 split
-    hints_cols = list(dict.fromkeys((*REQUIRED_RAW_COLS, *HINTS_TRAIN_PERSONAS)))
-    hints_all_raw = pd.read_parquet(hints_spec.parquet_path, columns=hints_cols)
-    validate_persona_columns(hints_all_raw, HINTS_TRAIN_PERSONAS)
-    if hints_all_raw["answer_code"].isna().any():
-        raise ValueError(f"HINTS 7 contains {int(hints_all_raw['answer_code'].isna().sum())} NaN answer_code rows")
-
-    q_first = hints_all_raw.groupby("v", sort=False).agg(
-        q_type=("type", "first"),
-        option_codes=("option_codes", "first"),
-        n_q_texts=("question", "nunique"),
-        n_q_types=("type", "nunique"),
-    )
-    if (q_first["n_q_texts"] > 1).any() or (q_first["n_q_types"] > 1).any():
-        raise ValueError("HINTS 7 has inconsistent question texts or types within a variable v")
-    q_num_options = q_first["option_codes"].map(len)
-    eligible_vs = set(q_first.index[(q_first["q_type"] == "score") | (q_num_options == 2)].tolist())
-    hints_all_raw = hints_all_raw[hints_all_raw["v"].isin(eligible_vs)].copy()
-    hints_all_raw["num_options"] = hints_all_raw["v"].map(q_num_options).astype(int)
-
-    train_vs, val_vs, split_info = build_stem_grouped_80_20_split(hints_all_raw, seed=exp.split_seed)
-    runs.write_text_atomic(paths["split_manifest"], json.dumps(split_info, indent=2) + "\n")
-    split_sha256 = file_sha256(paths["split_manifest"])
     print(
         f"HINTS 7 80/20 split (seed={exp.split_seed}): "
         f"TRAIN={split_info['n_train_q']} Q ({split_info['n_train_binary']} bin / {split_info['n_train_ordinal']} ord) | "
         f"VAL20={split_info['n_val_q']} Q ({split_info['n_val_binary']} bin / {split_info['n_val_ordinal']} ord)"
     )
 
-    # 2. Build full-N MarginalLookup, optional HetR2Table, and unsampled train_items
-    t_lookup = time.perf_counter()
-    hints_train80_full = hints_all_raw[hints_all_raw["v"].isin(train_vs)].copy().reset_index(drop=True)
-    hints_train80_full["qid"] = f"{TRAIN_DATASET}:" + hints_train80_full["v"].astype(str)
-    add_one_hot(hints_train80_full)
-
-    marginal_lookups_by_dataset = build_marginal_lookups(
-        {TRAIN_DATASET: hints_train80_full},
-        {TRAIN_DATASET: HINTS_TRAIN_PERSONAS},
-        include_country=INCLUDE_COUNTRY,
-    )
-    lookup = marginal_lookups_by_dataset[TRAIN_DATASET]
-    print(
-        f"MarginalLookup ({len(hints_train80_full):,} rows, {hints_train80_full['CASEID'].nunique():,} respondents) "
-        f"built in {time.perf_counter() - t_lookup:.2f}s"
-    )
-
+    # 3. Build full-N MarginalLookup, optional HetR2Table, and unsampled train_items per training dataset
     has_r2_regime = any(r.kind == "het_r2" for r in exp.regimes)
-    het_r2_table: HetR2Table | None = None
-    if has_r2_regime:
-        t_r2 = time.perf_counter()
-        het_r2_table = build_het_r2_table(
-            hints_train80_full,
-            dataset_name=TRAIN_DATASET,
-            attributes=HINTS_TRAIN_PERSONAS,
-            include_country=INCLUDE_COUNTRY,
-            min_level_n=exp.het_r2_min_level_n,
+    marginal_lookups_by_dataset: dict[str, object] = {}
+    het_r2_tables: dict[str, HetR2Table] = {}
+    train_items_by_dataset: dict[str, list[dict]] = {}
+    for dataset_name in exp.train_datasets:
+        ds_df = train_dfs[dataset_name]
+        ds_personas = persona_cols[dataset_name]
+        t_lookup = time.perf_counter()
+        marginal_lookups_by_dataset.update(
+            build_marginal_lookups({dataset_name: ds_df}, {dataset_name: ds_personas}, include_country=INCLUDE_COUNTRY)
         )
-        all_blocks = [b for qb in het_r2_table.blocks_by_qid.values() for b in qb]
         print(
-            f"HetR2Table (min_level_n={exp.het_r2_min_level_n}) built in {time.perf_counter() - t_r2:.2f}s: "
-            f"{len(all_blocks)} blocks, {sum(len(b.items) for b in all_blocks):,} cells, "
-            f"max_block_len={max(len(b.items) for b in all_blocks)}, "
-            f"rms_human_shift={het_r2_table.rms_human_shift():.4f}"
+            f"[{dataset_name}] {ds_df['qid'].nunique()} Q, {ds_df['CASEID'].nunique():,} respondents, "
+            f"{len(ds_df):,} rows | {len(ds_personas)} personas | "
+            f"MarginalLookup built in {time.perf_counter() - t_lookup:.2f}s"
         )
 
-    train_study = Study(name=TRAIN_DATASET, role="train", load_df=lambda: hints_train80_full, human_dist_col="one_hot")
-    train_items_by_dataset = build_items(
-        {TRAIN_DATASET: train_study},
-        {TRAIN_DATASET: hints_train80_full},
-        {TRAIN_DATASET: HINTS_TRAIN_PERSONAS},
-        include_country=INCLUDE_COUNTRY,
-    )
-    del hints_train80_full
+        if has_r2_regime:
+            t_r2 = time.perf_counter()
+            table = build_het_r2_table(
+                ds_df,
+                dataset_name=dataset_name,
+                attributes=ds_personas,
+                include_country=INCLUDE_COUNTRY,
+                min_level_n=exp.het_r2_min_level_n,
+            )
+            het_r2_tables[dataset_name] = table
+            all_blocks = [b for qb in table.blocks_by_qid.values() for b in qb]
+            print(
+                f"[{dataset_name}] HetR2Table (min_level_n={exp.het_r2_min_level_n}) built in "
+                f"{time.perf_counter() - t_r2:.2f}s: {len(all_blocks)} blocks, "
+                f"{sum(len(b.items) for b in all_blocks):,} cells, "
+                f"max_block_len={max(len(b.items) for b in all_blocks)}, "
+                f"rms_human_shift={table.rms_human_shift():.4f}"
+            )
 
-    display(items_summary(train_items_by_dataset, {TRAIN_DATASET: HINTS_TRAIN_PERSONAS}))
-    display(
-        summarize_marginal_lookup(
-            train_items_by_dataset[TRAIN_DATASET],
-            lookup,
-            marginal_config.k_schedule,
-            seed=exp.seed,
+        train_study = Study(name=dataset_name, role="train", load_df=lambda d=ds_df: d, human_dist_col="one_hot")
+        train_items_by_dataset.update(
+            build_items(
+                {dataset_name: train_study},
+                {dataset_name: ds_df},
+                {dataset_name: ds_personas},
+                include_country=INCLUDE_COUNTRY,
+            )
         )
-    )
+    del train_dfs, ds_df
 
-    # 3. Build 1-trait marginal validators, eval bundles, and cached 20-split human split-half
+    base_run_metadata["rms_human_shift"] = {
+        dataset_name: float(table.rms_human_shift()) for dataset_name, table in het_r2_tables.items()
+    }
+
+    display(items_summary(train_items_by_dataset, persona_cols))
+    for dataset_name in exp.train_datasets:
+        display(
+            summarize_marginal_lookup(
+                train_items_by_dataset[dataset_name],
+                marginal_lookups_by_dataset[dataset_name],
+                marginal_config.k_schedule,
+                seed=exp.seed,
+            )
+        )
+
+    # 4. Build 1-trait marginal validators, eval bundles, and cached 20-split human split-half
     hints_val20_raw = hints_all_raw[hints_all_raw["v"].isin(val_vs)].copy()
     hints_val20_raw["qid"] = f"{VAL_IN_SURVEY}:" + hints_val20_raw["v"].astype(str)
     del hints_all_raw
@@ -418,15 +521,27 @@ def prepare_hints_diag_data(exp: DiagExperiment, *, paper_dir: Path | None = Non
         )
     del raw_eval_dfs
 
-    # 4. Verify step budget, B_q counts, and CPU autograd exactness
-    epoch_steps = question_grouped_steps_per_epoch(train_items_by_dataset, base_train_config)
-    total_steps = epoch_steps * exp.epochs
-    train_q_batches = question_batch_counts(train_items_by_dataset, base_train_config, dataset_name=TRAIN_DATASET)
-    assert sum(train_q_batches.values()) == epoch_steps
-    print(
-        f"Schedule: {epoch_steps} steps/epoch x {exp.epochs} epoch(s) = {total_steps} steps | "
-        f"B_q min={min(train_q_batches.values())}, max={max(train_q_batches.values())}"
+    # 5. Verify step budget, per-question row counts, and CPU autograd exactness
+    epoch_steps = train_epoch_steps(
+        train_items_by_dataset, base_train_config, rows_per_question=exp.rows_per_question
     )
+    total_steps = epoch_steps * exp.epochs
+    for dataset_name in base_train_config.train_datasets:
+        rows_by_qid = {
+            qid: len(q_items)
+            for qid, q_items in group_dataset_items_by_qid(dataset_name, train_items_by_dataset[dataset_name]).items()
+        }
+        if exp.rows_per_question is None:
+            sampler_desc = (
+                f"full pass, same-question batches | rows/Q min={min(rows_by_qid.values())}, max={max(rows_by_qid.values())}"
+            )
+        else:
+            sampler_desc = (
+                f"mixed-question balanced | {exp.rows_per_question} rows/Q -> "
+                f"{len(rows_by_qid) * exp.rows_per_question:,} pooled rows/epoch"
+            )
+        print(f"[{dataset_name}] {len(rows_by_qid)} Q | {sampler_desc}")
+    print(f"Schedule: {epoch_steps} steps/epoch x {exp.epochs} epoch(s) = {total_steps} steps")
 
     checked_w: set[float] = set()
     for r in exp.regimes:
@@ -452,9 +567,8 @@ def prepare_hints_diag_data(exp: DiagExperiment, *, paper_dir: Path | None = Non
         split_info=split_info,
         split_sha256=split_sha256,
         marginal_lookups_by_dataset=marginal_lookups_by_dataset,
-        het_r2_table=het_r2_table,
+        het_r2_tables=het_r2_tables,
         train_items_by_dataset=train_items_by_dataset,
-        train_q_batches=train_q_batches,
         epoch_steps=epoch_steps,
         total_steps=total_steps,
         eval_marginals=eval_marginals,
@@ -471,11 +585,9 @@ def preview_training_batch(
     *,
     n_rows: int = 10,
 ) -> pd.DataFrame:
-    """Display the first `n_rows` observations of Batch 0 after `k_schedule` marginal augmentation."""
+    """Display the first `n_rows` observations of Batch 0 (which may mix questions) after marginal augmentation."""
     rng = random.Random(exp.seed)
-    epoch_samples = build_question_grouped_epoch_samples(
-        rng, data.train_items_by_dataset, data.base_train_config
-    )
+    epoch_samples = build_train_epoch_samples(exp, rng, data.train_items_by_dataset, data.base_train_config)
     dataset_name, batch = epoch_samples[0]
     lookup = data.marginal_lookups_by_dataset[dataset_name]
     aug_batch = [
@@ -483,23 +595,23 @@ def preview_training_batch(
         for item in batch
     ]
 
-    qid = str(batch[0]["qids"][0])
-    question_text = str(batch[0]["record"]["question"])
     k_counts = {
         k_val: sum(1 for a in aug_batch if a["marginal_k"] == k_val)
         for k_val in dict.fromkeys(data.marginal_config.k_schedule)
     }
     unique_subpersonas = len({a["record"]["persona"] for a in aug_batch})
-    print(f"Batch 0 preview — {qid} ({question_text[:90]}{'...' if len(question_text) > 90 else ''})")
+    question_counts = Counter(str(item["qids"][0]) for item in batch)
+    print(f"Batch 0 preview [{dataset_name}] — {len(question_counts)} distinct question(s)")
     print(
         f"Batch size: {len(batch)} (question, respondent) rows | "
-        f"batches for this Q per epoch: {data.train_q_batches[qid]} | "
+        f"rows per question in this batch: min={min(question_counts.values())}, max={max(question_counts.values())} | "
         f"k counts: {k_counts} | unique sub-personas in batch: {unique_subpersonas}"
     )
 
     rows = [
         {
             "obs": idx,
+            "qid": str(raw_it["qids"][0]),
             "caseid": raw_it["caseid"],
             "k": aug_it["marginal_k"],
             "shown_persona": aug_it["record"]["persona"],

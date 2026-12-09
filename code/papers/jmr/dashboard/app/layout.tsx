@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
+
+import { PREFS_COOKIE, prefsCookieWantsDark } from "@/lib/prefs";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -7,13 +10,15 @@ export const metadata: Metadata = {
     "Live & historical regime comparison workbench for JMR heterogeneity R² and marginal calibration runs.",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const dark = prefsCookieWantsDark((await cookies()).get(PREFS_COOKIE)?.value);
   return (
-    <html lang="en" suppressHydrationWarning>
+    // Apply saved dark mode on the server so a reload does not flash the light theme first
+    <html lang="en" className={dark ? "dark" : undefined} suppressHydrationWarning>
       <body className="antialiased selection:bg-blue-500/20">{children}</body>
     </html>
   );

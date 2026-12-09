@@ -1,4 +1,4 @@
-"""Locked constants, path resolution, and dataclasses for the HINTS 7 -> SHED 2025 diagnostic pipeline."""
+"""Locked constants, path resolution, and dataclasses for the HINTS 7 (+ ISSP) -> SHED 2025 diagnostic pipeline."""
 
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ import sys
 import pandas as pd
 import torch
 
+from data.issp import ISSP_YEARS
 from src.core.config import FIXED_LORA_ALPHA, TrainConfig
+from src.datasets.batching import validate_rows_per_question
 from src.evaluation.validation import PopulationValidator
 from src.losses.contrast import ContrastLossConfig
 from src.losses.het_r2 import HetR2LossConfig, HetR2Table
@@ -27,6 +29,8 @@ HEAD_TEMPERATURE = 1.0
 INCLUDE_COUNTRY = False
 
 TRAIN_DATASET = "hints7_train80"
+ISSP_TRAIN_DATASETS: tuple[str, ...] = tuple(f"issp{year}" for year in ISSP_YEARS)
+SUPPORTED_TRAIN_DATASETS: tuple[str, ...] = (TRAIN_DATASET, *ISSP_TRAIN_DATASETS)
 VAL_IN_SURVEY = "hints7_val20"
 VAL_CROSS_SURVEY = "shed2025"
 EVAL_CROSS_DOMAIN = "wvs7_val50"
@@ -50,6 +54,28 @@ HINTS_TRAIN_PERSONAS: tuple[str, ...] = (
     "children_in_household",
     "urban_rural",
 )
+
+# ISSP respondent attributes used for training; every wave uses the subset it carries (2022 lacks `union_member`),
+# plus `political_ideology` on the waves that have it (2023, 2024). Excluded: `ancestry`, `occupation`,
+# `personal_income`, `spouse_employment` (and `spouse_education`).
+ISSP_TRAIN_PERSONAS: tuple[str, ...] = (
+    "gender",
+    "age",
+    "region",
+    "education",
+    "family_income",
+    "religion",
+    "religious_attendance",
+    "political_party",
+    "marital_status",
+    "employment_status",
+    "household_size",
+    "urban_rural",
+    "voted_last_election",
+    "union_member",
+    "employer_sector",
+)
+ISSP_OPTIONAL_TRAIN_PERSONAS: tuple[str, ...] = ("political_ideology",)
 
 EVAL_DISPLAY_NAMES: dict[str, str] = {
     VAL_IN_SURVEY: "HINTS 7 Val (20% held-out Q)",
@@ -111,11 +137,13 @@ class RegimeSpec:
 
 @dataclass(frozen=True)
 class DiagExperiment:
-    """Validated specification for a HINTS 7 (80% Q, full N) -> SHED 2025 ablation notebook."""
+    """Validated specification for a HINTS 7 (80% Q, full N) [+ ISSP waves] -> SHED 2025 ablation notebook."""
 
     notebook_name: str
     k_schedule: tuple[int | str, ...]
     regimes: tuple[RegimeSpec, ...]
+    # Training surveys, each kept as its own dataset (own B_q, R2_het table, and rms_human_shift)
+    train_datasets: tuple[str, ...] = (TRAIN_DATASET,)
     run_group: str = "k-ablation"
     regime_group_tag: str | None = None
     epochs: int = 1
@@ -140,10 +168,23 @@ class DiagExperiment:
     validation_max_questions: int = 512
     validation_max_chars: int = 500_000
     from_scratch: bool = False
+    # None = full pass over every (question, respondent) row in same-question batches (run_tag `_full_`);
+    # an int n = mixed-question balanced epochs: exactly n rows per question, pooled and shuffled across questions
+    # within each dataset, then cut into ~sample_size batches that mix questions (run_tag `_rq{n}_`)
+    rows_per_question: int | None = None
 
     def __post_init__(self) -> None:
         if not self.regimes:
             raise ValueError("DiagExperiment.regimes must be non-empty")
+        if not isinstance(self.train_datasets, tuple) or not self.train_datasets:
+            raise ValueError(f"DiagExperiment.train_datasets must be a non-empty tuple, got {self.train_datasets!r}")
+        if len(set(self.train_datasets)) != len(self.train_datasets):
+            raise ValueError(f"Duplicate entries in DiagExperiment.train_datasets: {self.train_datasets}")
+        unsupported = [ds for ds in self.train_datasets if ds not in SUPPORTED_TRAIN_DATASETS]
+        if unsupported:
+            raise ValueError(
+                f"Unsupported train_datasets {unsupported}; expected entries of {list(SUPPORTED_TRAIN_DATASETS)}"
+            )
         names = [r.name for r in self.regimes]
         if len(set(names)) != len(names):
             raise ValueError(f"Duplicate regime names in DiagExperiment: {names}")
@@ -156,6 +197,15 @@ class DiagExperiment:
                 raise ValueError(
                     f"DiagExperiment.regime_group_tag must be a non-empty path-safe string, got {self.regime_group_tag!r}"
                 )
+        if self.rows_per_question is not None:
+            validate_rows_per_question(self.rows_per_question)
+            # The contrast loss needs same-question batches; mixed-question batches only suit het_r2 regimes
+            contrast_regimes = [r.name for r in self.regimes if isinstance(r.loss_config, ContrastLossConfig)]
+            if contrast_regimes:
+                raise ValueError(
+                    f"rows_per_question={self.rows_per_question} builds mixed-question batches, which the contrast "
+                    f"loss does not support; contrast regimes: {contrast_regimes}"
+                )
         # Validate k_schedule immediately via MarginalConfig
         MarginalConfig(k_schedule=self.k_schedule)
 
@@ -166,7 +216,12 @@ class DiagExperiment:
     @property
     def run_tag(self) -> str:
         regime_tag = self.regime_group_tag if self.regime_group_tag is not None else "-".join(r.name for r in self.regimes)
-        return f"lr{self.lr:g}_ep{self.epochs}_full_k{self.k_tag}_{regime_tag}"
+        return f"lr{self.lr:g}_ep{self.epochs}_{self.sampling_tag}_k{self.k_tag}_{regime_tag}"
+
+    @property
+    def sampling_tag(self) -> str:
+        """`full` for full-pass question-grouped epochs, `rq{n}` for mixed-question balanced epochs."""
+        return "full" if self.rows_per_question is None else f"rq{self.rows_per_question}"
 
     def paths(self, paper_dir: Path) -> dict[str, Path]:
         explore_dir = paper_dir / "runs" / "explore" / self.run_group / self.notebook_name
@@ -185,7 +240,7 @@ class DiagExperiment:
 
 @dataclass
 class DiagData:
-    """Prepared split, lookups, R2_het table, training items, validators, and split-half ceilings."""
+    """Prepared split, per-dataset lookups / R2_het tables, training items, validators, and split-half ceilings."""
 
     paths: dict[str, Path]
     base_train_config: TrainConfig
@@ -201,9 +256,9 @@ class DiagData:
     split_info: dict[str, object]
     split_sha256: str
     marginal_lookups_by_dataset: dict[str, object]
-    het_r2_table: HetR2Table | None
+    # Keyed by `exp.train_datasets`; `het_r2_tables` is empty when no regime uses the `het_r2` loss
+    het_r2_tables: dict[str, HetR2Table]
     train_items_by_dataset: dict[str, list[dict]]
-    train_q_batches: dict[str, int]
     epoch_steps: int
     total_steps: int
     eval_marginals: dict[str, pd.DataFrame]
