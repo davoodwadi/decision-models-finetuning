@@ -115,6 +115,8 @@ To support adoption, we also release our choice-data standardization pipeline an
 
 **Keywords.** decision models, large language models, synthetic respondents, econometric inference, marketing research
 
+**Word count.** 5,825 (including references).
+
 
 # Introduction {#sec-intro}
 
@@ -364,25 +366,14 @@ As with point estimation, lower pre-inference bias from choice training directly
 
 ## Datasets
 
-For choice training and evaluation, we assemble ten empirical datasets spanning distinct energy, product, transportation, labor, health, and nutrition domains (@tbl-datasets).
+For choice training and evaluation, we assemble ten empirical datasets spanning distinct energy, product, transportation, labor, health, and nutrition domains (@apptbl-datasets).
 Two datasets provide the respondent-level training microdata: a paired electricity-plan conjoint [`Electricity`\; @wu2025partisan] and a discrete-choice experiment on drone versus ground delivery [`Drones`\; @berke2023drone]. Both training datasets use binary choices ($K = 2$).
 We use two conjoint studies as our validation datasets, for checkpoint selection (@sec-methodology): an airline [`Flights`\; @goldfarb2026comfort] and an electric-vehicle [`EV adoption`\; @forsythe2023technology] conjoint study, a technology-adoption setting widely studied in marketing [e.g., @wang2019mobile; @soleymanian2019sensor].
 Finally, six held-out test datasets, which never enter training or checkpoint selection, evaluate generalizability to unseen studies.
 
-The validation and test datasets extend beyond the binary training tasks to multi-option choices, including an outside option (`Vaccine attributes`), and five-point ordinal ratings (`AI & offshoring`; @tbl-datasets).
+The validation and test datasets extend beyond the binary training tasks to multi-option choices, including an outside option (`Vaccine attributes`), and five-point ordinal ratings (`AI & offshoring`; @apptbl-datasets).
 Each choice task is preprocessed from its verbatim task instructions, profile attributes, and choice options in a standardized text format (@fig-pipeline, panel a).
 We release our standalone data standardization pipeline so future work can train and evaluate models directly on these datasets.
-
-{{< include manuscript-training-assets/tbl-datasets.md >}}
-
-: Summary of training, validation, and held-out test datasets {#tbl-datasets}
-
-::: {custom-style="Table Note"}
-*Note.*
-Shorthand labels in the Dataset column are used throughout the paper.
-$K$ is the number of response options per choice task, $N$ is the number of respondents, and $L$ is the total number of part-worth levels across all regressions in each dataset's experimental design (@eq-std-partworth).
-<!-- Multi-regression designs include `Drones` (four vendor contexts of 10 levels each, 40 total), `EV adoption` (car and SUV segments of 29 levels each, 58 total), `Consumer rights` (laptop and washing-machine conjoints of 28 levels each, 56 total), `AI & offshoring` (four country-by-arm regressions of 12 levels each on a five-point support scale from 1 to 5, 48 total), and `Vending choice` (beverage and snack selections of 9 label levels each across four labeling systems, 18 total). -->
-:::
 
 ## Choice-training regimes and protocol
 
@@ -398,7 +389,7 @@ The Web Appendix reports full optimization hyperparameters and selected checkpoi
 
 # Unseen-study transfer {#sec-transfer}
 
-Across every held-out test dataset and model scale, pooled choice training (`Drones + Electricity`) lowers both part-worth estimation error ($\mathrm{MSE}_\beta$) and chance-normalized cross-entropy ($\mathrm{nCE}$) relative to the off-the-shelf models (@fig-results-overall; @tbl-results-mse).
+Across every held-out test dataset and model scale, pooled choice training (`Drones + Electricity`) lowers both part-worth estimation error ($\mathrm{MSE}_\beta$) and chance-normalized cross-entropy ($\mathrm{nCE}$) relative to the off-the-shelf models (@fig-results-overall; @apptbl-results-mse).
 The reductions in $\mathrm{MSE}_\beta$ range from 12% to 99%, with a median reduction of 74%.
 Notably, although the training data contain only binary choices, choice training transfers broadly to unseen studies with new response formats (three-option and sixteen-option choices, and five-point ordinal ratings) and new domains (labor policy, vaccines, and food labeling).
 
@@ -414,7 +405,7 @@ This pattern suggests that study diversity may matter more than task volume.
 
 
 Moreover, choice training outperforms parameter scaling alone. 
-Even the smallest choice-trained model (`KEV-0.8B`, mean $\mathrm{MSE}_\beta = 0.0056$) achieves nearly sevenfold lower average error than the largest off-the-shelf model (`KEV-9B`, mean $\mathrm{MSE}_\beta = 0.0393$; @fig-results-overall; @tbl-results-mse).
+Even the smallest choice-trained model (`KEV-0.8B`, mean $\mathrm{MSE}_\beta = 0.0056$) achieves nearly sevenfold lower average error than the largest off-the-shelf model (`KEV-9B`, mean $\mathrm{MSE}_\beta = 0.0393$; @fig-results-overall; @apptbl-results-mse).
 With choice training, average error also falls as model scale increases.
 Choice-trained `KEV-9B` outperforms `KEV-0.8B` on every held-out test dataset and reduces average error nearly eighteenfold relative to off-the-shelf `KEV-9B`.
 Compared to a zero-slope null baseline ($\tilde{\boldsymbol{\beta}} = \mathbf{0}$, mean held-out $\mathrm{MSE}_\beta = 0.0107$), off-the-shelf checkpoints perform worse than predicting zero on 13 of 18 held-out cells.
@@ -422,30 +413,14 @@ In contrast, every choice-trained checkpoint beats this zero-slope baseline on $
 On `AI & offshoring`, `Vaccine incentives`, and `Vending choice`, pooled $\mathrm{nCE}$ remains near 1, because human choices are themselves close to uniform (normalized entropy 0.92 to 0.96; @eq-ce-kl).
 
 
-::: {#tbl-results-mse size="scriptsize"}
-
-{{< include manuscript-training-assets/tbl-results-mse.md >}}
-
-Part-worth error and chance-normalized cross-entropy across datasets and choice-training regimes
-
-:::
-
-::: {custom-style="Table Note"}
-*Note.* 
-$\mathrm{MSE}_\beta$ is y-standardized part-worth mean squared error (@eq-eval-mse); the zero-slope null baseline ($\tilde{\boldsymbol{\beta}} = \mathbf{0}$, corresponding to uniform choice probabilities) yields $\mathrm{MSE}_\beta$ of 0.0200 (`Flights`), 0.0298 (`EV adoption`), 0.0093 (`Consumer rights`), 0.0121 (`AI & offshoring`), 0.0069 (`Vaccine incentives`), 0.0073 (`Vaccine attributes`), 0.0220 (`Food labels`), and 0.0063 (`Vending choice`; held-out mean 0.0107).
-$\mathrm{nCE}$ is chance-normalized cross-entropy, defined as mean task cross-entropy divided by the uniform-guessing baseline $\log K_t$, where $1.000$ equals uniform guessing (@sec-methodology).
-Lower values indicate better performance on both metrics.
-Bold marks the lowest value per model, dataset, and metric, including ties at the reported precision.
-:::
-
 Two forms of data contamination could confound our unseen-study evaluation: direct inclusion of choice microdata in KEV's decision-model training, or pretraining exposure of the underlying language-model backbone (`Qwen3.5`) to public replication files from our test studies.
 KEV's documented training corpus rules out the first concern, as it contains text-classification, policy, document, and software-engineering tasks rather than human choice microdata [@palmer2026kev].
 While we cannot verify that the pretrained backbone never encountered older public data (2020 to 2023), study-specific memorization cannot explain our gains.
-Off-the-shelf KEV shares the same pretrained backbone yet incurs large errors on both older (2020 to 2023) and recent (2025 to 2026) test datasets (@tbl-results-mse), whereas choice training reduces error across both groups alike.
+Off-the-shelf KEV shares the same pretrained backbone yet incurs large errors on both older (2020 to 2023) and recent (2025 to 2026) test datasets (@apptbl-results-mse), whereas choice training reduces error across both groups alike.
 
 To illustrate how choice training aligns predicted choice distributions, @fig-choice-distributions compares human choice shares with off-the-shelf and choice-trained `KEV-9B` on high- and low-entropy tasks from `Drones` (training) and `Food labels` (test).
 Rather than flattening all predictions, choice training produces interior probabilities on high-entropy tasks where respondents are split while concentrating probability on the human consensus on low-entropy tasks.
-Across unseen studies, including domains with no attributes shared with training (`Food labels`, `Vending choice`, and `Vaccine attributes`), aligning predicted choice probabilities with human choice distributions translates directly into lower part-worth error (@tbl-results-mse; @app-ols-partworths).
+Across unseen studies, including domains with no attributes shared with training (`Food labels`, `Vending choice`, and `Vaccine attributes`), aligning predicted choice probabilities with human choice distributions translates directly into lower part-worth error (@apptbl-results-mse; @app-ols-partworths).
 
 ![Human and model choice distributions on high- and low-entropy tasks](manuscript-training-assets/fig-choice-distributions.png){#fig-choice-distributions width=100%}
 
@@ -517,7 +492,42 @@ Finally, combining choice-trained decision models with broader post-inference ca
 
 # Web Appendix {.unnumbered}
 
-## Web Appendix A: Token serialization and pointer-head readout {#app-architecture .unnumbered}
+## Web Appendix A: Datasets and unseen-study transfer results {#app-datasets .unnumbered}
+
+::: {#apptbl-datasets size="footnotesize"}
+
+{{< include manuscript-training-assets/tbl-datasets.md >}}
+
+Summary of training, validation, and held-out test datasets
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.*
+Shorthand labels in the Dataset column are used throughout the paper.
+$K$ is the number of response options per choice task, $N$ is the number of respondents, and $L$ is the total number of part-worth levels across all regressions in each dataset's experimental design (@eq-std-partworth).
+<!-- Multi-regression designs include `Drones` (four vendor contexts of 10 levels each, 40 total), `EV adoption` (car and SUV segments of 29 levels each, 58 total), `Consumer rights` (laptop and washing-machine conjoints of 28 levels each, 56 total), `AI & offshoring` (four country-by-arm regressions of 12 levels each on a five-point support scale from 1 to 5, 48 total), and `Vending choice` (beverage and snack selections of 9 label levels each across four labeling systems, 18 total). -->
+:::
+
+::: {#apptbl-results-mse size="scriptsize"}
+
+{{< include manuscript-training-assets/tbl-results-mse.md >}}
+
+Part-worth error and chance-normalized cross-entropy across datasets and choice-training regimes
+
+:::
+
+::: {custom-style="Table Note"}
+*Note.* 
+$\mathrm{MSE}_\beta$ is y-standardized part-worth mean squared error (@eq-eval-mse); the zero-slope null baseline ($\tilde{\boldsymbol{\beta}} = \mathbf{0}$, corresponding to uniform choice probabilities) yields $\mathrm{MSE}_\beta$ of 0.0200 (`Flights`), 0.0298 (`EV adoption`), 0.0093 (`Consumer rights`), 0.0121 (`AI & offshoring`), 0.0069 (`Vaccine incentives`), 0.0073 (`Vaccine attributes`), 0.0220 (`Food labels`), and 0.0063 (`Vending choice`; held-out mean 0.0107).
+$\mathrm{nCE}$ is chance-normalized cross-entropy, defined as mean task cross-entropy divided by the uniform-guessing baseline $\log K_t$, where $1.000$ equals uniform guessing (@sec-methodology).
+Lower values indicate better performance on both metrics.
+Bold marks the lowest value per model, dataset, and metric, including ties at the reported precision.
+:::
+
+{{< pagebreak >}}
+
+## Web Appendix B: Token serialization and pointer-head readout {#app-architecture .unnumbered}
 
 **Serialization.** Each task context $c_t$ is serialized into a structured token sequence delimited by five special markers, `<state>`, `<q>`, `<opt>`, `</opt>`, and `<decide>` (@appfig-input-vaccines). Because these markers reuse reserved tokens from the pretrained backbone vocabulary, serialization introduces no new token embeddings. The sequence opens with the state marker `<state>`, which holds optional context or respondent covariates and remains empty in our experiments. Each task then begins with the question marker `<q>` followed by the verbatim task instructions, encloses each of the $K_t$ options between the option-start marker `<opt>` and the option-end marker `</opt>`, and terminates with the decision marker `<decide>`. Tasks sharing an identical state prefix attend to a single encoded state representation, allowing multiple tasks to be scored jointly without re-encoding the prefix.
 
@@ -541,7 +551,7 @@ Full decision model input for one unseen-study task (`Vaccine attributes`)
 
 {{< pagebreak >}}
 
-## Web Appendix B: Choice-training hyperparameters and checkpoint selection {#app-hyperparameters .unnumbered}
+## Web Appendix C: Choice-training hyperparameters and checkpoint selection {#app-hyperparameters .unnumbered}
 
 ::: {#apptbl-hyperparameters size="footnotesize"}
 
@@ -603,9 +613,9 @@ Dots mark the checkpoint selected by lowest composite validation $\mathrm{nCE}$ 
 
 {{< pagebreak >}}
 
-## Web Appendix C: Attribute-level OLS part-worth estimates {#app-ols-partworths .unnumbered}
+## Web Appendix D: Attribute-level OLS part-worth estimates {#app-ols-partworths .unnumbered}
 
-This appendix reports complete attribute-level y-standardized OLS part-worth estimates (@eq-std-partworth) for both validation and held-out test datasets in @tbl-datasets.
+This appendix reports complete attribute-level y-standardized OLS part-worth estimates (@eq-std-partworth) for both validation and held-out test datasets in @apptbl-datasets.
 For each dataset, figures and companion tables compare the full-sample human part-worths against off-the-shelf and pooled (`Drones + Electricity`) choice-trained decision models.
 
 ### Validation datasets {.unnumbered}
@@ -893,7 +903,7 @@ Values correspond to @appfig-vending-choice-slopes.
 
 {{< pagebreak >}}
 
-## Web Appendix D: Effective sample size under post-inference calibration {#app-exp2 .unnumbered}
+## Web Appendix E: Effective sample size under post-inference calibration {#app-exp2 .unnumbered}
 
 ::: {#apptbl-exp2-pilot-eb size="scriptsize"}
 
@@ -911,9 +921,9 @@ Bold marks the larger effective sample size within each dataset and model scale.
 
 {{< pagebreak >}}
 
-## Web Appendix E: Open-weight release checkpoints {#app-release .unnumbered}
+## Web Appendix F: Open-weight release checkpoints {#app-release .unnumbered}
 
-Separate from the unseen-study evaluation in the main paper, we release three open-weight choice-trained models (`CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B`), initialized from `KEV-0.8B`, `KEV-4B`, and `KEV-9B` [@palmer2026kev] and choice-trained on all eight non-validation datasets in @tbl-datasets.
+Separate from the unseen-study evaluation in the main paper, we release three open-weight choice-trained models (`CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B`), initialized from `KEV-0.8B`, `KEV-4B`, and `KEV-9B` [@palmer2026kev] and choice-trained on all eight non-validation datasets in @apptbl-datasets.
 These release checkpoints are intended as a practitioner and research artifact and never enter any main-paper experiment.
 
 Training pools all 169,927 choice tasks across `Electricity`, `Drones`, `Consumer rights`, `AI & offshoring`, `Vaccine incentives`, `Vaccine attributes`, `Food labels`, and `Vending choice`, partitioned into 14 single-task variants so each mini-batch of up to 40 tasks comes from one task variant (4,255 steps per epoch and 12,765 total steps over 3 epochs).
@@ -931,6 +941,6 @@ Validation-selected performance of the eight-dataset release checkpoints (`CHOIC
 
 ::: {custom-style="Table Note"}
 *Note.* 
-Off-the-shelf denotes the unmodified base checkpoint of @palmer2026kev, `Drones + Electricity` denotes the two-dataset pooled checkpoint evaluated in the main paper (@apptbl-checkpoint-selection), and `CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B` denote the corresponding eight-dataset release checkpoints trained on all eight non-validation datasets in @tbl-datasets.
+Off-the-shelf denotes the unmodified base checkpoint of @palmer2026kev, `Drones + Electricity` denotes the two-dataset pooled checkpoint evaluated in the main paper (@apptbl-checkpoint-selection), and `CHOICE-0.8B`, `CHOICE-4B`, and `CHOICE-9B` denote the corresponding eight-dataset release checkpoints trained on all eight non-validation datasets in @apptbl-datasets.
 Bold marks the lowest value within each model scale and column.
 :::

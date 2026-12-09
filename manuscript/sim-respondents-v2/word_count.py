@@ -17,7 +17,11 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 STOP_HEADING = "web appendix"
-WORD_RE = re.compile(r"\S+")
+# A word is a run of characters that are neither whitespace nor invisible
+# zero-width characters (Quarto/fix-docx leave U+200B in empty table cells;
+# plain \S+ would count each one as a word).
+WORD_RE = re.compile(r"[^\s​‌‍⁠﻿]+")
+W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
 def n_words(text):
@@ -35,14 +39,24 @@ def iter_blocks(document):
 
 
 def table_text(table):
-    # Merged cells repeat across the grid; count each underlying cell once.
-    seen, parts = set(), []
-    for row in table.rows:
-        for cell in row.cells:
-            if id(cell._tc) not in seen:
-                seen.add(id(cell._tc))
-                parts.append(cell.text)
-    return " ".join(parts)
+    """Return all visible text in a table, each paragraph exactly once.
+
+    Walks every <w:p> under the table's XML in document order, including
+    paragraphs inside nested tables. This replaces an earlier cell-based walk
+    that lost most table text in two ways:
+      * Quarto wraps each table in a one-cell float table holding the caption,
+        and cell.text does not include text from tables nested in the cell;
+      * cells were de-duplicated by id(cell._tc), but python-docx makes a new
+        proxy object per access, so Python reused ids and distinct cells were
+        skipped as "already seen".
+    A horizontally merged cell is a single <w:tc>, so it is read once here;
+    vertically merged continuation cells hold no text of their own.
+    Equations (OMML, <m:t>) are excluded, matching Paragraph.text in the body.
+    """
+    paragraph_texts = []
+    for paragraph in table._tbl.iter(f"{W_NS}p"):
+        paragraph_texts.append("".join(t.text or "" for t in paragraph.iter(f"{W_NS}t")))
+    return " ".join(paragraph_texts)
 
 
 def footnote_ids(paragraph):

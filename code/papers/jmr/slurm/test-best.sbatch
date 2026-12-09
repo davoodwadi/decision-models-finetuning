@@ -36,8 +36,8 @@ export TRANSFORMERS_OFFLINE=1
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 cd "$SLURM_SUBMIT_DIR"
-if [ ! -f src/trainer.py ]; then
-    echo "Submit from the paper folder (no src/trainer.py in $PWD)" >&2
+if [ ! -f src/__init__.py ]; then
+    echo "Submit from the paper folder (no src/__init__.py in $PWD)" >&2
     exit 1
 fi
 if [ ! -f "$NOTEBOOK_PATH" ]; then

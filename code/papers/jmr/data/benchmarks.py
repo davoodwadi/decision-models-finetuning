@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from data.persona_spec import DEFAULT_SPEC_PATH, load_persona_spec
-from src.het_metrics import PROB_SUM_TOLERANCE, option_score_vector
+from src.evaluation.het_metrics import PROB_SUM_TOLERANCE, option_score_vector
 
 DATA_DIR = Path(__file__).resolve().parent
 
@@ -53,7 +53,7 @@ class BenchmarkSpec:
 
 
 def _wvs7_val50_filter(v_series: pd.Series) -> pd.Series:
-    from src.dev_eval import WVS7_VAL50_QUESTIONS
+    from src.datasets.wvs7_val50 import WVS7_VAL50_QUESTIONS
 
     allowed = set(WVS7_VAL50_QUESTIONS)
     return v_series.astype(str).isin(allowed)

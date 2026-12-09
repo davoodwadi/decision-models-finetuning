@@ -100,7 +100,7 @@ SINGLE_PERSONA_ATTRS = [c for c in PERSONA_NAMES.keys() if c not in COUNTRY_COLS
 PAIR_PERSONA_ATTRS = [list(c) for c in itertools.combinations(SINGLE_PERSONA_ATTRS, 2)]
 
 
-def _resolve_country_col(columns) -> str | None:
+def resolve_country_col(columns) -> str | None:
     """Return the canonical country column present in `columns` (`country` preferred over `c_alphan`)."""
     for col in COUNTRY_COLS:
         if col in columns:
@@ -255,7 +255,7 @@ def build_persona_dataset(
             print(f"Loaded {len(records):,} records from {cache_file.name}")
             return records
 
-    country_col = _resolve_country_col(df.columns)
+    country_col = resolve_country_col(df.columns)
     if include_country and country_col is None:
         raise KeyError("Expected 'country' or 'c_alphan' column in df when include_country=True")
 
@@ -313,7 +313,7 @@ def build_long_records(
     `human_dist_col` names the column holding each row's human answer distribution: `one_hot` for respondent rows
     (ISSP), `target_probs` for subgroup marginal rows.
     """
-    country_col = _resolve_country_col(long_df.columns)
+    country_col = resolve_country_col(long_df.columns)
     if include_country and country_col is None:
         raise KeyError("Expected 'country' or 'c_alphan' column in long_df when include_country=True")
     if human_dist_col not in long_df.columns:

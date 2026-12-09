@@ -12,6 +12,7 @@ Only `kev/` (the Kev model library) and `models/` (`KevPointerModel`) are shared
 |---|---|
 | `data/` | `base.py` (records, Kev views, fused evaluation; copied from `exp1/data/base.py`), `issp.py`, `wvs.py`, and `benchmarks.py` (survey and consumer benchmark loaders), `persona_spec.py` and `persona_spec.yaml`, and the dataset folders `issp2015/` to `issp2024/`, `WVS-Wave7/`, `SHED/`, `HINTS/`, `Twin-2K-500/`, and `Twin-2K-500-Mega-Study/` |
 | `src/` | Training and evaluation modules (table below) |
+| `tests/` | CPU-only structural, import, layering, and loss unit tests |
 | `train/` | Training notebooks, each with a `.md` file of the same name holding its prose |
 | `analysis/` | Evaluation and analysis notebooks |
 | `assets/` | One notebook per manuscript figure or table, named by its Quarto label |
@@ -22,21 +23,19 @@ Only `kev/` (the Kev model library) and `models/` (`KevPointerModel`) are shared
 
 `manuscript/jmr/assets` is a symlink to `assets/`.
 
-## Modules in `src/`
+## Subpackages in `src/`
 
-| Module | Contents | Change from `exp1/src/` |
-|---|---|---|
-| `config.py` | `TrainConfig`, metric names, OneCycle shape | every field required; metrics `ce`, `dist_kl`, `ce_over_null` instead of OLS betas |
-| `studies.py` | `STUDIES` registry (ISSP years for training, `issp2022_v1_gender` and `wvs7_val50` for validation), `resolve_persona_cols` | survey datasets instead of choice studies |
-| `items.py` | `build_items`, `items_summary` | items are tokenized in the training step, because each view shuffles persona order |
-| `batching.py` | `steps_per_epoch`, `build_epoch_samples` | none |
-| `validation.py` | `PopulationValidator`, `segment_table`, `validate_all`, `validate_all_cached`, `validation_metrics_frame` | KL, CE, mean answer position and between-segment contrast per segment instead of OLS |
-| `trainer.py` | `ce_one_pass_step`, `run_training`, `load_run` | none beyond the above |
-| `runs.py` | run folder, `best.pt` and `last.pt`, exact resume | `segments/` tables instead of `betas/` and `partworths/` |
-| `display.py` | `HtmlProgress`, `LiveDisplay` | panels for train CE, validation KL and CE, segment answer positions, between-segment contrast |
-| `memory_tune.py` | `auto_tune_memory_config` | items ranked by character length instead of token count |
-| `model_state.py`, `cache.py` | model builder with explicit `lora_alpha`, weight snapshots, atomic cache | none |
+`src/` is organized into six acyclic layers from foundational utilities up to reusable experiment pipelines.
+
+| Subpackage | Contents |
+|---|---|
+| `src/core/` | `config.py` (`TrainConfig`, metric names, OneCycle shape), `model_state.py` (model builder with explicit `lora_alpha`, snapshots, device sync), `cache.py` (atomic cache and fingerprinting), `progress.py` (`HtmlProgress`, `NullProgress`), `runs.py` (run folder, `best.pt` and `last.pt`, exact resume) |
+| `src/datasets/` | `wvs7_val50.py` (curated WVS Wave 7 US marginal loader), `studies.py` (`STUDIES` registry and `resolve_persona_cols`), `items.py` (`build_items`, `items_summary`), `marginals.py` (1-trait and k-trait empirical marginal lookups), `batching.py` (IID and question-grouped epoch batching) |
+| `src/evaluation/` | `het_metrics.py` (`compute_het_metrics`, `compute_human_split_half`, option scoring), `validation.py` (`PopulationValidator`, `segment_table`, `validate_all`, `validate_all_cached`), `dev_eval.py` (WVS7 val50 and dev evaluation suite) |
+| `src/losses/` | `common.py` (shared soft-target validation, view encoding, CE/KL bits, gradient norm), `contrast.py` (between-respondent contrast loss), `het_r2/` (`config.py`, `table.py`, `step.py`, `verify.py` for direct heterogeneity $R^2_{\text{het}}$ training) |
+| `src/training/` | `trainer.py` (`ce_one_pass_step`, `run_training`, `load_run`), `marginal_trainer.py` (`MarginalConfig`, `soft_ce_one_pass_step`, `run_marginal_training`), `memory_tune.py` (`auto_tune_memory_config`), `display.py` (`LiveDisplay`, KDE plots) |
+| `src/pipelines/` | `hints_diag/` (`spec.py`, `data_prep.py`, `evaluation.py`, `runner.py` for the HINTS 7 to SHED 2025 diagnostic pipeline) |
 
 ## Standard setup
 
-The first code cell of every notebook walks up from the notebook's folder to the folder holding `src/trainer.py` and puts it first on `sys.path`. Importing `src` then appends `code/` and `code/kev`, so `data` and `src` always load from this paper and `kev` and `models` from `code/`. `train/00-train-issp2022.ipynb` is the template for a training notebook.
+The first code cell of every notebook walks up from the notebook's folder to the folder holding `src/__init__.py` and puts it first on `sys.path`. Importing `src` then appends `code/` and `code/kev`, so `data` and `src` always load from this paper and `kev` and `models` from `code/`. `train/00-train-issp2022.ipynb` is the template for a training notebook.

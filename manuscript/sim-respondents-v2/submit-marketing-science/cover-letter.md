@@ -5,3 +5,5 @@ Decision models, which score candidate options directly rather than generate tex
 We demonstrate that choice training on only two archival binary-choice studies generalizes across previously unseen domains and response formats, substantially increasing the effective sample size of a small pilot. In particular, we show that combining a choice-trained model with a modest target-study pilot can achieve the estimation accuracy of a substantially larger human-only study, offering a practical way to reduce data collection costs while maintaining reliable inference. 
 
 Given the rapid emergence of decision models across industry and academia, we believe this concise manuscript, together with our open-weight CHOICE models and data-standardization pipeline, is a timely fit for the Frontiers track.
+
+Funding and competing interests. The authors have no competing interests and received no external funding for this research. Computational resources were provided in part by the Digital Research Alliance of Canada. Following the journal's competing interests policy, we disclose this information here rather than in the blinded manuscript to preserve double-anonymous review.

@@ -24,7 +24,7 @@ fi
 submitted=0
 for nb in "$FOLDER"/*.ipynb; do
     case "$nb" in
-        *.rorqual.ipynb) continue ;;
+        *.rorqual.ipynb | *.narval.ipynb | *.nibi.ipynb) continue ;;
     esac
     name="$(basename "$nb" .ipynb)"
     sbatch --job-name="$name" "$@" slurm/train-notebook.sbatch "$nb"
